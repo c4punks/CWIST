@@ -4,8 +4,10 @@
  */
 
 #include <cwist/core/validation/bind.h>
+#include <cwist/core/utils/zod.h>
 #include <cwist/net/http/http.h>
 #include <cwist/core/sstring/sstring.h>
+#include <cwist/core/mem/alloc.h>
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
@@ -999,6 +1001,183 @@ static void test_bind_regex_cache_reuse(void) {
     printf("  OK\n");
 }
 
+static void test_bind_content_type_validation(void) {
+    printf("test_bind_content_type_validation...\n");
+    typedef struct {
+        char name[32];
+    } ct_t;
+    CWIST_BIND_RULES(name_r, CWIST_RULE_REQUIRED());
+    static const cwist_bind_field_t fields[] = {
+        CWIST_BIND_FIELD(ct_t, name, "name", name_r),
+    };
+    static const cwist_bind_schema_t schema = CWIST_BIND_SCHEMA(ct_t, fields);
+
+    const char *valid_json_cts[] = {
+        "application/json",
+        "application/json; charset=utf-8",
+        " \tAPPLICATION/JSON ; charset=utf-8",
+        "application/problem+json",
+        "application/vnd.api+json; charset=utf-8",
+    };
+    for (size_t i = 0; i < sizeof(valid_json_cts) / sizeof(valid_json_cts[0]); ++i) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"name\":\"alice\"}");
+        cwist_http_header_add(&req->headers, "Content-Type", valid_json_cts[i]);
+        ct_t out = {0};
+        cwist_bind_result_t result;
+        assert(cwist_app_req_bind_json(req, &schema, &out, &result));
+        assert(strcmp(out.name, "alice") == 0);
+        cwist_http_request_destroy(req);
+    }
+
+    const char *bad_json_cts[] = {
+        "application/x-www-form-urlencoded",
+        "text/plain",
+        "application/octet-stream",
+        "",
+        "application/json bogus",
+        "application/+json",
+    };
+    for (size_t i = 0; i < sizeof(bad_json_cts) / sizeof(bad_json_cts[0]); ++i) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"name\":\"alice\"}");
+        cwist_http_header_add(&req->headers, "Content-Type", bad_json_cts[i]);
+        ct_t out = {0};
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+        assert(result.error_count > 0);
+        cwist_http_request_destroy(req);
+    }
+
+    /* Duplicate Content-Type rejected for both JSON and form. */
+    {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"name\":\"alice\"}");
+        cwist_http_header_add(&req->headers, "Content-Type", "application/json");
+        cwist_http_header_add(&req->headers, "Content-Type", "application/json");
+        ct_t out = {0};
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+        cwist_http_request_destroy(req);
+    }
+    {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "name=alice");
+        cwist_http_header_add(&req->headers, "Content-Type", "  application/x-www-form-urlencoded; charset=utf-8");
+        ct_t out = {0};
+        cwist_bind_result_t result;
+        assert(cwist_app_req_bind_form(req, &schema, &out, &result));
+        assert(strcmp(out.name, "alice") == 0);
+        cwist_http_request_destroy(req);
+    }
+    const char *bad_form_cts[] = {"application/json", "text/plain", "application/octet-stream", ""};
+    for (size_t i = 0; i < sizeof(bad_form_cts) / sizeof(bad_form_cts[0]); ++i) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "name=alice");
+        cwist_http_header_add(&req->headers, "Content-Type", bad_form_cts[i]);
+        ct_t out = {0};
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_form(req, &schema, &out, &result));
+        cwist_http_request_destroy(req);
+    }
+    printf("  OK\n");
+}
+
+static void test_bind_undersized_scalar_targets_rejected(void) {
+    printf("test_bind_undersized_scalar_targets_rejected...\n");
+    unsigned char buf[16];
+
+    /* CWIST_BIND_BOOL with target_size == 0 must be rejected without writing. */
+    {
+        static const cwist_bind_field_t fields[] = {
+            {.json_key = "b", .target_offset = 0, .target_size = 0, .target_type = CWIST_BIND_BOOL},
+        };
+        cwist_bind_schema_t schema = {.fields = fields, .field_count = 1, .struct_size = sizeof(buf)};
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"b\":true}");
+        memset(buf, 0xA5, sizeof(buf));
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_json(req, &schema, buf, &result));
+        for (size_t i = 0; i < sizeof(buf); ++i) assert(buf[i] == 0xA5);
+        cwist_http_request_destroy(req);
+    }
+
+    /* CWIST_BIND_FLOAT with target_size < sizeof(float) must not OOB write. */
+    {
+        static const cwist_bind_field_t fields[] = {
+            {.json_key = "f", .target_offset = 0, .target_size = 1, .target_type = CWIST_BIND_FLOAT},
+        };
+        cwist_bind_schema_t schema = {.fields = fields, .field_count = 1, .struct_size = 1};
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"f\":1.5}");
+        memset(buf, 0x5A, sizeof(buf));
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_json(req, &schema, buf, &result));
+        for (size_t i = 0; i < sizeof(buf); ++i) assert(buf[i] == 0x5A);
+        cwist_http_request_destroy(req);
+    }
+
+    /* CWIST_BIND_DOUBLE with target_size < sizeof(double) must not OOB write. */
+    {
+        static const cwist_bind_field_t fields[] = {
+            {.json_key = "d", .target_offset = 0, .target_size = 4, .target_type = CWIST_BIND_DOUBLE},
+        };
+        cwist_bind_schema_t schema = {.fields = fields, .field_count = 1, .struct_size = 4};
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"d\":3.25}");
+        memset(buf, 0xC3, sizeof(buf));
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_json(req, &schema, buf, &result));
+        for (size_t i = 0; i < sizeof(buf); ++i) assert(buf[i] == 0xC3);
+        cwist_http_request_destroy(req);
+    }
+    printf("  OK\n");
+}
+
+static void test_zod_large_object_duplicate_keys(void) {
+    printf("test_zod_large_object_duplicate_keys...\n");
+    static const cwist_schema_field_t fields[] = {
+        {"k0", {NULL}, CWIST_FIELD_INT, true},
+    };
+    static const cwist_schema_t schema = {fields, 1};
+
+    cJSON *obj = cJSON_CreateObject();
+    assert(obj != NULL);
+    char key[16];
+    for (int i = 0; i < 10000; ++i) {
+        snprintf(key, sizeof(key), "k%d", i);
+        cJSON_AddNumberToObject(obj, key, i);
+    }
+    cwist_zod_result_t r = cwist_zod_validate(obj, &schema);
+    assert(r.valid == true);
+
+    /* Adding one duplicate key must be caught cleanly. */
+    cJSON_AddNumberToObject(obj, "k5000", 99);
+    r = cwist_zod_validate(obj, &schema);
+    assert(r.valid == false);
+    assert(r.error_count == 1);
+    assert(strcmp(r.errors[0].field, "k5000") == 0);
+    cJSON_Delete(obj);
+    printf("  OK\n");
+}
+
+#ifdef CWIST_TEST_WRAP
+static void test_sstring_assign_len_zero_oom(void) {
+    printf("test_sstring_assign_len_zero_oom...\n");
+    cwist_sstring *s = cwist_sstring_create();
+    assert(s != NULL);
+    cwist_sstring_borrow(s, "borrowed", 8);
+    fail_alloc = 1;
+    cwist_error_t err = cwist_sstring_assign_len(s, "", 0);
+    fail_alloc = 0;
+    assert(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    assert(s->borrows_buffer == true && s->data != NULL);
+    cwist_sstring_destroy(s);
+    printf("  OK\n");
+}
+#endif
+
 int main(void) {
     test_bind_or_400_missing_arguments();
     test_bind_small_integers();
@@ -1027,6 +1206,12 @@ int main(void) {
     test_bind_query_null_allowed_for_optional();
     test_bind_strict_json_types();
     test_bind_regex_cache_reuse();
+    test_bind_content_type_validation();
+    test_bind_undersized_scalar_targets_rejected();
+    test_zod_large_object_duplicate_keys();
+#ifdef CWIST_TEST_WRAP
+    test_sstring_assign_len_zero_oom();
+#endif
     printf("All bind tests passed.\n");
     return 0;
 }

@@ -468,23 +468,134 @@ const char *cwist_css_scope_class(cwist_css_scope *scope, const char *base_class
     return entry->scoped_class->data;
 }
 
+static bool css_is_space(char c);
+static bool css_is_word(char c);
+static bool css_starts_url(const char *p);
+
+/**
+ * @brief Consume one CSS escape sequence starting at @p p (which points to '\\').
+ * @param p Pointer to '\\'.
+ * @param out_next Updated to point to the last consumed byte of the escape.
+ * @param out_ch Receives the decoded ASCII character (or 0 if outside ASCII).
+ * @return false when the escape is truncated or escapes a newline outside strings.
+ */
+static bool css_consume_ident_escape(const char *p, const char **out_next, char *out_ch) {
+    if (p[1] == '\0' || p[1] == '\n' || p[1] == '\r' || p[1] == '\f') return false;
+    int first_hex = hex_char_to_val(p[1]);
+    if (first_hex < 0) {
+        *out_next = p + 1;
+        *out_ch = p[1];
+        return true;
+    }
+    unsigned int cp = (unsigned int)first_hex;
+    const char *q = p + 2;
+    int digits = 1;
+    while (digits < 6 && *q) {
+        int hv = hex_char_to_val(*q);
+        if (hv < 0) break;
+        cp = (cp << 4) | (unsigned int)hv;
+        q++;
+        digits++;
+    }
+    /* CSS Syntax Level 3 consumes one optional whitespace (CRLF counts as one) after hex escape. */
+    if (*q == '\r' && q[1] == '\n') {
+        q += 2;
+    } else if (css_is_space(*q)) {
+        q++;
+    }
+    *out_next = q - 1;
+    *out_ch = (cp > 0 && cp < 128) ? (char)cp : '\0';
+    return true;
+}
+
+/**
+ * @brief Check whether an ident token starting at @p p spells "url(" (case-insensitive),
+ *        honoring CSS escapes in the identifier.
+ * @param p Candidate start of ident token.
+ * @param out_lparen Receives pointer to the '(' byte when matched.
+ */
+static bool css_match_url_function(const char *p, const char **out_lparen) {
+    if (css_starts_url(p)) {
+        *out_lparen = p + 3;
+        return true;
+    }
+    char decoded[4];
+    size_t len = 0;
+    const char *q = p;
+    while (*q && *q != '(') {
+        char ch = 0;
+        if (*q == '\\') {
+            const char *esc_end = NULL;
+            if (!css_consume_ident_escape(q, &esc_end, &ch)) return false;
+            q = esc_end + 1;
+        } else if (css_is_word(*q)) {
+            ch = *q++;
+        } else {
+            return false;
+        }
+        if (len >= 3) return false;
+        decoded[len++] = (char)tolower((unsigned char)ch);
+    }
+    if (len == 3 && *q == '(' && decoded[0] == 'u' && decoded[1] == 'r' && decoded[2] == 'l') {
+        *out_lparen = q;
+        return true;
+    }
+    return false;
+}
+
 /**
  * @brief Check that declaration text cannot escape its rule.
  * @details Besides '{', '}' and '<', the text must not leave a comment, a
- *          string or an escape open: an unterminated comment would swallow
- *          the closing brace and every later rule (#970), and an open string
- *          or trailing backslash would change how the rest is tokenized.
+ *          string, an unquoted url(), a '(' / '[' block, or an escape open:
+ *          an unterminated comment, string, unquoted url(), or unbalanced
+ *          parenthesis/bracket could swallow the closing brace and later rules.
  * @return true when the text is safe to place inside a rule block.
  */
 static bool css_declarations_are_safe(const char *d) {
     if (strpbrk(d, "{}<")) return false;
     char quote = 0;
+    char stack[128];
+    size_t depth = 0;
     for (const char *p = d; *p; p++) {
         if (*p == '\\') {
             /* An escape needs a following character; an escaped newline is
              * only valid inside a string, so reject it outside one. */
             if (p[1] == '\0' || (!quote && (p[1] == '\n' || p[1] == '\r' || p[1] == '\f')))
                 return false;
+            if (!quote && (p == d || !css_is_word(p[-1]))) {
+                const char *lparen = NULL;
+                if (css_match_url_function(p, &lparen)) {
+                    const char *q = lparen + 1;
+                    while (*q && css_is_space(*q)) q++;
+                    if (*q == '"' || *q == '\'') {
+                        if (depth >= sizeof(stack)) return false;
+                        stack[depth++] = '(';
+                        p = lparen;
+                        continue;
+                    }
+                    bool saw_ws = false;
+                    while (*q && *q != ')') {
+                        unsigned char uc = (unsigned char)*q;
+                        if (*q == '\\') {
+                            if (saw_ws || q[1] == '\0' || q[1] == '\n' || q[1] == '\r' ||
+                                q[1] == '\f')
+                                return false;
+                            q += 2;
+                        } else if (css_is_space(*q)) {
+                            saw_ws = true;
+                            q++;
+                        } else if (saw_ws || *q == '"' || *q == '\'' || *q == '(' || uc <= 0x1F ||
+                                   uc == 0x7F) {
+                            return false;
+                        } else {
+                            q++;
+                        }
+                    }
+                    if (*q != ')') return false;
+                    p = q;
+                    continue;
+                }
+            }
             p++;
         } else if (quote) {
             if (*p == quote)
@@ -497,9 +608,55 @@ static bool css_declarations_are_safe(const char *d) {
             const char *end = strstr(p + 2, "*/");
             if (!end) return false;
             p = end + 1;
+        } else if ((p == d || !css_is_word(p[-1])) &&
+                   (css_starts_url(p) ||
+                    ((*p == 'u' || *p == 'U') && strchr(p, '\\') != NULL))) {
+            const char *lparen = NULL;
+            if (css_match_url_function(p, &lparen)) {
+                const char *q = lparen + 1;
+                while (*q && css_is_space(*q)) q++;
+                if (*q == '"' || *q == '\'') {
+                    /* Quoted url("..."): handled as a function token with a string argument. */
+                    if (depth >= sizeof(stack)) return false;
+                    stack[depth++] = '(';
+                    p = lparen;
+                    continue;
+                }
+                /* Unquoted url(...): per CSS Syntax Level 3, comments are NOT
+                 * recognized here; consume literal URL characters up to ')'. */
+                bool saw_ws = false;
+                while (*q && *q != ')') {
+                    unsigned char uc = (unsigned char)*q;
+                    if (*q == '\\') {
+                        if (saw_ws || q[1] == '\0' || q[1] == '\n' || q[1] == '\r' || q[1] == '\f')
+                            return false;
+                        q += 2;
+                    } else if (css_is_space(*q)) {
+                        saw_ws = true;
+                        q++;
+                    } else if (saw_ws || *q == '"' || *q == '\'' || *q == '(' || uc <= 0x1F ||
+                               uc == 0x7F) {
+                        return false;
+                    } else {
+                        q++;
+                    }
+                }
+                if (*q != ')') return false;
+                p = q;
+                continue;
+            }
+        } else if (*p == '(' || *p == '[') {
+            if (depth >= sizeof(stack)) return false;
+            stack[depth++] = *p;
+        } else if (*p == ')') {
+            if (depth == 0 || stack[depth - 1] != '(') return false;
+            depth--;
+        } else if (*p == ']') {
+            if (depth == 0 || stack[depth - 1] != '[') return false;
+            depth--;
         }
     }
-    return quote == 0;
+    return quote == 0 && depth == 0;
 }
 
 /**

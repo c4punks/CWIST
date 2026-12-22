@@ -200,16 +200,27 @@ static void test_reset_preserves_limit(void) {
 
     cwist_seq_assembler_reset(a);
 
+    /* Uncompletable layout (2 chunks of 10 bytes => min 11 bytes > limit 10)
+     * is rejected immediately on the first chunk without poisoning state. */
     const char *msg2 = "01234567890123456789";
     cwist_seq_message_t split2;
     assert(cwist_seq_split((const uint8_t *)msg2, strlen(msg2), 10, &split2));
     assert(cwist_seq_chunk_parse(split2.chunks[0], split2.chunk_lens[0], &chunk));
+    assert(!cwist_seq_assembler_feed(a, &chunk));
+
+    /* Completable layout (2 chunks of 8 bytes => min 9 <= 10) accepts chunk 1
+     * but rejects chunk 2 when its length pushes total past 10. */
+    const char *msg3 = "0123456789ab";
+    cwist_seq_message_t split3;
+    assert(cwist_seq_split((const uint8_t *)msg3, strlen(msg3), 8, &split3));
+    assert(cwist_seq_chunk_parse(split3.chunks[0], split3.chunk_lens[0], &chunk));
     assert(cwist_seq_assembler_feed(a, &chunk));
-    assert(cwist_seq_chunk_parse(split2.chunks[1], split2.chunk_lens[1], &chunk));
+    assert(cwist_seq_chunk_parse(split3.chunks[1], split3.chunk_lens[1], &chunk));
     assert(!cwist_seq_assembler_feed(a, &chunk));
 
     cwist_seq_assembler_destroy(a);
     cwist_seq_message_free(&split2);
+    cwist_seq_message_free(&split3);
     printf("  Passed reset preserves limit.\n");
 }
 
@@ -256,7 +267,48 @@ static void test_over_limit_first_chunk_allows_recovery(void) {
     cwist_seq_message_free(&split);
 }
 
+static void test_amplification_and_layout_validation(void) {
+    printf("Testing amplification DoS and layout validation...\n");
+    const uint8_t one = 'A';
+
+    /* 9-byte packet claiming 8192 chunks of 65535 bytes must be rejected
+     * before allocating any reassembly buffer. */
+    cwist_seq_assembler_t *a = cwist_seq_assembler_create();
+    assert(a != NULL);
+    cwist_seq_chunk_t huge = {
+        .seq = 8192, .total = 8192, .payload_len = 1, .chunk_size = 65535, .payload = &one};
+    assert(!cwist_seq_assembler_feed(a, &huge));
+    assert(!cwist_seq_assembler_is_complete(a));
+    assert(cwist_seq_assembler_recovery_targets(a, NULL, 0) == 0);
+    /* Still clean and usable for a valid message without reset. */
+    cwist_seq_chunk_t ok_small = {
+        .seq = 1, .total = 1, .payload_len = 1, .chunk_size = 1, .payload = &one};
+    assert(cwist_seq_assembler_feed(a, &ok_small));
+    assert(cwist_seq_assembler_is_complete(a));
+    cwist_seq_assembler_destroy(a);
+
+    /* Bounded assembler rejects uncompletable layout (min 8,387,585 > 1024)
+     * without allocating or poisoning state. */
+    cwist_seq_assembler_t *limited = cwist_seq_assembler_create_limited(1024);
+    assert(limited != NULL);
+    uint8_t block[1024];
+    memset(block, 'B', sizeof(block));
+    cwist_seq_chunk_t poison = {
+        .seq = 1, .total = 8192, .payload_len = 1024, .chunk_size = 1024, .payload = block};
+    assert(!cwist_seq_assembler_feed(limited, &poison));
+    assert(cwist_seq_assembler_recovery_targets(limited, NULL, 0) == 0);
+
+    /* Subsequent valid message succeeds on the same assembler. */
+    cwist_seq_chunk_t valid = {
+        .seq = 1, .total = 1, .payload_len = 512, .chunk_size = 512, .payload = block};
+    assert(cwist_seq_assembler_feed(limited, &valid));
+    assert(cwist_seq_assembler_is_complete(limited));
+    cwist_seq_assembler_destroy(limited);
+    printf("  Passed amplification and layout validation.\n");
+}
+
 int main(void) {
+    test_amplification_and_layout_validation();
     test_over_limit_first_chunk_allows_recovery();
     test_split_and_reassemble();
     test_duplicate_discard();

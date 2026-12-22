@@ -136,7 +136,7 @@ cwist_error_t cwist_sstring_assign_len(cwist_sstring *str, const char *data, siz
     }
 
     char *new_data = cwist_sstring_reserve(str, len, 0);
-    if (!new_data && len > 0) {
+    if (!new_data) {
         cwist_error_t err = make_error(CWIST_ERR_JSON);
         err.error.err_json = cJSON_CreateObject();
         cJSON_AddStringToObject(err.error.err_json, "err", "cannot assign string: memory is full");
@@ -206,6 +206,7 @@ cwist_error_t cwist_sstring_adopt_len(cwist_sstring *str, char *buf, size_t len)
     str->size = buf ? len : 0;
     str->capacity = 0; ///< adopted buffer size is unknown beyond len + NUL
     str->borrows_buffer = false;
+    str->is_fixed = false;
     if (buf) buf[len] = '\0';
 
     err.error.err_i8 = ERR_SSTRING_OKAY;
@@ -239,6 +240,7 @@ cwist_error_t cwist_sstring_adopt_region(cwist_sstring *str, char *base, size_t 
     str->size = base ? len : 0;
     str->capacity = 0; ///< adopted region size is unknown beyond len + NUL
     str->borrows_buffer = false;
+    str->is_fixed = false;
     if (base) base[offset + len] = '\0';
 
     err.error.err_i8 = ERR_SSTRING_OKAY;

@@ -278,36 +278,49 @@ bool cwist_seq_assembler_feed(cwist_seq_assembler_t *a, const cwist_seq_chunk_t 
     if (chunk->seq != chunk->total && chunk->payload_len != chunk->chunk_size) return false;
     if (!chunk->payload) return false;
 
+    size_t ceiling = a->max_data_len ? a->max_data_len : CWIST_SEQ_MAX_REASSEMBLED_SIZE;
+    size_t index = (size_t)chunk->seq - 1;
+    size_t offset = 0;
+
     if (!a->have_state) {
-        a->total = chunk->total;
-        a->chunk_size = chunk->chunk_size;
-        /* The first packet may be the short final packet. Reserve no more than
-         * the configured ceiling and determine total_len only after seq == total
-         * arrives. Non-final chunks cannot make the real message shorter than
-         * their own end offset, so the same bounds check remains safe. */
-        if ((size_t)chunk->total > SIZE_MAX / (size_t)chunk->chunk_size) return false;
-        size_t full_cap = (size_t)chunk->total * chunk->chunk_size;
-        size_t ceiling = a->max_data_len ? a->max_data_len : CWIST_SEQ_MAX_REASSEMBLED_SIZE;
-        a->data_cap = full_cap < ceiling ? full_cap : ceiling;
-        a->data = (uint8_t *)cwist_alloc(a->data_cap);
-        a->received = (bool *)cwist_alloc_array(chunk->total, sizeof(bool));
-        a->payload_lens = (uint16_t *)cwist_alloc_array(chunk->total, sizeof(uint16_t));
-        if (!a->data || !a->received || !a->payload_lens) {
-            size_t max_data_len = a->max_data_len;
-            cwist_free(a->data);
-            cwist_free(a->received);
-            cwist_free(a->payload_lens);
-            memset(a, 0, sizeof(*a));
-            a->max_data_len = max_data_len;
+        /* Reject uncompletable layouts and out-of-range first chunks before
+         * allocating any reassembly or tracking buffers: chunks 1..total-1 are
+         * full chunk_size bytes and the final chunk has at least 1 byte, so the
+         * minimum possible reassembled length is (total - 1) * chunk_size + 1. */
+        size_t full_prefix = (size_t)(chunk->total - 1);
+        if (full_prefix > (ceiling - 1) / (size_t)chunk->chunk_size) return false;
+        offset = index * (size_t)chunk->chunk_size;
+        if (chunk->payload_len > ceiling - offset) return false;
+
+        size_t data_cap;
+        if (chunk->seq == chunk->total) {
+            data_cap = offset + chunk->payload_len;
+        } else if ((size_t)chunk->total > ceiling / (size_t)chunk->chunk_size) {
+            data_cap = ceiling;
+        } else {
+            data_cap = (size_t)chunk->total * (size_t)chunk->chunk_size;
+        }
+
+        uint8_t *data = (uint8_t *)cwist_alloc(data_cap);
+        bool *received = (bool *)cwist_alloc_array(chunk->total, sizeof(bool));
+        uint16_t *payload_lens = (uint16_t *)cwist_alloc_array(chunk->total, sizeof(uint16_t));
+        if (!data || !received || !payload_lens) {
+            cwist_free(data);
+            cwist_free(received);
+            cwist_free(payload_lens);
             return false;
         }
+        a->total = chunk->total;
+        a->chunk_size = chunk->chunk_size;
+        a->data_cap = data_cap;
+        a->data = data;
+        a->received = received;
+        a->payload_lens = payload_lens;
         a->have_state = true;
     } else {
         if (chunk->total != a->total || chunk->chunk_size != a->chunk_size) return false;
+        offset = index * (size_t)a->chunk_size;
     }
-
-    size_t index = (size_t)chunk->seq - 1;
-    size_t offset = index * a->chunk_size;
     if (a->received[index]) {
         /* Safe duplicates are idempotent.  A different duplicate is data
          * corruption, not a retry, and must never overwrite good bytes. */

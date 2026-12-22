@@ -400,12 +400,14 @@ static int waf_hex(unsigned char c) {
     return -1;
 }
 
+static bool waf_text_safe(const char *data, size_t len);
+
 static bool waf_url_safe(const cwist_sstring *input, bool plus_is_space) {
     if (!input || !input->data) return true;
     const char *data = input->data;
     size_t len = input->size;
     if (!memchr(data, '%', len) && !(plus_is_space && memchr(data, '+', len)))
-        return cwist_waf_is_safe(data, len);
+        return waf_text_safe(data, len);
 
     char *decoded = (char *)cwist_alloc(len + 1);
     if (!decoded) return false;
@@ -423,13 +425,38 @@ static bool waf_url_safe(const cwist_sstring *input, bool plus_is_space) {
             i++;
         }
     }
-    bool safe = cwist_waf_is_safe(decoded, out);
+    bool safe = waf_text_safe(decoded, out);
     cwist_free(decoded);
     return safe;
 
 invalid:
     cwist_free(decoded);
     return false;
+}
+
+/** @brief Screen a lenient URL-decoded view of a text body without rejecting literal '%'. */
+static bool waf_url_lenient_safe(const char *data, size_t len, bool plus_is_space) {
+    if (!data || (!memchr(data, '%', len) && !(plus_is_space && memchr(data, '+', len))))
+        return true;
+    char *decoded = (char *)cwist_alloc(len + 1);
+    if (!decoded) return false;
+    size_t out = 0;
+    for (size_t i = 0; i < len;) {
+        if (data[i] == '%' && i + 2 < len) {
+            int hi = waf_hex((unsigned char)data[i + 1]);
+            int lo = waf_hex((unsigned char)data[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                decoded[out++] = (char)((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        decoded[out++] = plus_is_space && data[i] == '+' ? ' ' : data[i];
+        i++;
+    }
+    bool safe = waf_text_safe(decoded, out);
+    cwist_free(decoded);
+    return safe;
 }
 
 static bool waf_header_value_inspected(const char *name) {
@@ -451,12 +478,15 @@ static bool waf_headers_safe(const cwist_http_header_node *header) {
 /** @brief Compare the media type of a Content-Type value (before ';').
  * @param ct Content-Type header value.
  * @param type Lowercase media type to compare with.
- * @return true when @p ct names @p type, ignoring case and parameters. */
+ * @return true when @p ct names @p type, ignoring leading/trailing OWS, case, and parameters. */
 static bool waf_media_is(const char *ct, const char *type) {
+    if (!ct || !type) return false;
+    while (*ct == ' ' || *ct == '\t') ct++;
     size_t n = strlen(type);
     if (strncasecmp(ct, type, n) != 0) return false;
-    char c = ct[n];
-    return c == '\0' || c == ';' || c == ' ' || c == '\t';
+    const char *p = ct + n;
+    while (*p == ' ' || *p == '\t') p++;
+    return *p == '\0' || *p == ';';
 }
 
 /** @brief Decide whether a body of this Content-Type is scanned by the WAF.
@@ -564,10 +594,11 @@ static bool waf_text_safe(const char *data, size_t len) {
 
 /** @brief Screen a multipart/form-data body part by part.
  *
- * Part names and file names are always scanned. Part contents are always
- * scanned for form fields (no filename or empty filename) regardless of their
- * declared Content-Type, while file uploads pass unchanged. A body that does
- * not parse as multipart is rejected.
+ * Part names and file names are always scanned. Part contents are scanned for
+ * form fields (no filename or empty filename) and for file parts whose
+ * Content-Type is omitted (defaulting to text/plain per RFC 7578) or is text
+ * or structured text (e.g. HTML, JSON, SVG), while opaque binary file uploads
+ * pass unchanged. A body that does not parse as multipart is rejected.
  *
  * @param body Request body.
  * @param ct Content-Type header value carrying the boundary.
@@ -584,24 +615,45 @@ static bool waf_multipart_safe(const cwist_sstring *body, const char *ct) {
         if (f->name && !cwist_waf_is_safe(f->name, strlen(f->name))) safe = false;
         if (safe && f->filename && !cwist_waf_is_safe(f->filename, strlen(f->filename)))
             safe = false;
-        if (safe && (!f->filename || f->filename[0] == '\0') &&
-            !waf_text_safe(f->data, f->data_len))
+        if (safe &&
+            (!f->filename || f->filename[0] == '\0' || waf_body_is_text(f->content_type)) &&
+            (!waf_text_safe(f->data, f->data_len) ||
+             !waf_url_lenient_safe(f->data, f->data_len, true)))
             safe = false;
     }
     cwist_multipart_result_destroy(mp);
     return safe;
 }
 
+/** @brief Retrieve the sole Content-Type header, rejecting duplicates.
+ * @param headers Request header list.
+ * @param out_ct Receives the Content-Type value or NULL when absent.
+ * @return false when multiple Content-Type headers are present. */
+static bool waf_single_content_type(const cwist_http_header_node *headers, const char **out_ct) {
+    const char *ct = NULL;
+    for (const cwist_http_header_node *h = headers; h; h = h->next) {
+        if (h->key && h->key->data && strcasecmp(h->key->data, "Content-Type") == 0) {
+            if (ct != NULL) return false;
+            ct = (h->value && h->value->data) ? h->value->data : "";
+        }
+    }
+    *out_ct = ct;
+    return true;
+}
+
 /** @brief Screen the request body according to its Content-Type.
  * @param req Request whose body is screened.
  * @return true when the body is safe or is opaque binary content. */
 static bool waf_body_safe(const cwist_http_request *req) {
+    const char *ct = NULL;
+    if (!waf_single_content_type(req->headers, &ct)) return false;
     if (!req->body || !req->body->data || req->body->size == 0) return true;
-    const char *ct = cwist_http_header_get(req->headers, "Content-Type");
     if (ct && waf_media_is(ct, "application/x-www-form-urlencoded"))
-        return waf_url_safe(req->body, true);
+        return waf_url_safe(req->body, true) && waf_text_safe(req->body->data, req->body->size);
     if (ct && waf_media_is(ct, "multipart/form-data")) return waf_multipart_safe(req->body, ct);
-    if (waf_body_is_text(ct)) return waf_text_safe(req->body->data, req->body->size);
+    if (waf_body_is_text(ct))
+        return waf_text_safe(req->body->data, req->body->size) &&
+               waf_url_lenient_safe(req->body->data, req->body->size, true);
     return true;
 }
 
