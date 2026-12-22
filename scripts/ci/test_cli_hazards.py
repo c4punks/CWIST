@@ -111,5 +111,120 @@ class HazardScanTests(unittest.TestCase):
         self.assertEqual(cwist.project_file(str(self.root / "*.cwpro")), proj)
 
 
+def _pb_varint_enc(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
+def _pb_field_varint(num: int, val: int) -> bytes:
+    return _pb_varint_enc((num << 3) | 0) + _pb_varint_enc(val)
+
+
+def _pb_field_bytes(num: int, payload: bytes) -> bytes:
+    return _pb_varint_enc((num << 3) | 2) + _pb_varint_enc(len(payload)) + payload
+
+
+def _pb_field_str(num: int, text: str) -> bytes:
+    return _pb_field_bytes(num, text.encode("utf-8"))
+
+
+class ProtoDescriptorTests(unittest.TestCase):
+    def _build_descriptor(self, package: str) -> bytes:
+        prefix = f".{package}." if package else "."
+        inner_msg = _pb_field_str(1, "Inner") + _pb_field_bytes(
+            2,
+            _pb_field_str(1, "v") + _pb_field_varint(3, 1) + _pb_field_varint(4, 1) + _pb_field_varint(5, 5),
+        )
+        nested_enum = _pb_field_str(1, "Kind") + _pb_field_bytes(
+            2,
+            _pb_field_str(1, "KIND_UNSPECIFIED") + _pb_field_varint(2, 0),
+        )
+        map_entry = (
+            _pb_field_str(1, "ItemsEntry")
+            + _pb_field_bytes(
+                2,
+                _pb_field_str(1, "key") + _pb_field_varint(3, 1) + _pb_field_varint(4, 1) + _pb_field_varint(5, 9),
+            )
+            + _pb_field_bytes(
+                2,
+                _pb_field_str(1, "value")
+                + _pb_field_varint(3, 2)
+                + _pb_field_varint(4, 1)
+                + _pb_field_varint(5, 11)
+                + _pb_field_str(6, f"{prefix}Outer.Inner"),
+            )
+            + _pb_field_bytes(7, _pb_field_varint(7, 1))  # MessageOptions.map_entry = true
+        )
+        outer_msg = (
+            _pb_field_str(1, "Outer")
+            + _pb_field_bytes(
+                2,
+                _pb_field_str(1, "inner")
+                + _pb_field_varint(3, 1)
+                + _pb_field_varint(4, 1)
+                + _pb_field_varint(5, 11)
+                + _pb_field_str(6, f"{prefix}Outer.Inner"),
+            )
+            + _pb_field_bytes(
+                2,
+                _pb_field_str(1, "kind")
+                + _pb_field_varint(3, 2)
+                + _pb_field_varint(4, 1)
+                + _pb_field_varint(5, 14)
+                + _pb_field_str(6, f"{prefix}Outer.Kind"),
+            )
+            + _pb_field_bytes(
+                2,
+                _pb_field_str(1, "items")
+                + _pb_field_varint(3, 3)
+                + _pb_field_varint(4, 3)  # LABEL_REPEATED
+                + _pb_field_varint(5, 11)
+                + _pb_field_str(6, f"{prefix}Outer.ItemsEntry"),
+            )
+            + _pb_field_bytes(3, inner_msg)
+            + _pb_field_bytes(3, map_entry)
+            + _pb_field_bytes(4, nested_enum)
+        )
+        fdesc = _pb_field_str(1, "sample.proto")
+        if package:
+            fdesc += _pb_field_str(2, package)
+        fdesc += _pb_field_bytes(4, outer_msg)
+        return _pb_field_bytes(1, fdesc)
+
+    def test_literal_package_proto_resolves_nested_types_and_maps(self):
+        pkg, enums, messages, _ = cwist._model_from_descriptor(self._build_descriptor("proto"))
+        self.assertEqual(pkg, "proto")
+        self.assertEqual([name for name, _ in enums], ["Outer_Kind"])
+        by_msg = dict(messages)
+        self.assertIn("Outer", by_msg)
+        self.assertIn("Outer_Inner", by_msg)
+        outer_fields = {f["name"]: f for f in by_msg["Outer"]}
+        self.assertEqual(outer_fields["inner"]["type"], "Outer_Inner")
+        self.assertEqual(outer_fields["inner"]["kind"], "message")
+        self.assertEqual(outer_fields["kind"]["type"], "Outer_Kind")
+        self.assertEqual(outer_fields["kind"]["kind"], "enum")
+        self.assertEqual(outer_fields["items"]["kind"], "map")
+        self.assertEqual(outer_fields["items"]["val_type"], "Outer_Inner")
+        self.assertEqual(outer_fields["items"]["val_kind"], "message")
+
+    def test_omitted_package_still_resolves_nested_types_and_maps(self):
+        pkg, enums, messages, _ = cwist._model_from_descriptor(self._build_descriptor(""))
+        self.assertEqual(pkg, "proto")
+        self.assertEqual([name for name, _ in enums], ["Outer_Kind"])
+        by_msg = dict(messages)
+        outer_fields = {f["name"]: f for f in by_msg["Outer"]}
+        self.assertEqual(outer_fields["inner"]["type"], "Outer_Inner")
+        self.assertEqual(outer_fields["kind"]["type"], "Outer_Kind")
+        self.assertEqual(outer_fields["items"]["kind"], "map")
+        self.assertEqual(outer_fields["items"]["val_type"], "Outer_Inner")
+
+
 if __name__ == "__main__":
     unittest.main()

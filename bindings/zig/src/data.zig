@@ -623,15 +623,15 @@ pub const Orm = struct {
     }
 
     /// One text column of the first matching row. Owned by the caller
-    /// (libc memory).
-    pub fn selectOneString(self: Orm, table: [:0]const u8, column: [:0]const u8, where: ?[:0]const u8) Error!MallocBytes {
+    /// (`cwist_free` memory).
+    pub fn selectOneString(self: Orm, table: [:0]const u8, column: [:0]const u8, where: ?[:0]const u8) Error!CwistString {
         var out: [*c]u8 = null;
         const ok = consume(c.cwist_orm_select_one_string(self.raw, try z(table), try z(column), try zOpt(where), &out));
         if (!ok or out == null) {
-            if (out != null) std.c.free(out);
+            if (out != null) c.cwist_free(out);
             return error.Rejected;
         }
-        return .{ .ptr = @ptrCast(out), .len = std.mem.len(@as([*:0]u8, @ptrCast(out))) };
+        return CwistString.take(out) orelse error.Rejected;
     }
 
     pub fn selectOneJson(self: Orm, table: [:0]const u8, column: [:0]const u8, where: ?[:0]const u8) Error!Json {
@@ -1041,7 +1041,7 @@ pub const JobQueue = struct {
         var job: ?*c.cwist_job_t = null;
         var err = c.cwist_job_queue_claim(self.raw, timeout_ms, &job);
         const ok = c.cwist_error_is_ok_extern(&err);
-        const timed_out = !ok and err.@"error".err_i16 == c.CWIST_ERROR_TIMEOUT;
+        const timed_out = !ok and err.errtype == c.CWIST_ERR_INT16 and err.@"error".err_i16 == c.CWIST_ERROR_TIMEOUT;
         c.cwist_error_dispose(&err);
         if (job) |j| {
             if (ok) return .{ .raw = j };

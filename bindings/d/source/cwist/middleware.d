@@ -313,7 +313,7 @@ struct Session
      */
     void commit(Response res) @trusted
     {
-        if (cwist_session_commit(live(), res.ptr) != 0)
+        if (cwist_session_commit(live(), res.live()) != 0)
             throw new CwistException("session cookie is too large");
     }
 }
@@ -330,7 +330,7 @@ Session session(Request req) @trusted
  */
 Session startSession(ref App app, Request req, Response res) @trusted
 {
-    auto s = cwist_session_start(app.ptr, req.ptr, res.ptr);
+    auto s = cwist_session_start(app.ptr, req.ptr, res.live());
     if (s is null)
         throw new CwistException("cwist_session_start failed");
     return Session(s);

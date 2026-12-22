@@ -113,8 +113,8 @@ pub fn reset() {
 
 /// The registry in Prometheus text exposition format.
 pub fn render_prometheus() -> Result<String, Error> {
-    // SAFETY: the registry is live; the result is a malloc buffer, which
-    // CWIST documents as released with the C library's free.
+    // SAFETY: the registry is live; the result is a cwist_alloc buffer
+    // released with cwist_free below.
     let text = unsafe { sys::cwist_metrics_render_prometheus(registry()) };
     if text.is_null() {
         return Err(Error::Call("cwist_metrics_render_prometheus"));
@@ -123,8 +123,8 @@ pub fn render_prometheus() -> Result<String, Error> {
     let out = unsafe { CStr::from_ptr(text) }
         .to_string_lossy()
         .into_owned();
-    // SAFETY: text came from malloc and is not used afterwards.
-    unsafe { sys::free(text.cast::<c_void>()) };
+    // SAFETY: text came from CWIST's allocator and is not used afterwards.
+    unsafe { sys::cwist_free(text.cast::<c_void>()) };
     Ok(out)
 }
 
@@ -136,5 +136,17 @@ impl Response<'_> {
         // SAFETY: the response is live.
         unsafe { sys::cwist_metrics_serve_http(res) };
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_prometheus_returns_text_and_frees_via_cwist_free() {
+        inc(Metric::RequestsTotal);
+        let text = render_prometheus().expect("render_prometheus");
+        assert!(text.contains("cwist_requests_total"));
     }
 }
