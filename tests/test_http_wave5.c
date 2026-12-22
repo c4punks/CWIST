@@ -3,6 +3,7 @@
  * (#1714, #1715, #1716, #1717, #1729).
  */
 #define _POSIX_C_SOURCE 200809L
+#include <cwist/core/mem/alloc.h>
 #include <cwist/net/http/async.h>
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/writer_fast.h>
@@ -130,40 +131,107 @@ static void test_server_loop_no_fallthrough(void) {
 }
 
 static void test_header_overflow_clears_keep_alive(void) {
-    int sv[2];
-    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-    int fl = fcntl(sv[0], F_GETFL, 0);
-    fcntl(sv[0], F_SETFL, fl | O_NONBLOCK);
+    /* Part 1 (#1927): >8 KiB headers (16 KiB) now serialize on the heap in the
+     * async path instead of silently stripping security headers with a bare 500. */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        int fl = fcntl(sv[0], F_GETFL, 0);
+        fcntl(sv[0], F_SETFL, fl | O_NONBLOCK);
+        int bufsize = 65536;
+        setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &bufsize, sizeof(bufsize));
+        setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, &bufsize, sizeof(bufsize));
 
-    cwist_http_async_conn_t conn;
-    memset(&conn, 0, sizeof(conn));
-    conn.fd = sv[0];
+        cwist_http_async_conn_t conn;
+        memset(&conn, 0, sizeof(conn));
+        conn.fd = sv[0];
 
-    cwist_http_response *res = cwist_http_response_create();
-    assert(res != NULL);
-    res->keep_alive = true;
-    /* Exceed CWIST_HTTP_MAX_HEADER_SIZE to force http_serialize_headers_overflow(). */
-    char big[4096];
-    memset(big, 'a', sizeof(big) - 1);
-    big[sizeof(big) - 1] = '\0';
-    for (int i = 0; i < 4; i++) {
-        char name[32];
-        snprintf(name, sizeof(name), "X-Big-%d", i);
-        cwist_error_t herr = cwist_http_header_add(&res->headers, name, big);
-        cwist_error_dispose(&herr);
+        cwist_http_response *res = cwist_http_response_create();
+        assert(res != NULL);
+        res->keep_alive = true;
+        char big[4096];
+        memset(big, 'a', sizeof(big) - 1);
+        big[sizeof(big) - 1] = '\0';
+        for (int i = 0; i < 4; i++) {
+            char name[32];
+            snprintf(name, sizeof(name), "X-Big-%d", i);
+            cwist_error_t herr = cwist_http_header_add(&res->headers, name, big);
+            cwist_error_dispose(&herr);
+        }
+        cwist_error_t csp = cwist_http_header_add(&res->headers, "Content-Security-Policy",
+                                                  "default-src 'self'");
+        cwist_error_dispose(&csp);
+        cwist_sstring_assign(res->body, "ok");
+
+        cwist_async_send_status_t st =
+            cwist_http_send_response_async(sv[0], res, &conn, true, false);
+        assert(st == CWIST_ASYNC_SEND_KEEPALIVE);
+        assert(res->keep_alive);
+        close(sv[0]);
+
+        char *wire = cwist_alloc(32768);
+        assert(wire != NULL);
+        size_t used = 0;
+        ssize_t n;
+        while ((n = read(sv[1], wire + used, 32767 - used)) > 0) used += (size_t)n;
+        wire[used] = '\0';
+        assert(strncmp(wire, "HTTP/1.1 200 ", 13) == 0);
+        assert(strstr(wire, "Content-Security-Policy: default-src 'self'\r\n") != NULL);
+        assert(used >= 6 && memcmp(wire + used - 6, "\r\n\r\nok", 6) == 0);
+
+        cwist_free(wire);
+        cwist_http_response_destroy(res);
+        cwist_free(conn.obuf);
+        cwist_free(conn.rbuf);
+        close(sv[1]);
     }
-    cwist_sstring_assign(res->body, "ok");
 
-    cwist_async_send_status_t st =
-        cwist_http_send_response_async(sv[0], res, &conn, true, false);
-    assert(st == CWIST_ASYNC_SEND_CLOSE);
-    assert(!res->keep_alive);
+    /* Part 2 (#1927): >256 KiB header overflow forces 500, clears keep_alive,
+     * and strips the original body so it is never sent without its headers. */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        int fl = fcntl(sv[0], F_GETFL, 0);
+        fcntl(sv[0], F_SETFL, fl | O_NONBLOCK);
 
-    cwist_http_response_destroy(res);
-    free(conn.obuf);
-    free(conn.rbuf);
-    close(sv[0]);
-    close(sv[1]);
+        cwist_http_async_conn_t conn;
+        memset(&conn, 0, sizeof(conn));
+        conn.fd = sv[0];
+
+        cwist_http_response *res = cwist_http_response_create();
+        assert(res != NULL);
+        res->keep_alive = true;
+        char big[4096];
+        memset(big, 'b', sizeof(big) - 1);
+        big[sizeof(big) - 1] = '\0';
+        for (int i = 0; i < 70; i++) {
+            char name[32];
+            snprintf(name, sizeof(name), "X-Huge-%d", i);
+            cwist_error_t herr = cwist_http_header_add(&res->headers, name, big);
+            cwist_error_dispose(&herr);
+        }
+        cwist_sstring_assign(res->body, "secret-body-must-not-leak");
+
+        cwist_async_send_status_t st =
+            cwist_http_send_response_async(sv[0], res, &conn, true, false);
+        assert(st == CWIST_ASYNC_SEND_CLOSE);
+        assert(!res->keep_alive);
+        close(sv[0]);
+
+        char wire[1024];
+        size_t used = 0;
+        ssize_t n;
+        while ((n = read(sv[1], wire + used, sizeof(wire) - 1 - used)) > 0) used += (size_t)n;
+        wire[used] = '\0';
+        assert(strncmp(wire, "HTTP/1.1 500 Internal Server Error\r\n", 36) == 0);
+        assert(strstr(wire, "Content-Length: 0\r\n") != NULL);
+        assert(strstr(wire, "secret-body") == NULL);
+
+        cwist_http_response_destroy(res);
+        cwist_free(conn.obuf);
+        cwist_free(conn.rbuf);
+        close(sv[1]);
+    }
     printf("PASS: test_header_overflow_clears_keep_alive\n");
 }
 
@@ -310,6 +378,202 @@ static void test_async_apply_result_clears_stale(void) {
     printf("PASS: test_async_apply_result_clears_stale\n");
 }
 
+/* #1911 Finding 1: cwist_http_file_begin() with defer==true must never close
+ * client_fd or free conn on error (dup failure / write error); the caller owns
+ * teardown after CWIST_ASYNC_SEND_CLOSE. */
+static void test_file_begin_defer_error_no_uaf(void) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    int fl = fcntl(sv[0], F_GETFL, 0);
+    fcntl(sv[0], F_SETFL, fl | O_NONBLOCK);
+
+    cwist_http_async_conn_t *conn = cwist_alloc(sizeof(*conn));
+    assert(conn != NULL);
+    memset(conn, 0, sizeof(*conn));
+    conn->fd = sv[0];
+    conn->obuf = cwist_alloc(64);
+    assert(conn->obuf != NULL);
+    conn->ocap = 64;
+
+    /* Case A: bad file_stream_fd triggers dup() failure after headers write. */
+    cwist_http_response *res = cwist_http_response_create();
+    assert(res != NULL);
+    res->use_file_stream = true;
+    res->file_stream_fd = 999999; /* invalid fd -> dup() returns EBADF */
+    res->file_stream_len = 128;
+    res->file_stream_offset = 0;
+    res->file_stream_auto_close = true;
+
+    cwist_async_send_status_t st =
+        cwist_http_send_response_coalesced(sv[0], res, conn, true, false);
+    assert(st == CWIST_ASYNC_SEND_CLOSE);
+    /* Caller still owns sv[0] and conn: fd must still be open and conn readable. */
+    assert(fcntl(sv[0], F_GETFD) != -1);
+    assert(conn->olen == 0);
+    cwist_http_response_destroy(res);
+
+    /* Case B: closed peer triggers CWIST_WRITE_ERR on header write. */
+    close(sv[1]);
+    res = cwist_http_response_create();
+    assert(res != NULL);
+    int bfd = open(g_file_path, O_RDONLY);
+    assert(bfd >= 0);
+    res->use_file_stream = true;
+    res->file_stream_fd = bfd;
+    res->file_stream_len = 18;
+    res->file_stream_offset = 0;
+    res->file_stream_auto_close = true;
+    st = cwist_http_send_response_coalesced(sv[0], res, conn, true, false);
+    assert(st == CWIST_ASYNC_SEND_CLOSE);
+    assert(fcntl(sv[0], F_GETFD) != -1);
+    assert(conn->olen == 0);
+    cwist_http_response_destroy(res);
+
+    cwist_free(conn->obuf);
+    cwist_free(conn->rbuf);
+    cwist_free(conn);
+    close(sv[0]);
+    printf("PASS: test_file_begin_defer_error_no_uaf\n");
+}
+
+/* #1927 Finding 1: when http_park_streamed_body() fails (e.g. rearm fails),
+ * ptr_body_cleanup must NOT run before the fallback deep-copy memcpy(); the
+ * caller's release runs cleanup exactly once. */
+static atomic_int g_r10_ptr_cleanup_calls = 0;
+static void r10_poison_ptr_cleanup(const void *ptr, size_t len, void *ctx) {
+    (void)ctx;
+    atomic_fetch_add(&g_r10_ptr_cleanup_calls, 1);
+    memset((void *)ptr, 0xFE, len);
+    cwist_free((void *)ptr);
+}
+
+static void test_ptr_body_park_failure_no_uaf(void) {
+    atomic_store(&g_r10_ptr_cleanup_calls, 0);
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    int fl = fcntl(sv[0], F_GETFL, 0);
+    fcntl(sv[0], F_SETFL, fl | O_NONBLOCK);
+    int small = 4096;
+    setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small));
+    setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+
+    /* Fill socket send buffer so speculative write returns CWIST_WRITE_PENDING. */
+    char fill[4096];
+    memset(fill, 'z', sizeof(fill));
+    while (send(sv[0], fill, sizeof(fill), MSG_DONTWAIT | MSG_NOSIGNAL) > 0) {}
+
+    cwist_http_async_conn_t conn;
+    memset(&conn, 0, sizeof(conn));
+    conn.fd = sv[0];
+    conn.reactor = NULL; /* forces http_parked_rearm() to fail inside http_park_streamed_body() */
+
+    size_t body_len = 32768;
+    char *body = cwist_alloc(body_len);
+    assert(body != NULL);
+    memset(body, 'A', body_len);
+
+    cwist_http_response *res = cwist_http_response_create();
+    assert(res != NULL);
+    res->is_ptr_body = true;
+    res->ptr_body = body;
+    res->ptr_body_len = body_len;
+    res->ptr_body_cleanup = r10_poison_ptr_cleanup;
+    res->ptr_body_cleanup_ctx = NULL;
+
+    cwist_async_send_status_t st =
+        cwist_http_send_response_async(sv[0], res, &conn, true, false);
+    assert(st == CWIST_ASYNC_SEND_CLOSE);
+    assert(atomic_load(&g_r10_ptr_cleanup_calls) == 1);
+    cwist_http_response_destroy(res);
+    assert(atomic_load(&g_r10_ptr_cleanup_calls) == 1);
+    close(sv[0]);
+    close(sv[1]);
+    printf("PASS: test_ptr_body_park_failure_no_uaf\n");
+}
+
+/* #1927 Finding 2: a single stalled peer sending Expect: 100-continue or
+ * >256 KiB of pipelined responses must not block a 1-worker C1M reactor. */
+static void stalled_dos_handler(cwist_http_request *req, cwist_http_response *res) {
+    if (req->path && req->path->data && strcmp(req->path->data, "/big") == 0) {
+        size_t sz = 64 * 1024;
+        char *buf = cwist_alloc(sz + 1);
+        assert(buf != NULL);
+        memset(buf, 'X', sz);
+        buf[sz] = '\0';
+        cwist_sstring_adopt_len(res->body, buf, sz);
+        return;
+    }
+    cwist_sstring_assign(res->body, "pong");
+}
+
+static void test_c1m_stalled_peer_no_reactor_stall(void) {
+    atomic_store(&g_cwist_running, true);
+    setenv("CWIST_WORKER_THREADS", "1", 1);
+
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    cwist_app_get(app, "/big", stalled_dos_handler);
+    cwist_app_get(app, "/ping", stalled_dos_handler);
+    cwist_app_post(app, "/ping", stalled_dos_handler);
+    assert(cwist_http_pool_init_mode(true) == 0);
+
+    int stall_sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, stall_sv) == 0);
+    int small = 4096;
+    setsockopt(stall_sv[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small));
+    setsockopt(stall_sv[1], SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+    assert(cwist_http_pool_submit_async(stall_sv[0], cwist_app_http_handler_async, app));
+
+    /* Pipeline 8x /big (512 KiB > 256 KiB coalesce cap) + Expect: 100-continue,
+     * and never read from stall_sv[1]. */
+    char burst[4096];
+    size_t blen = 0;
+    for (int i = 0; i < 8; i++) {
+        int n = snprintf(burst + blen, sizeof(burst) - blen,
+                         "GET /big HTTP/1.1\r\nHost: h\r\n\r\n");
+        assert(n > 0);
+        blen += (size_t)n;
+    }
+    int cn = snprintf(burst + blen, sizeof(burst) - blen,
+                      "POST /ping HTTP/1.1\r\nHost: h\r\nExpect: 100-continue\r\n"
+                      "Content-Length: 10\r\n\r\n");
+    assert(cn > 0);
+    blen += (size_t)cn;
+    assert(write(stall_sv[1], burst, blen) == (ssize_t)blen);
+
+    /* Give the reactor a moment to hit the stalled client's zero window. */
+    usleep(50000);
+
+    /* Healthy client on the exact same 1-worker reactor must answer quickly. */
+    int ok_sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, ok_sv) == 0);
+    assert(cwist_http_pool_submit_async(ok_sv[0], cwist_app_http_handler_async, app));
+    const char ping[] = "GET /ping HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n";
+    assert(write(ok_sv[1], ping, sizeof(ping) - 1) == (ssize_t)(sizeof(ping) - 1));
+
+    struct pollfd pfd = {.fd = ok_sv[1], .events = POLLIN};
+    int pr = poll(&pfd, 1, 2000);
+    assert(pr > 0 && (pfd.revents & POLLIN));
+    char resp[512];
+    ssize_t rn = recv(ok_sv[1], resp, sizeof(resp) - 1, 0);
+    assert(rn > 0);
+    resp[rn] = '\0';
+    assert(strncmp(resp, "HTTP/1.1 200 ", 13) == 0);
+    assert(strstr(resp, "\r\n\r\npong") != NULL);
+
+    close(ok_sv[1]);
+    close(stall_sv[1]);
+    for (int i = 0; i < 200 && cwist_http_inflight_count() > 0; i++) {
+        usleep(10000);
+    }
+    assert(cwist_http_inflight_count() == 0);
+    atomic_store(&g_cwist_running, false);
+    cwist_http_pool_destroy();
+    cwist_app_destroy(app);
+    atomic_store(&g_cwist_running, true);
+    printf("PASS: test_c1m_stalled_peer_no_reactor_stall\n");
+}
+
 int main(void) {
     alarm(30);
     signal(SIGPIPE, SIG_IGN);
@@ -328,6 +592,9 @@ int main(void) {
     test_header_overflow_clears_keep_alive();
     test_coalesced_file_stream_e2e();
     test_async_apply_result_clears_stale();
+    test_file_begin_defer_error_no_uaf();
+    test_ptr_body_park_failure_no_uaf();
+    test_c1m_stalled_peer_no_reactor_stall();
 
     unlink(g_file_path);
     printf("All Wave 5 HTTP regression tests passed!\n");

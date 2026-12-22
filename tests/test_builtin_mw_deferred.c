@@ -203,7 +203,13 @@ static cwist_http_request *make_log_request(void) {
     cwist_sstring_assign(req->query, "x=\"");
     cwist_http_header_add(&req->headers, "X-Request-Id", "rid\"\\");
     cwist_http_header_add(&req->headers, "Referer", "ref\"\\");
-    cwist_http_header_add(&req->headers, "User-Agent", "bad\"\x01line");
+    cwist_http_header_add(&req->headers, "User-Agent", "bad\"Xline");
+    /* Inject a synthetic CTL byte into the stored node to exercise log escaping
+     * even though cwist_http_header_add() now rejects raw CTLs. */
+    if (req->headers && req->headers->value && req->headers->value->data) {
+        char *x = strchr(req->headers->value->data, 'X');
+        if (x) *x = '\x01';
+    }
     return req;
 }
 
