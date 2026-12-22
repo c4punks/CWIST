@@ -108,6 +108,7 @@ a positive integer nor `auto` selects one worker.
 | `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Blocking WebSocket (`cwist_websocket_receive()`, `cwist_app_ws()`): time a read waits without a byte from the peer before it sends Close 1001 and returns NULL. `0` waits for ever. Read once per process. |
 | `CWIST_WS_PING_INTERVAL_SEC` | supported | seconds ≥ 0 | `60` | Keepalive Ping. Blocking WebSocket: while a read waits, a Ping goes out after this long without traffic. Async (reactor) WebSocket: a connection that received nothing for this long gets a Ping from the idle sweep, within about 1.5 intervals. A live peer's Pong keeps the connection inside the idle timeout; the Pong is consumed and never returned to the handler or `on_message`. The Ping itself does not count as activity, so a peer that never answers is still closed by the idle timeout. `0` sends no Pings. Read once per process. |
 | `CWIST_WS_SEND_TIMEOUT_SEC` | supported | seconds ≥ 0 | `30` | Blocking WebSocket over TCP: a send that makes no progress for this long fails and marks the connection closed. `0` waits for ever. wss sends use the HTTPS write limits. Read once per process. |
+| `CWIST_WS_BLOCKING_MAX_THREADS` | tuning | integer, `1`-`4096` | `256` | Maximum concurrent blocking WebSocket handler threads spawned from the C1M HTTP reactor (`cwist_app_ws()` / `cwist_app_ws_ex()`). Upgrades above this cap receive `503 Service Unavailable` before switching protocols. |
 
 ## Reactor
 
