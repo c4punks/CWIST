@@ -306,7 +306,7 @@ ProbeResult[] runHealthProbes(out Health overall) @trusted
 /// Fills `res` with the /healthz JSON (200 when everything is ok, 503 otherwise).
 void serveHealthz(Response res) @trusted
 {
-    cwist_app_healthz(res.ptr);
+    cwist_app_healthz(res.live());
 }
 
 // --- Metrics -------------------------------------------------------------------------
@@ -355,20 +355,18 @@ struct Metrics
     /// Prometheus text exposition of every metric.
     static string renderPrometheus() @trusted
     {
-        import core.stdc.stdlib : free;
-
         auto p = cwist_metrics_render_prometheus(cwist_metrics_registry());
         if (p is null)
             throw new CwistException("cwist_metrics_render_prometheus failed");
         scope (exit)
-            free(p); // allocated with malloc, as the header documents
+            cwist_free(p);
         return cstr(p).idup;
     }
 
     /// Fills `res` with the /metrics body and content type.
     static void serve(Response res) @trusted
     {
-        cwist_metrics_serve_http(res.ptr);
+        cwist_metrics_serve_http(res.live());
     }
 }
 

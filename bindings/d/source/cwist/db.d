@@ -1060,14 +1060,12 @@ struct Orm
         }
         else static if (is(T == string))
         {
-            import core.stdc.stdlib : free;
-
             char* v;
             check(cwist_orm_select_one_string(live(), cz(table), cz(column), czOpt(where), &v), "select failed");
             if (v is null)
                 return null;
             scope (exit)
-                free(v);
+                cwist_free(v);
             return cstr(v).idup;
         }
         else

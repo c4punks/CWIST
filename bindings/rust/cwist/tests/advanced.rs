@@ -235,6 +235,7 @@ fn arena_zeroed_memory_owns_and_generations() {
 
     // Typed write/read through alloc_uninit.
     let ints: std::ptr::NonNull<u64> = unsafe { arena.alloc_uninit(4) }.expect("alloc_uninit");
+    assert_eq!((ints.as_ptr() as usize) % std::mem::align_of::<u64>(), 0);
     unsafe {
         for i in 0..4 {
             std::ptr::write(ints.as_ptr().add(i), i as u64 * 7);
@@ -243,6 +244,15 @@ fn arena_zeroed_memory_owns_and_generations() {
             assert_eq!(std::ptr::read(ints.as_ptr().add(i)), i as u64 * 7);
         }
     }
+
+    // Over-aligned types (> 16 bytes) and zero-sized allocations are refused
+    // rather than returning a misaligned NonNull<T>.
+    #[repr(align(32))]
+    #[allow(dead_code)]
+    struct Aligned32([u8; 32]);
+    assert!(unsafe { arena.alloc_uninit::<Aligned32>(1) }.is_none());
+    assert!(unsafe { arena.alloc_uninit::<u64>(0) }.is_none());
+    assert!(unsafe { arena.alloc_uninit::<()>(1) }.is_none());
 
     // A roomier arena serves larger allocations, still zeroed.
     let mut roomy = Arena::new(8192).expect("arena 8192");

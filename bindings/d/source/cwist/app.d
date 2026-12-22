@@ -16,6 +16,8 @@ alias WsHandler = void delegate(WebSocket ws);
 
 package void answer500(cwist_http_response* res) nothrow
 {
+    if (res is null || res.deferred)
+        return;
     static immutable msg = "500 Internal Server Error";
     try
     {
@@ -680,6 +682,7 @@ struct App
      */
     string dispatch(scope const(char)[] request) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         char* buf;
         size_t len;
         if (cwist_app_dispatch_memory(raw, request.ptr, request.length, &buf, &len) != 0)
@@ -692,6 +695,7 @@ struct App
     /// Runs a request object through the pipeline, filling `res`.
     void dispatch(Request req, Response res) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         cwist_app_dispatch(raw, req.ptr, res.ptr);
     }
 
@@ -705,6 +709,7 @@ struct App
      */
     bool dispatchStream(scope const(char)[] request, scope bool delegate(scope const(ubyte)[] chunk) sink) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         auto st = SinkState(cast(bool delegate(scope const(ubyte)[])) sink);
         const rc = cwist_app_dispatch_stream(raw, request.ptr, request.length, &sinkTrampoline, &st);
         if (st.failure !is null)
@@ -850,6 +855,7 @@ struct StreamRequest
     /// Dispatches like `App.dispatchStream` and consumes this request.
     bool dispatch(ref App app, scope bool delegate(scope const(ubyte)[] chunk) sink) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         auto r = live();
         raw = null;
         auto st = SinkState(cast(bool delegate(scope const(ubyte)[])) sink);
@@ -926,37 +932,44 @@ struct TestClient
 
     OwnedResponse get(scope const(char)[] path) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return own(cwist_test_client_get(raw, cz(path)));
     }
 
     OwnedResponse post(scope const(char)[] path, scope const(char)[] body_) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return own(cwist_test_client_post(raw, cz(path), cz(body_)));
     }
 
     OwnedResponse postJson(scope const(char)[] path, scope const(char)[] json) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return own(cwist_test_client_post_json(raw, cz(path), cz(json)));
     }
 
     OwnedResponse put(scope const(char)[] path, scope const(char)[] body_) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return own(cwist_test_client_put(raw, cz(path), cz(body_)));
     }
 
     OwnedResponse patch(scope const(char)[] path, scope const(char)[] body_) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return own(cwist_test_client_patch(raw, cz(path), cz(body_)));
     }
 
     OwnedResponse delete_(scope const(char)[] path) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return own(cwist_test_client_delete(raw, cz(path)));
     }
 
     /// A request with full control over method, body, headers, cookies and query.
     OwnedResponse request(Method method, scope const(char)[] path, TestRequest req = TestRequest.init) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         auto o = zeroed!cwist_test_client_request_options;
         // The C side reads a zero body_len as strlen(body): pass an empty
         // body as no body at all.
@@ -990,6 +1003,7 @@ struct TestClient
     OwnedResponse postMultipart(scope const(char)[] path, scope const(char)[] fieldName,
             scope const(char)[] fileName, scope const(char)[] contentType, scope const(void)[] data) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return own(cwist_test_client_post_multipart(raw, cz(path), cz(fieldName), cz(fileName),
                 cz(contentType), cast(const(char)*) data.ptr, data.length));
     }
