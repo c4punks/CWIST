@@ -563,6 +563,10 @@ static void test_c1m_stalled_peer_no_reactor_stall(void) {
 
     close(ok_sv[1]);
     close(stall_sv[1]);
+    for (int i = 0; i < 200 && cwist_http_inflight_count() > 0; i++) {
+        usleep(10000);
+    }
+    assert(cwist_http_inflight_count() == 0);
     atomic_store(&g_cwist_running, false);
     cwist_http_pool_destroy();
     cwist_app_destroy(app);
