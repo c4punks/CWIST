@@ -175,7 +175,7 @@ static void test_session_expiry_and_revocation(void) {
     assert(decoded_len > 2 && decoded[decoded_len - 1] == '=');
     static const char alphabet[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    char *last = strchr(alphabet, decoded[decoded_len - 2]);
+    const char *last = strchr(alphabet, decoded[decoded_len - 2]);
     assert(last != NULL);
     size_t index = (size_t)(last - alphabet);
     decoded[decoded_len - 2] = alphabet[(index & 0x3c) | ((index + 1) & 3)];

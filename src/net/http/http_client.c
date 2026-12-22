@@ -3,7 +3,9 @@
  * @brief libcurl-based HTTP/1.1 and HTTP/2 client for CWIST.
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/net/http/http_client.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
