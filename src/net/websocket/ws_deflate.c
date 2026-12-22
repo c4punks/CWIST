@@ -239,19 +239,20 @@ void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_nego
     }
     if (n_ext == 0) return;
 
-    const cwist_http_header_node *stack_hdrs[16];
+    const cwist_http_header_node *stack_hdrs[16] = {0};
     const cwist_http_header_node **hdrs = stack_hdrs;
     if (n_ext > 16) {
         hdrs = (const cwist_http_header_node **)cwist_alloc_array(n_ext, sizeof(*hdrs));
         if (!hdrs) return;
     }
     size_t idx = n_ext;
-    for (const cwist_http_header_node *h = req->headers; h; h = h->next) {
+    for (const cwist_http_header_node *h = req->headers; h && idx > 0; h = h->next) {
         if (!h->key || !h->key->data || !h->value || !h->value->data) continue;
         if (strcasecmp(h->key->data, "Sec-WebSocket-Extensions") == 0) hdrs[--idx] = h;
     }
 
     for (size_t i = 0; i < n_ext; i++) {
+        if (!hdrs[i]) continue;
         const char *v = hdrs[i]->value->data;
         size_t vlen = strlen(v);
         const char *p = v;
