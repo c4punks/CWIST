@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <cwist/sys/app/app.h>
 #include <cwist/core/db/nuke_db.h>
 #include <cwist/core/db/sql.h>
 #include <cjson/cJSON.h>
@@ -174,6 +175,34 @@ int main(void) {
     assert(sqlite3_column_int(stmt, 0) == 3);
     sqlite3_finalize(stmt);
     sqlite3_close(setup);
+
+    /* #1929: cwist_app_use_db() replacing an active NukeDB handle must close
+     * NukeDB and free the libttak wrapper rather than calling cwist_db_close(). */
+    {
+        char fallback_db[96];
+        snprintf(fallback_db, sizeof(fallback_db), "%s/plain.db", g_tmpdir);
+        cwist_app *app = cwist_app_create();
+        assert(app != NULL);
+        cwist_error_t nerr = cwist_app_use_nuke_db(app, db_path, 50);
+        assert(nerr.error.err_i16 == 0);
+        assert(app->nuke_enabled == true);
+
+        cwist_error_t derr = cwist_app_use_db(app, fallback_db);
+        assert(derr.error.err_i16 == 0);
+        assert(app->nuke_enabled == false);
+        cwist_db *plain = cwist_app_get_db(app);
+        assert(plain != NULL);
+        cwist_error_t eerr = cwist_db_exec(plain, "CREATE TABLE ok(x INT); INSERT INTO ok VALUES(42);");
+        assert(eerr.error.err_i16 == 0);
+        cJSON *rows = NULL;
+        cwist_error_t qerr = cwist_db_query(plain, "SELECT x FROM ok;", &rows);
+        assert(qerr.error.err_i16 == 0 && rows != NULL && cJSON_GetArraySize(rows) == 1);
+        cJSON_Delete(rows);
+
+        cwist_app_destroy(app);
+        unlink(fallback_db);
+    }
+
     unlink(db_path);
     return 0;
 }

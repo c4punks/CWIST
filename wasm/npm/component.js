@@ -123,8 +123,20 @@ function createCwistFromComponent(component) {
    * are handled the same way as AsyncFunction exports. */
   let asyncMode = component.dispatch[Symbol.toStringTag] === 'AsyncFunction' ||
     (typeof component.useSession === 'function' &&
-      component.useSession[Symbol.toStringTag] === 'AsyncFunction');
+      component.useSession[Symbol.toStringTag] === 'AsyncFunction') ||
+    (typeof component.dispatchStream === 'function' &&
+      component.dispatchStream[Symbol.toStringTag] === 'AsyncFunction');
   let chain = Promise.resolve();
+
+  /* Serialize all async guest exports (useSession, dispatch, dispatchStream)
+   * on one shared promise queue so WASI 0.3 components are never re-entered
+   * concurrently. Keep chain settled so one rejection does not poison later
+   * calls. */
+  function enqueue(task) {
+    const next = chain.then(task);
+    chain = next.then(() => {}, () => {});
+    return next;
+  }
 
   function useSession(secret) {
     if (typeof component.useSession !== 'function') {
@@ -133,12 +145,7 @@ function createCwistFromComponent(component) {
     /* null/undefined lets CWIST generate a per-instance random secret. */
     const arg = secret == null ? null : String(secret);
     if (asyncMode) {
-      /* Serialize against pending calls: the secret must be applied before
-       * any later dispatch runs. Keep chain settled so one rejection does
-       * not poison subsequent handle(), useSession(), or stream() calls. */
-      const next = chain.then(() => component.useSession(arg));
-      chain = next.then(() => {}, () => {});
-      return next;
+      return enqueue(() => component.useSession(arg));
     }
     const out = component.useSession(arg);
     if (isThenable(out)) {
@@ -167,19 +174,17 @@ function createCwistFromComponent(component) {
   function handle(init) {
     const request = buildRequestBytes(init || {});
     if (asyncMode) {
-      return chain.then(() => component.dispatch(request)).then(parseResponseBytes);
+      return enqueue(() => component.dispatch(request)).then(parseResponseBytes);
     }
     const out = component.dispatch(request);
     if (isThenable(out)) {
       asyncMode = true;
-      return out.then(parseResponseBytes);
+      const next = Promise.resolve(out);
+      chain = next.then(() => {}, () => {});
+      return next.then(parseResponseBytes);
     }
     return parseResponseBytes(out);
   }
-
-  /* One sink per host, so streaming dispatches run one at a time; they also
-   * wait for any pending useSession(). */
-  let streamQueue = Promise.resolve();
 
   function stream(init, onChunk) {
     if (typeof component.dispatchStream !== 'function') {
@@ -195,10 +200,8 @@ function createCwistFromComponent(component) {
     }
     if (typeof onChunk !== 'function') throw new Error('cwist-wasm: stream() needs a chunk callback');
     const request = buildRequestBytes(init || {});
-    const result = Promise.all([chain, streamQueue])
-      .then(() => run(onChunk, () => component.dispatchStream(request)));
-    streamQueue = result.then(() => {}, () => {});
-    return result;
+    asyncMode = true;
+    return enqueue(() => run(onChunk, () => component.dispatchStream(request)));
   }
 
   handle.useSession = useSession;

@@ -193,11 +193,70 @@ static void test_lru_and_reload(void) {
     assert(!cache_holds(app, "f3.txt"));
     fetch_ok("f3.txt", 3 * LRU_FILE, 'P');
 
+    /* #1915: deleting a cached file on disk must cause the watcher to evict it
+     * so requests return 404 rather than stale cached contents. */
+    assert(cache_holds(app, "f2.txt"));
+    char f2_path[256];
+    snprintf(f2_path, sizeof(f2_path), "%s/f2.txt", g_root);
+    assert(unlink(f2_path) == 0);
+    for (int i = 0; i < 60 && cache_holds(app, "f2.txt"); i++) {
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    assert(!cache_holds(app, "f2.txt"));
+    fetch("GET", "/s/f2.txt", NULL, sync_buf, sizeof(sync_buf));
+    assert(strncmp(sync_buf, "HTTP/1.1 404 ", 13) == 0);
+
     cwist_shutdown_request();
     pthread_join(tid, NULL);
     assert(srv.result == 0);
     cwist_app_destroy(app);
     cwist_shutdown_reset();
+
+    /* #1915: duplicate symlinks / overlapping static mounts must not insert
+     * duplicate fs_path entries into mem_manager->files. */
+    {
+        char dup_root[128];
+        snprintf(dup_root, sizeof(dup_root), "/tmp/cwist-static-dup-XXXXXX");
+        assert(mkdtemp(dup_root) != NULL);
+        char target_path[256], link_path[256];
+        snprintf(target_path, sizeof(target_path), "%s/real.txt", dup_root);
+        snprintf(link_path, sizeof(link_path), "%s/alias.txt", dup_root);
+        FILE *tf = fopen(target_path, "wb");
+        assert(tf != NULL);
+        assert(fwrite("hello-dedup", 1, 11, tf) == 11);
+        assert(fclose(tf) == 0);
+        assert(symlink(target_path, link_path) == 0);
+
+        cwist_app *dapp = cwist_app_create();
+        assert(dapp != NULL);
+        cwist_app_static(dapp, "/s1", dup_root);
+        cwist_app_static(dapp, "/s2", dup_root);
+        cwist_app_get(dapp, "/mem", publish_mem_handler);
+        g_port = TEST_PORT + 2;
+        lru_server_t dsrv = {.app = dapp, .result = -1};
+        pthread_t dtid;
+        atomic_store_explicit(&g_mem, NULL, memory_order_release);
+        assert(pthread_create(&dtid, NULL, lru_server_thread, &dsrv) == 0);
+        fetch("GET", "/mem", NULL, sync_buf, sizeof(sync_buf));
+        assert(strncmp(sync_buf, "HTTP/1.1 200 ", 13) == 0);
+
+        cwist_fix_server_mem *dmem = atomic_load_explicit(&g_mem, memory_order_acquire);
+        assert(dmem != NULL);
+        pthread_mutex_lock(&dmem->lock);
+        assert(dmem->file_count == 1);
+        pthread_mutex_unlock(&dmem->lock);
+
+        cwist_shutdown_request();
+        pthread_join(dtid, NULL);
+        assert(dsrv.result == 0);
+        cwist_app_destroy(dapp);
+        cwist_shutdown_reset();
+
+        unlink(link_path);
+        unlink(target_path);
+        rmdir(dup_root);
+    }
 
     char cmd[256];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);

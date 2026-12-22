@@ -848,6 +848,140 @@ static void check_policy(int c1m, int tls) {
            c1m ? "C1M" : "classic", tls ? "TLS" : "TCP");
 }
 
+/* #1912 item 2: C1M blocking WebSocket handoff must enforce a concurrency cap
+ * (returning 503 before upgrade when full) and shut down + join all active
+ * blocking WS threads before cwist_app_listen() returns so ctx_destroy cannot
+ * free user_ctx while handlers still run. */
+typedef struct {
+    atomic_int entered;
+    atomic_int exited;
+    atomic_int destroyed;
+    atomic_int uaf_seen;
+} c1m_ws_cap_ctx_t;
+
+static void c1m_ws_cap_handler(void *user_ctx, cwist_websocket *ws) {
+    c1m_ws_cap_ctx_t *ctx = (c1m_ws_cap_ctx_t *)user_ctx;
+    atomic_fetch_add_explicit(&ctx->entered, 1, memory_order_acq_rel);
+    cwist_ws_frame *f;
+    while ((f = cwist_websocket_receive(ws)) != NULL) {
+        cwist_websocket_frame_destroy(f);
+    }
+    if (atomic_load_explicit(&ctx->destroyed, memory_order_acquire) != 0) {
+        atomic_store_explicit(&ctx->uaf_seen, 1, memory_order_release);
+    }
+    atomic_fetch_add_explicit(&ctx->exited, 1, memory_order_acq_rel);
+}
+
+static void c1m_ws_cap_destroy(void *user_ctx) {
+    c1m_ws_cap_ctx_t *ctx = (c1m_ws_cap_ctx_t *)user_ctx;
+    if (atomic_load_explicit(&ctx->exited, memory_order_acquire) !=
+        atomic_load_explicit(&ctx->entered, memory_order_acquire)) {
+        atomic_store_explicit(&ctx->uaf_seen, 1, memory_order_release);
+    }
+    atomic_store_explicit(&ctx->destroyed, 1, memory_order_release);
+}
+
+static void check_c1m_blocking_ws_cap_and_shutdown(void) {
+    c1m_ws_cap_ctx_t *ctx = mmap(NULL, sizeof(*ctx), PROT_READ | PROT_WRITE,
+                                 MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    assert(ctx != MAP_FAILED);
+    memset(ctx, 0, sizeof(*ctx));
+
+    int port = free_tcp_port();
+    assert(port > 0);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        setenv("CWIST_WS_BLOCKING_MAX_THREADS", "2", 1);
+        setenv("CWIST_WORKERS", "1", 1);
+        setenv("CWIST_WORKER_THREADS", "1", 1);
+        setenv("CWIST_C1M_MODE", "1", 1);
+        setenv("CWIST_REUSEPORT", "0", 1);
+        cwist_app *app = cwist_app_create();
+        assert(app != NULL);
+        cwist_error_t err =
+            cwist_app_ws_ex(app, "/cap", c1m_ws_cap_handler, ctx, c1m_ws_cap_destroy);
+        assert(cwist_error_is_ok(&err));
+        int rc = cwist_app_listen(app, port);
+        cwist_app_destroy(app);
+        _exit(rc == 0 ? 0 : 1);
+    }
+
+    int fds[2] = {-1, -1};
+    const char *ws_req =
+        "GET /cap HTTP/1.1\r\n"
+        "Host: localhost\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n";
+
+    /* Wait for server and open 2 active blocking WS connections (filling the cap). */
+    for (int i = 0; i < 2; i++) {
+        int fd = -1;
+        for (int attempt = 0; attempt < 50 && fd < 0; attempt++) {
+            int s = socket(AF_INET, SOCK_STREAM, 0);
+            assert(s >= 0);
+            struct sockaddr_in a = {0};
+            a.sin_family = AF_INET;
+            a.sin_port = htons((uint16_t)port);
+            inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+            if (connect(s, (struct sockaddr *)&a, sizeof(a)) == 0) {
+                fd = s;
+            } else {
+                close(s);
+                usleep(50 * 1000);
+            }
+        }
+        assert(fd >= 0);
+        assert(send(fd, ws_req, strlen(ws_req), 0) == (ssize_t)strlen(ws_req));
+        char buf[512];
+        ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
+        assert(n > 0);
+        buf[n] = '\0';
+        assert(strstr(buf, "101 Switching Protocols") != NULL);
+        fds[i] = fd;
+    }
+
+    for (int i = 0; i < 200 && atomic_load_explicit(&ctx->entered, memory_order_acquire) < 2; i++) {
+        usleep(10 * 1000);
+    }
+    assert(atomic_load_explicit(&ctx->entered, memory_order_acquire) == 2);
+
+    /* 3rd upgrade must be rejected with 503 before upgrading. */
+    {
+        int fd3 = socket(AF_INET, SOCK_STREAM, 0);
+        assert(fd3 >= 0);
+        struct sockaddr_in a = {0};
+        a.sin_family = AF_INET;
+        a.sin_port = htons((uint16_t)port);
+        inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+        assert(connect(fd3, (struct sockaddr *)&a, sizeof(a)) == 0);
+        assert(send(fd3, ws_req, strlen(ws_req), 0) == (ssize_t)strlen(ws_req));
+        char buf[512];
+        ssize_t n = recv(fd3, buf, sizeof(buf) - 1, 0);
+        assert(n > 0);
+        buf[n] = '\0';
+        assert(strncmp(buf, "HTTP/1.1 503", 12) == 0);
+        close(fd3);
+    }
+
+    /* Shut down the server while both blocking WS handlers are still active. */
+    assert(kill(pid, SIGTERM) == 0);
+    int st = 0;
+    assert(waitpid(pid, &st, 0) == pid);
+    assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    close(fds[0]);
+    close(fds[1]);
+
+    assert(atomic_load_explicit(&ctx->exited, memory_order_acquire) == 2);
+    assert(atomic_load_explicit(&ctx->destroyed, memory_order_acquire) == 1);
+    assert(atomic_load_explicit(&ctx->uaf_seen, memory_order_acquire) == 0);
+    munmap(ctx, sizeof(*ctx));
+    puts("check_c1m_blocking_ws_cap_and_shutdown passed");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     async_ex_ctx *shared = mmap(NULL, 2 * sizeof(*shared), PROT_READ | PROT_WRITE,
@@ -863,6 +997,7 @@ int main(void) {
         check_policy(1, tls);
         check_policy(0, tls);
     }
+    check_c1m_blocking_ws_cap_and_shutdown();
     puts("test_websocket_app_modes passed");
     return 0;
 }

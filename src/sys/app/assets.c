@@ -296,31 +296,33 @@ static cwist_error_t asset_publish(cwist_app *app, const char *name, unsigned ch
     char hash[ASSET_HASH_HEX + 1];
     content_hash(data, len, hash);
 
-    /* The newest asset under this name already has this content and type:
-     * nothing to publish. An older match does not count, since the name
-     * currently resolves to something else. */
+    /* Hold g_registry_lock across duplicate check, URL construction, and head
+     * publish so cwist_app_asset_prefix() cannot change reg->prefix while an
+     * asset is being built and published with the old prefix. Readers remain
+     * lock-free via memory_order_release/acquire on reg->head. */
     const char *type = content_type ? content_type : guess_content_type(name);
-    for (struct cwist_asset *a = atomic_load_explicit(&reg->head, memory_order_acquire); a;
-         a = a->next) {
+    pthread_mutex_lock(&g_registry_lock);
+    struct cwist_asset *head = atomic_load_explicit(&reg->head, memory_order_acquire);
+    for (struct cwist_asset *a = head; a; a = a->next) {
         if (strcmp(a->name, name) != 0) continue;
         if (memcmp(a->etag + 1, hash, ASSET_HASH_HEX) == 0 && a->len == len &&
             (len == 0 || memcmp(a->data, data, len) == 0) && strcmp(a->content_type, type) == 0) {
+            pthread_mutex_unlock(&g_registry_lock);
             cwist_free(data);
             return asset_result(0);
         }
         break;
     }
 
-    pthread_mutex_lock(&g_registry_lock);
     struct cwist_asset *asset = asset_build(reg, name, data, len, content_type, hash);
-    pthread_mutex_unlock(&g_registry_lock);
-    if (!asset) return asset_result(-1);
+    if (!asset) {
+        pthread_mutex_unlock(&g_registry_lock);
+        return asset_result(-1);
+    }
 
-    struct cwist_asset *head = atomic_load_explicit(&reg->head, memory_order_relaxed);
-    do {
-        asset->next = head;
-    } while (!atomic_compare_exchange_weak_explicit(&reg->head, &head, asset, memory_order_release,
-                                                    memory_order_relaxed));
+    asset->next = head;
+    atomic_store_explicit(&reg->head, asset, memory_order_release);
+    pthread_mutex_unlock(&g_registry_lock);
     return asset_result(0);
 }
 
