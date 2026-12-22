@@ -149,8 +149,61 @@ static void test_interrupted_probe(void) {
     assert(pthread_join(mock.thread, NULL) == 0);
 }
 
+/* #1924: PostgreSQL on port 1433 must be detected after probe_mssql() fails
+ * and cwist_rdbms_probe_port() reconnects on a fresh socket. */
+static void *postgres_on_1433_mock_run(void *arg) {
+    postgres_mock *mock = arg;
+    /* Connection 1: receives MS-SQL TDS Pre-Login packet (0x12...) -> reject and close. */
+    int fd1 = accept(mock->listen_fd, NULL, NULL);
+    if (fd1 >= 0) {
+        unsigned char first[64];
+        ssize_t n = recv(fd1, first, sizeof(first), 0);
+        assert(n > 0 && first[0] == 0x12);
+        close(fd1);
+    }
+    /* Connection 2: must be a fresh socket receiving PostgreSQL StartupMessage -> reply 'R'. */
+    int fd2 = accept(mock->listen_fd, NULL, NULL);
+    if (fd2 >= 0) {
+        unsigned char startup[64];
+        ssize_t n = recv(fd2, startup, sizeof(startup), 0);
+        assert(n >= 8 && startup[4] == 0x00 && startup[5] == 0x03 && startup[6] == 0x00 &&
+               startup[7] == 0x00);
+        assert(send(fd2, "R", 1, MSG_NOSIGNAL) == 1);
+        close(fd2);
+    }
+    close(mock->listen_fd);
+    return NULL;
+}
+
+static void test_postgres_fallback_on_port_1433(void) {
+    postgres_mock mock = {0};
+    mock.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(mock.listen_fd >= 0);
+    int one = 1;
+    setsockopt(mock.listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(1433),
+        .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
+    };
+    if (bind(mock.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        /* Port 1433 already bound or restricted in this environment; skip cleanly. */
+        close(mock.listen_fd);
+        printf("SKIP: port 1433 unavailable (%s)\n", strerror(errno));
+        return;
+    }
+    mock.port = 1433;
+    assert(listen(mock.listen_fd, 4) == 0);
+    assert(pthread_create(&mock.thread, NULL, postgres_on_1433_mock_run, &mock) == 0);
+
+    assert(cwist_rdbms_probe_port(1433) == CWIST_RDBMS_POSTGRES);
+    assert(pthread_join(mock.thread, NULL) == 0);
+    printf("PASS: PostgreSQL fallback on port 1433 reconnects cleanly\n");
+}
+
 int main(void) {
     test_interrupted_probe();
+    test_postgres_fallback_on_port_1433();
     test_null_app();
     test_unbound_port();
     test_probe_unbound_port();

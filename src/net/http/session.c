@@ -125,6 +125,7 @@ struct cwist_session {
     bool modified;
     bool invalidated;
     bool loaded;
+    bool loaded_from_fallback;
 };
 
 /* --- Base64 helpers (RFC 4648) ------------------------------------------ */
@@ -773,6 +774,24 @@ size_t cwist_session_revocation_set_max(size_t max_entries) {
     return old;
 }
 
+/* Return the effective cookie name used consistently across start, commit, and
+ * delete. On HTTPS (use_ssl), names without an explicit __Host- or __Secure-
+ * prefix are issued and deleted as __Host-<name>. Caller holds g_session_config_lock. */
+static char *session_effective_cookie_name_locked(const cwist_app *app) {
+    if (!app || !app->session_name || !app->session_name[0]) return NULL;
+    const char *base = app->session_name;
+    if (app->use_ssl && strncasecmp(base, "__Host-", 7) != 0 &&
+        strncasecmp(base, "__Secure-", 9) != 0) {
+        size_t base_len = strlen(base);
+        char *host_name = cwist_alloc(7 + base_len + 1);
+        if (!host_name) return NULL;
+        memcpy(host_name, "__Host-", 7);
+        memcpy(host_name + 7, base, base_len + 1);
+        return host_name;
+    }
+    return cwist_strdup(base);
+}
+
 /**
  * @brief Create a session for a request, loading data from the signed
  * session cookie if present and valid. If the app has no secret yet, one
@@ -792,27 +811,38 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
         pthread_mutex_unlock(&g_session_config_lock);
         return NULL;
     }
-    char *session_name = app->session_name ? cwist_strdup(app->session_name) : NULL;
+    char *cookie_name = session_effective_cookie_name_locked(app);
+    char *fallback_name = NULL;
+    if (cookie_name && app->session_name && strcmp(cookie_name, app->session_name) != 0) {
+        fallback_name = cwist_strdup(app->session_name);
+    }
     pthread_mutex_unlock(&g_session_config_lock);
-    if (!session_name) return NULL;
+    if (!cookie_name) {
+        cwist_free(fallback_name);
+        return NULL;
+    }
 
     cwist_session_t *session = cwist_alloc(sizeof(*session));
     if (!session) {
-        cwist_free(session_name);
+        cwist_free(cookie_name);
+        cwist_free(fallback_name);
         return NULL;
     }
     session->app = app;
     session->req = req;
     session->data = cwist_query_map_create();
     if (!session->data) {
-        cwist_free(session_name);
+        cwist_free(cookie_name);
+        cwist_free(fallback_name);
         cwist_free(session);
         return NULL;
     }
     session->revocation = NULL;
+    session->session_id = NULL;
     session->modified = false;
     session->invalidated = false;
     session->loaded = false;
+    session->loaded_from_fallback = false;
 
     cwist_query_map *cookies = cwist_query_map_create();
     if (cookies) {
@@ -822,16 +852,11 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
                 cwist_cookie_parse(cookies, node->value->data);
             }
         }
-        const char *raw = NULL;
-        if (app->use_ssl && strncasecmp(session_name, "__Host-", 7) != 0) {
-            char host_name[128];
-            int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
-            if (n > 0 && (size_t)n < sizeof(host_name)) {
-                raw = cwist_cookie_get(cookies, host_name);
-            }
-        }
-        if (!raw) {
-            raw = cwist_cookie_get(cookies, session_name);
+        bool from_fallback = false;
+        const char *raw = cwist_cookie_get(cookies, cookie_name);
+        if (!raw && fallback_name) {
+            raw = cwist_cookie_get(cookies, fallback_name);
+            if (raw) from_fallback = true;
         }
         if (raw) {
             /* On OOM the cookie is treated as absent: a fresh session. */
@@ -864,6 +889,7 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
                             cwist_query_map_destroy(session->data);
                             session->data = loaded;
                             session->loaded = true;
+                            session->loaded_from_fallback = from_fallback;
                         } else {
                             cwist_free(revocation);
                             cwist_free(signature_copy);
@@ -881,7 +907,8 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
         cwist_query_map_destroy(cookies);
     }
 
-    cwist_free(session_name);
+    cwist_free(cookie_name);
+    cwist_free(fallback_name);
     req->session = session;
     return session;
 }
@@ -915,6 +942,13 @@ int cwist_session_set(cwist_session_t *session, const char *key, const char *val
     cwist_query_map_set(session->data, key, expected);
     const char *stored = cwist_query_map_get(session->data, key);
     if (!stored || strcmp(stored, expected) != 0) return -1;
+    if (session->invalidated) {
+        /* Allow invalidate-then-relogin in the same request by issuing a fresh
+         * session ID on commit instead of deleting the cookie. */
+        session->invalidated = false;
+        cwist_free(session->session_id);
+        session->session_id = NULL;
+    }
     session->modified = true;
     return 0;
 }
@@ -945,6 +979,12 @@ void cwist_session_invalidate(cwist_session_t *session) {
         session->revocation = NULL;
         pthread_mutex_unlock(&g_session_revocations_lock);
     }
+    if (session->data) {
+        cwist_query_map_clear(session->data);
+    }
+    cwist_free(session->session_id);
+    session->session_id = NULL;
+    session->loaded = false;
     session->invalidated = true;
     session->modified = true;
 }
@@ -995,20 +1035,32 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
          * __Secure- name needs Secure, and some browsers keep a cookie whose
          * deletion does not match its Path/Secure attributes (#957). */
         pthread_mutex_lock(&g_session_config_lock);
-        char *del_name =
-            session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+        char *del_name = session_effective_cookie_name_locked(session->app);
+        char *fallback_name = NULL;
+        if (session->loaded_from_fallback && del_name && session->app->session_name &&
+            strcmp(del_name, session->app->session_name) != 0) {
+            fallback_name = cwist_strdup(session->app->session_name);
+        }
         pthread_mutex_unlock(&g_session_config_lock);
-        if (!del_name) return -1;
+        if (!del_name) {
+            cwist_free(fallback_name);
+            return -1;
+        }
         cwist_cookie_options del = {0};
         del.path = "/";
         del.http_only = true;
         del.secure = session->app->use_ssl;
         del.same_site = "Lax";
         int rc = cwist_cookie_delete_ex(res, del_name, &del);
+        if (rc == 0 && fallback_name) {
+            rc = cwist_cookie_delete_ex(res, fallback_name, &del);
+        }
         cwist_free(del_name);
+        cwist_free(fallback_name);
         if (rc == 0) {
             session->modified = false;
             session->loaded = false;
+            session->loaded_from_fallback = false;
         }
         return rc;
     }
@@ -1017,8 +1069,7 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     if (!session->session_id) return -1;
 
     pthread_mutex_lock(&g_session_config_lock);
-    char *commit_name =
-        session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+    char *commit_name = session_effective_cookie_name_locked(session->app);
     int commit_max_age = session->app->session_max_age;
     pthread_mutex_unlock(&g_session_config_lock);
     if (!commit_name) return -1;
@@ -1172,6 +1223,7 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     revocation->expires_at = expires_at;
     session->modified = false;
     session->loaded = true;
+    session->loaded_from_fallback = false;
     return 0;
 }
 
