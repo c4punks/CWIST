@@ -889,6 +889,10 @@ void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn) {
         pthread_mutex_unlock(&pool->mtx);
         return;
     }
+    /* Claim exclusive release ownership before unlocking so a concurrent
+     * double-release cannot race on MYSQL* I/O, overflow idle_slots, or
+     * underflow in_use. Keep in_use incremented until cleanup completes. */
+    pool->leased[slot] = false;
     bool closing = pool->closing;
     pthread_mutex_unlock(&pool->mtx);
 
@@ -917,7 +921,6 @@ void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn) {
 
     pthread_mutex_lock(&pool->mtx);
     pool->conns[slot] = conn;
-    pool->leased[slot] = false;
     pool->idle_slots[pool->idle_count++] = slot;
     --pool->in_use;
     if (pool->closing) {

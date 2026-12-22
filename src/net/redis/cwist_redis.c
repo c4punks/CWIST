@@ -69,6 +69,10 @@ struct cwist_redis {
     size_t recv_len;
     atomic_int closing;
     pthread_mutex_t mtx;
+    /* Leaf lock strictly inner to both pool->mtx and r->mtx, serializing
+     * cross-thread shutdown(fd) against close(fd) so a closed fd cannot be
+     * reused and shut down on an unrelated socket. */
+    pthread_mutex_t fd_mtx;
     /* cwist_redis_subscribe() state, written by the subscribing thread only:
      * set while its message loop runs, and whether its own callback closed
      * the handle (the loop then frees it on exit). */
@@ -465,11 +469,13 @@ static bool redis_parse_ll(const char *s, size_t n, long long *out) {
  * partial reply from it. The handle stays in its slot with fd == -1 and is
  * reconnected (to the cached peer) by the next user. */
 static void redis_conn_discard(cwist_redis_t *r) {
-    if (r->fd >= 0) {
-        shutdown(r->fd, SHUT_RDWR);
-        close(r->fd);
+    pthread_mutex_lock(&r->fd_mtx);
+    int fd = atomic_exchange_explicit(&r->fd, -1, memory_order_acq_rel);
+    if (fd >= 0) {
+        (void)shutdown(fd, SHUT_RDWR);
+        close(fd);
     }
-    r->fd = -1;
+    pthread_mutex_unlock(&r->fd_mtx);
     r->recv_len = 0;
     r->poisoned = false;
     r->applied_gen = 0;
@@ -515,7 +521,9 @@ static int redis_reconnect(cwist_redis_pool_t *pool, cwist_redis_t *r, uint64_t 
         if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) goto out;
     }
     if (fcntl(fd, F_SETFL, flags) != 0 || redis_set_io_timeouts(fd) != 0) goto out;
-    r->fd = fd;
+    pthread_mutex_lock(&r->fd_mtx);
+    atomic_store_explicit(&r->fd, fd, memory_order_release);
+    pthread_mutex_unlock(&r->fd_mtx);
     r->recv_len = 0;
     r->poisoned = false;
     r->applied_gen = 0;
@@ -583,26 +591,31 @@ static int write_bulk_string(cwist_sstring *out, const char *s) {
         cwist_error_dispose(&append_err);                       \
     } while (0)
 
-/** Flatten a reply tree into the legacy out_value/out_len contract. */
-static void flatten_reply(const cwist_redis_reply_t *tree, char **out_value, size_t *out_len) {
+/** Flatten a reply tree into the legacy out_value/out_len contract.
+ * @return true on success, false on allocation failure (leaving *out_value NULL
+ *         and *out_len 0). */
+static bool flatten_reply(const cwist_redis_reply_t *tree, char **out_value, size_t *out_len) {
     if (out_value) *out_value = NULL;
     if (out_len) *out_len = 0;
-    if (!tree) return;
-    if (out_value) {
-        if ((tree->type == '+' || tree->type == ':') && tree->str) {
-            *out_value = cwist_strdup(tree->str);
-            if (out_len) *out_len = strlen(tree->str);
-        } else if (tree->type == '$' && tree->str) {
+    if (!tree) return true;
+    if ((tree->type == '+' || tree->type == ':') && tree->str) {
+        if (out_value) {
+            char *dup = cwist_strdup(tree->str);
+            if (!dup) return false;
+            *out_value = dup;
+        }
+        if (out_len) *out_len = strlen(tree->str);
+    } else if (tree->type == '$' && tree->str) {
+        if (out_value) {
             char *buf = cwist_alloc(tree->len + 1);
-            if (!buf) return; /* legacy contract: allocation failure yields NULL */
+            if (!buf) return false;
             memcpy(buf, tree->str, tree->len);
             buf[tree->len] = '\0';
             *out_value = buf;
-            if (out_len) *out_len = tree->len;
         }
-    } else if (out_len && tree->str) {
-        *out_len = tree->len;
+        if (out_len) *out_len = tree->len;
     }
+    return true;
 }
 
 typedef struct {
@@ -616,7 +629,7 @@ static cwist_error_t redis_read_resp_budget(cwist_redis_t *r, int depth,
                                             redis_resp_budget_t *budget,
                                             cwist_redis_reply_t **out) {
     char line[CWIST_REDIS_LINE_MAX];
-    if (++budget->nodes > CWIST_REDIS_MAX_REPLY_NODES) {
+    if (budget->nodes > CWIST_REDIS_MAX_REPLY_NODES) {
         *out = NULL;
         return redis_fail(-EPROTO);
     }
@@ -699,12 +712,27 @@ static cwist_error_t redis_read_resp_budget(cwist_redis_t *r, int depth,
             if (count > 0 && (unsigned long long)count > CWIST_REDIS_MAX_REPLY_NODES - budget->nodes)
                 goto fail;
             node->integer = count;
-            node->elements = count > 0 ? (size_t)count : 0;
+            node->elements = 0;
             if (count > 0) {
-                node->element = cwist_alloc_array((size_t)count, sizeof(*node->element));
+                /* Reserve all declared child slots against the cumulative node
+                 * budget before allocating, and grow the pointer array lazily so
+                 * truncated huge arrays never cause memory/teardown DoS. */
+                budget->nodes += (size_t)count;
+                size_t target = (size_t)count;
+                size_t cap = target < 64 ? target : 64;
+                node->element = cwist_alloc_array(cap, sizeof(*node->element));
                 if (!node->element) goto fail;
-                for (long long i = 0; i < count; i++) {
+                for (size_t i = 0; i < target; i++) {
+                    if (i == cap) {
+                        size_t next_cap = (cap > target / 2) ? target : cap * 2;
+                        cwist_redis_reply_t **grown =
+                            cwist_realloc(node->element, next_cap * sizeof(*node->element));
+                        if (!grown) goto fail;
+                        node->element = grown;
+                        cap = next_cap;
+                    }
                     node->element[i] = NULL;
+                    node->elements = i + 1;
                     cwist_error_t e = redis_read_resp_budget(r, depth + 1, budget, &node->element[i]);
                     if (e.error.err_i16 != 0) goto fail;
                 }
@@ -724,7 +752,7 @@ fail:
 /** Recursive RESP2 reply parser: builds a cwist_redis_reply_t tree. On any
  * failure the partially built tree is freed and *@p out is NULL. */
 static cwist_error_t redis_read_resp(cwist_redis_t *r, int depth, cwist_redis_reply_t **out) {
-    redis_resp_budget_t budget = {0, 0};
+    redis_resp_budget_t budget = {1, 0};
     return redis_read_resp_budget(r, depth, &budget, out);
 }
 
@@ -732,6 +760,8 @@ static cwist_error_t redis_read_resp(cwist_redis_t *r, int depth, cwist_redis_re
  * out_value/out_len contract (arrays and errors yield NULL, like before). */
 static cwist_error_t read_reply(cwist_redis_t *r, char **out_value, size_t *out_len,
                                 char *out_type) {
+    if (out_value) *out_value = NULL;
+    if (out_len) *out_len = 0;
     cwist_redis_reply_t *tree = NULL;
     cwist_error_t err = redis_read_resp(r, 0, &tree);
     if (out_type) *out_type = tree ? (char)tree->type : '\0';
@@ -741,14 +771,12 @@ static cwist_error_t read_reply(cwist_redis_t *r, char **out_value, size_t *out_
     }
     char *value = NULL;
     size_t len = 0;
-    flatten_reply(tree, &value, &len);
-    if (out_value) {
-        *out_value = value;
-        if (out_len) *out_len = len;
-    } else {
-        cwist_free(value);
-        if (out_len) *out_len = len;
+    if (!flatten_reply(tree, out_value ? &value : NULL, &len)) {
+        cwist_redis_reply_free(tree);
+        return redis_fail(-ENOMEM);
     }
+    if (out_value) *out_value = value;
+    if (out_len) *out_len = len;
     cwist_redis_reply_free(tree);
     return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
 }
@@ -817,14 +845,14 @@ static cwist_error_t redis_command_frame_mode(cwist_redis_t *r, const char *fram
     }
     char *value = NULL;
     size_t len = 0;
-    flatten_reply(tree, &value, &len);
-    if (out_value) {
-        *out_value = value;
-        if (out_len) *out_len = len;
-    } else {
-        cwist_free(value);
-        if (out_len) *out_len = len;
+    if (!flatten_reply(tree, out_value ? &value : NULL, &len)) {
+        cwist_redis_reply_free(tree);
+        if (out_value) *out_value = NULL;
+        if (out_len) *out_len = 0;
+        return redis_fail(-ENOMEM);
     }
+    if (out_value) *out_value = value;
+    if (out_len) *out_len = len;
     cwist_redis_reply_free(tree);
     return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
 }
@@ -932,6 +960,7 @@ cwist_redis_t *cwist_redis_connect(const char *host, int port) {
     r->poisoned = false;
     r->applied_gen = 0;
     pthread_mutex_init(&r->mtx, NULL);
+    pthread_mutex_init(&r->fd_mtx, NULL);
     return r;
 }
 
@@ -958,21 +987,25 @@ int cwist_redis_set_timeout_ms(cwist_redis_t *r, int timeout_ms) {
 /* Close the socket and free the handle. The caller holds no lock. */
 static void redis_release(cwist_redis_t *r) {
     pthread_mutex_lock(&r->mtx);
-    int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+    pthread_mutex_lock(&r->fd_mtx);
+    int fd = atomic_exchange_explicit(&r->fd, -1, memory_order_acq_rel);
     if (fd >= 0) {
         close(fd);
-        atomic_store_explicit(&r->fd, -1, memory_order_release);
     }
+    pthread_mutex_unlock(&r->fd_mtx);
     pthread_mutex_unlock(&r->mtx);
     cwist_free(r->host);
+    pthread_mutex_destroy(&r->fd_mtx);
     pthread_mutex_destroy(&r->mtx);
     cwist_free(r);
 }
 
 void cwist_redis_close(cwist_redis_t *r) {
     if (!r || atomic_exchange(&r->closing, 1)) return;
+    pthread_mutex_lock(&r->fd_mtx);
     int fd = atomic_load_explicit(&r->fd, memory_order_acquire);
     if (fd >= 0) (void)shutdown(fd, SHUT_RDWR);
+    pthread_mutex_unlock(&r->fd_mtx);
     /* Called from the subscribe callback of this handle: the message loop
      * still runs on this thread and holds the mutex. It frees the handle
      * when it exits. */
@@ -1335,6 +1368,7 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
         if (r->recv_len == 0) {
             int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
             if (fd < 0) {
+                if (!atomic_load(&r->closing)) err = redis_fail(-EIO);
                 sub_failed = true;
                 break;
             }
@@ -1343,6 +1377,7 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
             if (prc == 0) continue;
             if (prc < 0) {
                 if (errno == EINTR) continue;
+                if (!atomic_load(&r->closing)) err = redis_fail(-EIO);
                 sub_failed = true;
                 break;
             }
@@ -1355,18 +1390,19 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
                 r->recv_len == 0) {
                 continue;
             }
+            if (!atomic_load(&r->closing)) err = redis_fail(-EIO);
             sub_failed = true;
             break;
         }
         if (line_len == 0 || line[0] != '*') {
-            err = redis_fail(-EPROTO);
+            if (!atomic_load(&r->closing)) err = redis_fail(-EPROTO);
             sub_failed = true;
             break;
         }
         long long arr_count = 0;
         if (!redis_parse_ll(line + 1, line_len - 1, &arr_count) || arr_count < 3 ||
             arr_count > CWIST_REDIS_MAX_REPLY_ELEMENTS) {
-            err = redis_fail(-EPROTO);
+            if (!atomic_load(&r->closing)) err = redis_fail(-EPROTO);
             sub_failed = true;
             break;
         }
@@ -1375,9 +1411,12 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
         char *channel = NULL;
         char *message = NULL;
         bool read_failed = false;
+        cwist_error_t read_err = redis_fail(-EIO);
         for (long long i = 0; i < arr_count; i++) {
             char *item = NULL;
-            if (read_reply(r, &item, NULL, NULL).error.err_i16 != 0) {
+            cwist_error_t item_err = read_reply(r, &item, NULL, NULL);
+            if (item_err.error.err_i16 != 0) {
+                read_err = item_err;
                 read_failed = true;
                 break;
             }
@@ -1394,6 +1433,7 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
             cwist_free(type);
             cwist_free(channel);
             cwist_free(message);
+            if (!atomic_load(&r->closing)) err = read_err;
             sub_failed = true;
             break;
         }
@@ -1405,6 +1445,9 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     }
 
 done:
+    if (sub_failed && err.error.err_i16 == 0 && !atomic_load(&r->closing)) {
+        err = redis_fail(-EIO);
+    }
     if (restore_rcvtimeo) {
         int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
         if (fd >= 0 && !atomic_load(&r->closing)) {
@@ -1495,6 +1538,7 @@ cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, si
         if (r->recv_len == 0) {
             int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
             if (fd < 0) {
+                if (!atomic_load(&r->closing)) err = redis_fail(-EIO);
                 sub_failed = true;
                 break;
             }
@@ -1503,6 +1547,7 @@ cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, si
             if (prc == 0) continue;
             if (prc < 0) {
                 if (errno == EINTR) continue;
+                if (!atomic_load(&r->closing)) err = redis_fail(-EIO);
                 sub_failed = true;
                 break;
             }
@@ -1515,18 +1560,19 @@ cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, si
                 r->recv_len == 0) {
                 continue;
             }
+            if (!atomic_load(&r->closing)) err = redis_fail(-EIO);
             sub_failed = true;
             break;
         }
         if (line_len == 0 || line[0] != '*') {
-            err = redis_fail(-EPROTO);
+            if (!atomic_load(&r->closing)) err = redis_fail(-EPROTO);
             sub_failed = true;
             break;
         }
         long long arr_count = 0;
         if (!redis_parse_ll(line + 1, line_len - 1, &arr_count) || arr_count < 3 ||
             arr_count > CWIST_REDIS_MAX_REPLY_ELEMENTS) {
-            err = redis_fail(-EPROTO);
+            if (!atomic_load(&r->closing)) err = redis_fail(-EPROTO);
             sub_failed = true;
             break;
         }
@@ -1534,10 +1580,13 @@ cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, si
         char *elems[4] = {NULL, NULL, NULL, NULL};
         size_t elem_lens[4] = {0, 0, 0, 0};
         bool read_failed = false;
+        cwist_error_t read_err = redis_fail(-EIO);
         for (long long i = 0; i < arr_count; i++) {
             char *item = NULL;
             size_t item_len = 0;
-            if (read_reply(r, &item, &item_len, NULL).error.err_i16 != 0) {
+            cwist_error_t item_err = read_reply(r, &item, &item_len, NULL);
+            if (item_err.error.err_i16 != 0) {
+                read_err = item_err;
                 read_failed = true;
                 break;
             }
@@ -1550,6 +1599,7 @@ cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, si
         }
         if (read_failed) {
             for (int i = 0; i < 4; i++) cwist_free(elems[i]);
+            if (!atomic_load(&r->closing)) err = read_err;
             sub_failed = true;
             break;
         }
@@ -1565,6 +1615,9 @@ cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, si
     }
 
 done:
+    if (sub_failed && err.error.err_i16 == 0 && !atomic_load(&r->closing)) {
+        err = redis_fail(-EIO);
+    }
     if (restore_rcvtimeo) {
         int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
         if (fd >= 0 && !atomic_load(&r->closing)) {
@@ -1683,8 +1736,11 @@ void cwist_redis_pool_destroy(cwist_redis_pool_t *pool) {
     }
     for (size_t i = 0; i < pool->max_conns; i++) {
         if (!pool->available[i] && pool->conns[i]) {
-            int fd = atomic_load_explicit(&pool->conns[i]->fd, memory_order_acquire);
+            cwist_redis_t *r = pool->conns[i];
+            pthread_mutex_lock(&r->fd_mtx);
+            int fd = atomic_load_explicit(&r->fd, memory_order_acquire);
             if (fd >= 0) (void)shutdown(fd, SHUT_RDWR);
+            pthread_mutex_unlock(&r->fd_mtx);
         }
     }
     for (;;) {
@@ -2017,7 +2073,7 @@ static char *redis_copy_str(const char *src, size_t len) {
  *         failure leaves the stream position undefined (caller discards). */
 static int redis_timed_read(redis_timed_parse *ps, int depth, cwist_redis_reply_t **out) {
     *out = NULL;
-    if (++ps->nodes > CWIST_REDIS_TIMED_MAX_NODES) return -EPROTO;
+    if (ps->nodes > CWIST_REDIS_TIMED_MAX_NODES) return -EPROTO;
     cwist_redis_t *r = ps->r;
     size_t n = 0;
     int rc = redis_peek_line(r, ps->deadline, &n);
@@ -2088,15 +2144,32 @@ static int redis_timed_read(redis_timed_parse *ps, int depth, cwist_redis_reply_
                 (unsigned long long)v > CWIST_REDIS_TIMED_MAX_NODES - ps->nodes)
                 goto fail;
             node->integer = v;
+            node->elements = 0;
             if (v > 0) {
-                node->element = cwist_alloc_array((size_t)v, sizeof(*node->element));
+                /* Reserve declared child slots up front and grow the pointer
+                 * array lazily to prevent nested-array amplification DoS. */
+                ps->nodes += (size_t)v;
+                size_t target = (size_t)v;
+                size_t cap = target < 64 ? target : 64;
+                node->element = cwist_alloc_array(cap, sizeof(*node->element));
                 if (!node->element) {
                     rc = -ENOMEM;
                     goto fail;
                 }
-                node->elements = (size_t)v;
-                for (size_t i = 0; i < (size_t)v; i++) {
+                for (size_t i = 0; i < target; i++) {
+                    if (i == cap) {
+                        size_t next_cap = (cap > target / 2) ? target : cap * 2;
+                        cwist_redis_reply_t **grown =
+                            cwist_realloc(node->element, next_cap * sizeof(*node->element));
+                        if (!grown) {
+                            rc = -ENOMEM;
+                            goto fail;
+                        }
+                        node->element = grown;
+                        cap = next_cap;
+                    }
                     node->element[i] = NULL;
+                    node->elements = i + 1;
                     rc = redis_timed_read(ps, depth + 1, &node->element[i]);
                     if (rc != 0) goto fail;
                 }
@@ -2137,7 +2210,7 @@ static int redis_session_cmd_deadline(cwist_redis_t *r, size_t argc, const void 
         rc = redis_send_deadline(r->fd, frame, frame_len, deadline);
         cwist_redis_reply_t *tree = NULL;
         if (rc == 0) {
-            redis_timed_parse ps = {.r = r, .deadline = deadline, .nodes = 0, .payload = 0};
+            redis_timed_parse ps = {.r = r, .deadline = deadline, .nodes = 1, .payload = 0};
             rc = redis_timed_read(&ps, 0, &tree);
         }
         if (rc == 0 && fcntl(r->fd, F_SETFL, fl) != 0) rc = -EIO;
@@ -2259,7 +2332,7 @@ cwist_error_t cwist_redis_pool_command_argv_reply_timeout(cwist_redis_pool_t *po
          * failure discards the connection and is never retried. */
         if (rc == 0) rc = redis_send_deadline(r->fd, frame, frame_len, deadline);
         if (rc == 0) {
-            redis_timed_parse ps = {.r = r, .deadline = deadline, .nodes = 0, .payload = 0};
+            redis_timed_parse ps = {.r = r, .deadline = deadline, .nodes = 1, .payload = 0};
             rc = redis_timed_read(&ps, 0, &tree);
         }
         if (rc == 0 && fcntl(r->fd, F_SETFL, fl) != 0) rc = -EIO;

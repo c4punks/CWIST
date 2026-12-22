@@ -116,6 +116,70 @@ static void test_pool_release_rolls_back_uncommitted_tx(void) {
     cwist_db_pool_destroy(pool);
 }
 
+static int deny_rollback_authorizer(void *ctx, int action, const char *arg1, const char *arg2,
+                                    const char *db_name, const char *trigger) {
+    (void)ctx;
+    (void)arg2;
+    (void)db_name;
+    (void)trigger;
+    if (action == SQLITE_TRANSACTION && arg1 && strcmp(arg1, "ROLLBACK") == 0) {
+        return SQLITE_DENY;
+    }
+    return SQLITE_OK;
+}
+
+typedef struct {
+    cwist_db_pool_t *pool;
+    cwist_db *conn;
+    atomic_int go;
+} double_release_ctx;
+
+static void *double_release_worker(void *arg) {
+    double_release_ctx *ctx = (double_release_ctx *)arg;
+    while (!atomic_load_explicit(&ctx->go, memory_order_acquire)) {
+    }
+    cwist_db_pool_release(ctx->pool, ctx->conn);
+    return NULL;
+}
+
+static void test_pool_release_failed_rollback_and_double_release(void) {
+    /* #1924: when ROLLBACK fails on release, pool must replace the dirty
+     * handle rather than returning an in-transaction connection to idle_slots. */
+    cwist_db_pool_t *pool = cwist_db_pool_create(":memory:", 1);
+    assert(pool != NULL);
+    cwist_error_t err = cwist_db_pool_exec(pool, "CREATE TABLE rb_fail (id INTEGER PRIMARY KEY);");
+    assert(cwist_error_is_ok(&err));
+
+    cwist_db *c1 = cwist_db_pool_acquire(pool);
+    assert(c1 != NULL);
+    err = cwist_db_exec(c1, "BEGIN; INSERT INTO rb_fail VALUES (99);");
+    assert(cwist_error_is_ok(&err));
+    assert(sqlite3_get_autocommit(c1->conn) == 0);
+    assert(sqlite3_set_authorizer(c1->conn, deny_rollback_authorizer, NULL) == SQLITE_OK);
+
+    /* Concurrent double-release while rollback fails must not race or corrupt in_use. */
+    double_release_ctx dctx = {.pool = pool, .conn = c1};
+    atomic_init(&dctx.go, 0);
+    pthread_t t1, t2;
+    assert(pthread_create(&t1, NULL, double_release_worker, &dctx) == 0);
+    assert(pthread_create(&t2, NULL, double_release_worker, &dctx) == 0);
+    atomic_store_explicit(&dctx.go, 1, memory_order_release);
+    assert(pthread_join(t1, NULL) == 0);
+    assert(pthread_join(t2, NULL) == 0);
+    assert(cwist_db_pool_in_use(pool) == 0);
+
+    cwist_db *c2 = cwist_db_pool_acquire(pool);
+    assert(c2 != NULL);
+    assert(sqlite3_get_autocommit(c2->conn) != 0);
+    cJSON *rows = NULL;
+    err = cwist_db_query(c2, "SELECT count(*) AS n FROM rb_fail;", &rows);
+    assert(cwist_error_is_ok(&err) && rows != NULL);
+    assert(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "n")->valuestring, "0") == 0);
+    cJSON_Delete(rows);
+    cwist_db_pool_release(pool, c2);
+    cwist_db_pool_destroy(pool);
+}
+
 static void test_sqlite_parameterized_queries(void) {
     /* Direct cwist_db parameterized exec & query */
     cwist_db *db = NULL;
@@ -294,6 +358,7 @@ int main(void) {
     test_destroy_with_waiters();
     test_pool_full_gc_disown();
     test_pool_release_rolls_back_uncommitted_tx();
+    test_pool_release_failed_rollback_and_double_release();
     test_sqlite_parameterized_queries();
     printf("All DB pool tests passed.\n");
     return 0;

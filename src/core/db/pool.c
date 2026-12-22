@@ -166,6 +166,49 @@ static void pool_acquire_leave_locked(cwist_db_pool_t *pool) {
         pthread_cond_broadcast(&pool->cond);
 }
 
+static void pool_close_db_v2(cwist_db *db) {
+    if (!db) return;
+    if (db->conn) {
+        sqlite3_close_v2(db->conn);
+        db->conn = NULL;
+    }
+    cwist_db_close(db);
+}
+
+static cwist_db *pool_ensure_connected(cwist_db_pool_t *pool, cwist_db *db) {
+    if (!db) return NULL;
+    if (db->conn && sqlite3_get_autocommit(db->conn)) return db;
+    size_t slot = db->pool_slot;
+    cwist_db *fresh = NULL;
+    cwist_error_t open_err = cwist_db_open(&fresh, pool->open_path);
+    if (cwist_error_is_ok(&open_err) && fresh) {
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(fresh);
+        fresh->pool_slot = slot;
+        sqlite3_busy_timeout(fresh->conn, 5000);
+        pool_close_db_v2(db);
+        pthread_mutex_lock(&pool->mtx);
+        pool->conns[slot] = fresh;
+        pthread_mutex_unlock(&pool->mtx);
+        return fresh;
+    }
+    cwist_error_dispose(&open_err);
+    if (db->conn) {
+        sqlite3_close_v2(db->conn);
+        db->conn = NULL;
+    }
+    pthread_mutex_lock(&pool->mtx);
+    pool->leased[slot] = false;
+    pool->idle_slots[pool->idle_count++] = slot;
+    --pool->in_use;
+    if (pool->closing) {
+        pthread_cond_broadcast(&pool->cond);
+    } else {
+        pthread_cond_signal(&pool->cond);
+    }
+    pthread_mutex_unlock(&pool->mtx);
+    return NULL;
+}
+
 /** @brief Lease a pooled connection, blocking indefinitely until one is available.
  * @param pool Pool to lease from; must not be NULL.
  * @return Leased connection to pass to cwist_db_pool_release(), or NULL if the pool is NULL or
@@ -178,7 +221,7 @@ cwist_db *cwist_db_pool_acquire(cwist_db_pool_t *pool) {
     cwist_db *db = pool_acquire_locked(pool);
     pool_acquire_leave_locked(pool);
     pthread_mutex_unlock(&pool->mtx);
-    return db;
+    return pool_ensure_connected(pool, db);
 }
 
 /** @brief Lease a pooled connection, waiting at most @a timeout_ms.
@@ -198,7 +241,7 @@ cwist_db *cwist_db_pool_acquire_timeout(cwist_db_pool_t *pool, int timeout_ms) {
     cwist_db *db = pool_acquire_locked(pool);
     pool_acquire_leave_locked(pool);
     pthread_mutex_unlock(&pool->mtx);
-    return db;
+    return pool_ensure_connected(pool, db);
 }
 
 /** @brief Return a leased connection to the pool and wake one waiting acquirer.
@@ -215,19 +258,52 @@ void cwist_db_pool_release(cwist_db_pool_t *pool, cwist_db *conn) {
         pthread_mutex_unlock(&pool->mtx);
         return;
     }
-    if (conn->conn && !sqlite3_get_autocommit(conn->conn)) {
-        pthread_mutex_unlock(&pool->mtx);
-        sqlite3_exec(conn->conn, "ROLLBACK;", NULL, NULL, NULL);
-        pthread_mutex_lock(&pool->mtx);
-        if (!pool->leased[slot] || pool->idle_count >= pool->max_conns) {
-            pthread_mutex_unlock(&pool->mtx);
-            return;
+    /* Claim exclusive release ownership before unlocking so concurrent
+     * double-releases cannot race on ROLLBACK/reopen or corrupt idle_slots. */
+    pool->leased[slot] = false;
+    bool closing = pool->closing;
+    pthread_mutex_unlock(&pool->mtx);
+
+    if (!closing) {
+        bool healthy = true;
+        if (!conn->conn) {
+            healthy = false;
+        } else if (!sqlite3_get_autocommit(conn->conn)) {
+            int rb_rc = sqlite3_exec(conn->conn, "ROLLBACK;", NULL, NULL, NULL);
+            if (rb_rc != SQLITE_OK || !sqlite3_get_autocommit(conn->conn)) {
+                healthy = false;
+            }
+        }
+        if (!healthy) {
+            /* Open the replacement before closing the dirty handle so a size-1
+             * shared :memory: pool preserves its database contents. */
+            cwist_db *fresh = NULL;
+            cwist_error_t open_err = cwist_db_open(&fresh, pool->open_path);
+            if (cwist_error_is_ok(&open_err) && fresh) {
+                if (cwist_full_gc_enabled()) cwist_gc_scope_disown(fresh);
+                fresh->pool_slot = slot;
+                sqlite3_busy_timeout(fresh->conn, 5000);
+                pool_close_db_v2(conn);
+                conn = fresh;
+            } else {
+                cwist_error_dispose(&open_err);
+                if (conn->conn) {
+                    sqlite3_close_v2(conn->conn);
+                    conn->conn = NULL;
+                }
+            }
         }
     }
-    pool->leased[slot] = false;
+
+    pthread_mutex_lock(&pool->mtx);
+    pool->conns[slot] = conn;
     pool->idle_slots[pool->idle_count++] = slot;
     --pool->in_use;
-    pthread_cond_signal(&pool->cond);
+    if (pool->closing) {
+        pthread_cond_broadcast(&pool->cond);
+    } else {
+        pthread_cond_signal(&pool->cond);
+    }
     pthread_mutex_unlock(&pool->mtx);
 }
 
