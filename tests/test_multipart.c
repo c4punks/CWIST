@@ -410,6 +410,38 @@ static void test_rfc5987_filename_star(void) {
     printf("  Passed.\n");
 }
 
+static void test_embedded_nul_in_headers_rejected(void) {
+    printf("Testing embedded NUL rejection in part headers...\n");
+
+    static const char nul_disp[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"a\"\0; name=\"b\"\r\n"
+        "\r\n"
+        "val\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(nul_disp, sizeof(nul_disp) - 1, B) == NULL);
+
+    static const char nul_ct[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"a\"\r\n"
+        "Content-Type: text/plain\0; extra=1\r\n"
+        "\r\n"
+        "val\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(nul_ct, sizeof(nul_ct) - 1, B) == NULL);
+
+    static const char nul_field[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"a\"\r\n"
+        "X-Bad\0Name: value\r\n"
+        "\r\n"
+        "val\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(nul_field, sizeof(nul_field) - 1, B) == NULL);
+
+    printf("  Passed.\n");
+}
+
 int main(void) {
     test_preamble_and_padding();
     test_basic_two_fields();
@@ -418,6 +450,7 @@ int main(void) {
     test_malformed_input_returns_null();
     test_long_disposition_parameters();
     test_disposition_parameter_forms();
+    test_embedded_nul_in_headers_rejected();
     test_extract_boundary();
     test_rfc5987_filename_star();
     printf("All multipart tests passed.\n");

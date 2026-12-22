@@ -365,8 +365,36 @@ static void test_length_overflow(void) {
     cwist_sstring_destroy(s);
 }
 
+static void test_adopt_clears_is_fixed(void) {
+    printf("Testing adopt_len/adopt_region clear is_fixed...\n");
+    cwist_sstring *s = cwist_sstring_create();
+    assert(s != NULL);
+    s->is_fixed = true;
+
+    char *buf1 = (char *)cwist_alloc(16);
+    assert(buf1 != NULL);
+    memcpy(buf1, "abc", 4);
+    assert(cwist_sstring_adopt_len(s, buf1, 3).error.err_i8 == ERR_SSTRING_OKAY);
+    assert(s->is_fixed == false);
+    assert(cwist_sstring_append(s, "def").error.err_i8 == ERR_SSTRING_OKAY);
+    assert(strcmp(s->data, "abcdef") == 0);
+
+    s->is_fixed = true;
+    char *buf2 = (char *)cwist_alloc(32);
+    assert(buf2 != NULL);
+    memcpy(buf2, "HDRxyz", 7);
+    assert(cwist_sstring_adopt_region(s, buf2, 3, 3).error.err_i8 == ERR_SSTRING_OKAY);
+    assert(s->is_fixed == false);
+    assert(cwist_sstring_append(s, "123").error.err_i8 == ERR_SSTRING_OKAY);
+    assert(strcmp(s->data, "xyz123") == 0);
+
+    cwist_sstring_destroy(s);
+    printf("Passed adopt_len/adopt_region clear is_fixed.\n");
+}
+
 int main() {
     test_length_overflow();
+    test_adopt_clears_is_fixed();
     test_trim();
     test_resize();
     test_seek();

@@ -46,22 +46,24 @@ typedef struct {
 
 static int mp_parse_headers(mp_parse_ctx *ctx);
 
-/** Buffer one header-name fragment, rejecting over-limit metadata. */
+/** Buffer one header-name fragment, rejecting over-limit metadata and NUL bytes. */
 static int mp_on_header_field(multipart_parser *p, const char *at, size_t len) {
     mp_parse_ctx *ctx = (mp_parse_ctx *)multipart_parser_get_data(p);
     if (ctx->have_value && mp_parse_headers(ctx) != 0) return 1;
-    if (ctx->header_field_len + len >= sizeof(ctx->header_field)) return 1;
-    memcpy(ctx->header_field + ctx->header_field_len, at, len);
+    if (len > 0 && (!at || memchr(at, '\0', len) != NULL)) return 1;
+    if (len >= sizeof(ctx->header_field) - ctx->header_field_len) return 1;
+    if (len > 0) memcpy(ctx->header_field + ctx->header_field_len, at, len);
     ctx->header_field_len += len;
     return 0;
 }
 
-/** Buffer one header-value fragment, rejecting over-limit metadata. */
+/** Buffer one header-value fragment, rejecting over-limit metadata and NUL bytes. */
 static int mp_on_header_value(multipart_parser *p, const char *at, size_t len) {
     mp_parse_ctx *ctx = (mp_parse_ctx *)multipart_parser_get_data(p);
     ctx->have_value = true;
-    if (ctx->header_value_len + len >= sizeof(ctx->header_value)) return 1;
-    memcpy(ctx->header_value + ctx->header_value_len, at, len);
+    if (len > 0 && (!at || memchr(at, '\0', len) != NULL)) return 1;
+    if (len >= sizeof(ctx->header_value) - ctx->header_value_len) return 1;
+    if (len > 0) memcpy(ctx->header_value + ctx->header_value_len, at, len);
     ctx->header_value_len += len;
     return 0;
 }

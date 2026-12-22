@@ -98,10 +98,10 @@ fn seq_splits_and_reassembles_out_of_order() {
     }
     assert_eq!(assembler.data(), Some(&b"another message"[..]));
 
-    // The limit caps the buffer: chunks beyond it are rejected.
+    // The limit rejects uncompletable oversized messages up front before allocating.
     let mut small = Assembler::with_limit(128).unwrap();
-    assert!(small.feed(&Chunk::parse(&chunks[0]).unwrap()));
-    assert!(small.feed(&Chunk::parse(&chunks[1]).unwrap()));
+    assert!(!small.feed(&Chunk::parse(&chunks[0]).unwrap()));
+    assert!(!small.feed(&Chunk::parse(&chunks[1]).unwrap()));
     assert!(!small.feed(&Chunk::parse(&chunks[2]).unwrap()));
     assert!(!small.is_complete());
     let mut unlimited = Assembler::new().unwrap();
