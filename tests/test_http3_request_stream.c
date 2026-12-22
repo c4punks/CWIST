@@ -29,6 +29,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
 
 /* --- Scripted stream ----------------------------------------------------
  * One fake stream at a time. Header sets are handed out in order by
@@ -142,10 +143,61 @@ static char g_sent_ct[128];
 static int g_sent_cl_count;
 static char g_sent_cl[64];
 static int g_push_calls;
+static int g_mock_send_headers_rc;
+static int g_mock_engine_obj;
+static lsquic_engine_t *g_mock_engine = (lsquic_engine_t *)&g_mock_engine_obj;
+static int g_mock_sendmsg_errno;
+static int g_mock_sendmmsg_errno;
+static int g_mock_sendmsg_calls;
+static int g_mock_sendmmsg_calls;
+
+static lsquic_engine_t *mock_conn_get_engine(const lsquic_conn_t *c) {
+    (void)c;
+    return g_mock_engine;
+}
+
+static int mock_stream_flush(lsquic_stream_t *s) {
+    (void)s;
+    return 0;
+}
+
+#ifdef CWIST_HAVE_LSQUIC_WT
+static size_t mock_get_max_http_dg_size(const lsquic_stream_t *s) {
+    (void)s;
+    return 1200;
+}
+
+static int mock_set_http_dg_if(lsquic_stream_t *s, const struct lsquic_http_dg_if *iface) {
+    (void)s;
+    (void)iface;
+    return 0;
+}
+#endif
+
+static ssize_t mock_sendmsg(int fd, const struct msghdr *msg, int flags) {
+    g_mock_sendmsg_calls++;
+    if (g_mock_sendmsg_errno) {
+        errno = g_mock_sendmsg_errno;
+        return -1;
+    }
+    return sendmsg(fd, msg, flags);
+}
+
+#if defined(__linux__) && defined(_GNU_SOURCE)
+static int mock_sendmmsg(int fd, struct mmsghdr *msgvec, unsigned int vlen, int flags) {
+    g_mock_sendmmsg_calls++;
+    if (g_mock_sendmmsg_errno) {
+        errno = g_mock_sendmmsg_errno;
+        return -1;
+    }
+    return sendmmsg(fd, msgvec, vlen, flags);
+}
+#endif
 
 static int mock_send_headers(lsquic_stream_t *s, const lsquic_http_headers_t *hdrs, int eos) {
     (void)s;
     (void)eos;
+    if (g_mock_send_headers_rc != 0) return g_mock_send_headers_rc;
     g_sent_ct_count = 0;
     g_sent_ct[0] = '\0';
     g_sent_cl_count = 0;
@@ -199,8 +251,23 @@ static int mock_push_stream(lsquic_conn_t *c, void *hset, lsquic_stream_t *s,
 #define lsquic_stream_send_headers mock_send_headers
 #define lsquic_conn_is_push_enabled mock_is_push_enabled
 #define lsquic_conn_push_stream mock_push_stream
+#define lsquic_conn_get_engine mock_conn_get_engine
+#define lsquic_stream_flush mock_stream_flush
+#ifdef CWIST_HAVE_LSQUIC_WT
+#define lsquic_stream_get_max_http_dg_size mock_get_max_http_dg_size
+#define lsquic_stream_set_http_dg_if mock_set_http_dg_if
+#endif
+#define sendmsg mock_sendmsg
+#if defined(__linux__) && defined(_GNU_SOURCE)
+#define sendmmsg mock_sendmmsg
+#endif
 
 #include "../src/net/http/http3.c"
+
+#undef sendmsg
+#if defined(__linux__) && defined(_GNU_SOURCE)
+#undef sendmmsg
+#endif
 
 static int g_failures;
 
@@ -631,6 +698,234 @@ static void test_h3_authority_304_and_streaming(void) {
     report(f0, "HTTP/3 authority normalization, 304 metadata, and response streaming (#1867)");
 }
 
+static int g_wt_early_calls;
+
+static void wt_early_spy_handler(cwist_http_request *req, cwist_http_response *res, void *sess) {
+    (void)req;
+    (void)res;
+    (void)sess;
+    g_wt_early_calls++;
+}
+
+static void dummy_dgram_cb(const void *buf, size_t len, void *ctx) {
+    (void)buf;
+    (void)len;
+    (void)ctx;
+}
+
+/* #1910, #1928: 0-RTT extended CONNECT guard, request_client_ip safety,
+ * mini-conn early failure tracking, ALPN fatal alert, GSO/sendmmsg per-peer
+ * error resilience, and datagram-channel error/rollback handling. */
+static void test_r10_security_hardening(cwist_http3_context *ctx, h3_conn_ctx_t *cc) {
+    int f0 = g_failures;
+
+    /* 1. #1928: ALPN mismatch must return SSL_TLSEXT_ERR_ALERT_FATAL (RFC 9001 section 8.1). */
+    {
+        const uint8_t h2_only[] = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
+        const uint8_t h3_list[] = {2, 'h', '3'};
+        const uint8_t *out = NULL;
+        uint8_t outlen = 0;
+        CHECK(cwist_h3_alpn_select_cb(NULL, &out, &outlen, h2_only, sizeof(h2_only), NULL) ==
+                  SSL_TLSEXT_ERR_ALERT_FATAL,
+              "ALPN mismatch returns SSL_TLSEXT_ERR_ALERT_FATAL");
+        CHECK(cwist_h3_alpn_select_cb(NULL, &out, &outlen, h3_list, sizeof(h3_list), NULL) ==
+                      SSL_TLSEXT_ERR_OK &&
+                  outlen == 2 && memcmp(out, "h3", 2) == 0,
+              "ALPN selects h3");
+    }
+
+    /* 2. #1928: cwist_http3_request_client_ip() must ignore req->private_data outside handler. */
+    {
+        cwist_http_request *req = cwist_http_request_create();
+        CHECK(req != NULL, "allocate req for client_ip test");
+        if (req) {
+            int bogus_ctx = 0x12345678;
+            req->private_data = &bogus_ctx;
+            cwist_sstring *ip = cwist_http3_request_client_ip(req);
+            CHECK(ip == NULL, "request_client_ip returns NULL outside handler bracket");
+            req->private_data = NULL;
+            cwist_http_request_destroy(req);
+        }
+    }
+
+    /* 3. #1928: mini-conn early failure tracking survives promotion to a new conn address. */
+    {
+        int fake_eng_obj = 0, mini_obj = 0, full_obj = 0;
+        lsquic_engine_t *saved_eng = g_mock_engine;
+        g_mock_engine = (lsquic_engine_t *)&fake_eng_obj;
+        lsquic_conn_t *mini_conn = (lsquic_conn_t *)&mini_obj;
+        lsquic_conn_t *full_conn = (lsquic_conn_t *)&full_obj;
+
+        h3_early_clear_engine(g_mock_engine);
+        /* Repeated calls for the same mini_conn must deduplicate to 1 pending failure. */
+        h3_early_note_fail(mini_conn);
+        h3_early_note_fail(mini_conn);
+        bool done = false;
+        int group = 0;
+        CHECK(h3_early_claim(full_conn, &done, &group) && !done,
+              "full_conn at new address inherits mini-conn early tracking failure");
+        CHECK(!h3_early_claim(full_conn, &done, &group),
+              "deduplicated mini-conn failure consumed once");
+
+        /* Engine teardown clears unconsumed failures without leaking slots. */
+        h3_early_note_fail(mini_conn);
+        h3_early_clear_engine(g_mock_engine);
+        CHECK(!h3_early_claim(full_conn, &done, &group),
+              "h3_early_clear_engine reclaims unconsumed mini-conn failure");
+        g_mock_engine = saved_eng;
+    }
+
+    /* 4. #1910: WebTransport and datagram-channel extended CONNECT rejected with 425 in 0-RTT. */
+    {
+        static const char *const wt_connect[] = {":method",    "CONNECT",
+                                                 ":protocol",  "webtransport",
+                                                 ":scheme",    "https",
+                                                 ":path",      "/wt",
+                                                 ":authority", "localhost",
+                                                 NULL};
+        static const char *const dgc_connect[] = {":method",    "CONNECT",
+                                                  ":protocol",  CWIST_HTTP3_DATAGRAM_PROTOCOL,
+                                                  ":scheme",    "https",
+                                                  ":path",      "/.well-known/cwist-datagram",
+                                                  ":authority", "localhost",
+                                                  NULL};
+        cwist_webtransport_handler_func saved_wt = ctx->wt_handler;
+        ctx->wt_handler = wt_early_spy_handler;
+        ctx->datagram_cb = dummy_dgram_cb;
+        __atomic_store_n(&ctx->early_data_enabled, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&ctx->early_data_guard, 1, __ATOMIC_RELEASE);
+        cc->tls_early = 1;
+
+        g_wt_early_calls = 0;
+        mock_reset_stream();
+        queue_hset(wt_connect);
+        h3_stream_ctx_t *st = open_stream(ctx);
+        CHECK(st != NULL, "open early WT CONNECT stream");
+        if (st) {
+            on_read(st);
+            CHECK(st->response_ready && st->res && st->res->status_code == 425,
+                  "0-RTT WebTransport extended CONNECT rejected with 425 Too Early");
+            CHECK(g_wt_early_calls == 0, "0-RTT WebTransport handler not invoked");
+            close_stream(st);
+        }
+
+#ifdef CWIST_WT_SESSION_API
+        mock_reset_stream();
+        queue_hset(dgc_connect);
+        st = open_stream(ctx);
+        CHECK(st != NULL, "open early datagram-channel CONNECT stream");
+        if (st) {
+            on_read(st);
+            CHECK(st->response_ready && st->res && st->res->status_code == 425,
+                  "0-RTT datagram-channel extended CONNECT rejected with 425 Too Early");
+            CHECK(cc->dgc_stream == NULL, "0-RTT datagram-channel not bound");
+            close_stream(st);
+        }
+#else
+        (void)dgc_connect;
+#endif
+
+        cc->tls_early = 0;
+        __atomic_store_n(&ctx->early_data_enabled, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&ctx->early_data_guard, 0, __ATOMIC_RELEASE);
+        ctx->wt_handler = saved_wt;
+        ctx->datagram_cb = NULL;
+    }
+
+#ifdef CWIST_WT_SESSION_API
+    /* 5. #1928: datagram-channel send_headers failure and non-EAGAIN read error cleanup. */
+    {
+        ctx->datagram_cb = dummy_dgram_cb;
+        pthread_mutex_init(&cc->dgram_lock, NULL);
+
+        mock_reset_stream();
+        h3_stream_ctx_t *st = open_stream(ctx);
+        CHECK(st != NULL, "open stream for dgc failure test");
+        if (st) {
+            g_mock_send_headers_rc = -1;
+            h3_dgc_accept((lsquic_stream_t *)&g_mock_stream_obj, st);
+            g_mock_send_headers_rc = 0;
+            CHECK(cc->dgc_stream == NULL, "failed dgc accept leaves cc->dgc_stream NULL");
+            CHECK(g_mock.closed == 1, "failed dgc accept closes stream");
+            close_stream(st);
+        }
+
+        mock_reset_stream();
+        st = open_stream(ctx);
+        CHECK(st != NULL, "open stream for dgc read error test");
+        if (st) {
+            h3_dgc_accept((lsquic_stream_t *)&g_mock_stream_obj, st);
+            CHECK(cc->dgc_stream == (lsquic_stream_t *)&g_mock_stream_obj,
+                  "successful dgc accept binds cc->dgc_stream");
+            /* Enqueue a datagram and simulate ECONNRESET on read. */
+            h3_dgram_node_t *node = h3_dgram_node_new("abc", 3);
+            CHECK(node != NULL, "allocate dgc test node");
+            if (node) {
+                pthread_mutex_lock(&cc->dgram_lock);
+                h3_dgram_append_locked(cc, &cc->dgc_head, &cc->dgc_tail, node);
+                pthread_mutex_unlock(&cc->dgram_lock);
+            }
+            g_mock.read_errno = ECONNRESET;
+            h3_dgc_on_read((lsquic_stream_t *)&g_mock_stream_obj);
+            CHECK(cc->dgc_stream == NULL && cc->dgc_head == NULL && cc->dgram_count == 0,
+                  "dgc read error detaches channel and drains queued datagrams");
+            CHECK(g_mock.wantread == 0 && g_mock.closed == 1,
+                  "dgc read error stops reading and closes stream");
+            close_stream(st);
+        }
+        pthread_mutex_destroy(&cc->dgram_lock);
+        ctx->datagram_cb = NULL;
+    }
+#endif
+
+#if defined(__linux__) && defined(_GNU_SOURCE)
+    /* 6. #1928: per-peer UDP errors must not permanently disable GSO or fail sendmmsg. */
+    {
+        struct sockaddr_in dst = {0};
+        dst.sin_family = AF_INET;
+        dst.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        dst.sin_port = htons(12345);
+        char pkt[1200];
+        memset(pkt, 0x42, sizeof(pkt));
+        struct iovec iovs[2] = {{pkt, sizeof(pkt)}, {pkt, sizeof(pkt)}};
+        struct lsquic_out_spec specs[2];
+        memset(specs, 0, sizeof(specs));
+        for (int i = 0; i < 2; i++) {
+            specs[i].iov = &iovs[i];
+            specs[i].iovlen = 1;
+            specs[i].dest_sa = (const struct sockaddr *)&dst;
+        }
+        int dummy_fd = 999;
+
+        /* ECONNREFUSED on coalesced GSO sendmsg: consumes run, keeps GSO enabled. */
+        h3_gso_state = 0;
+        g_mock_sendmsg_errno = ECONNREFUSED;
+        CHECK(cwist_h3_packets_out(&dummy_fd, specs, 2) == 2,
+              "GSO ECONNREFUSED consumes peer run without failing ea_packets_out");
+        CHECK(h3_gso_state == 0, "GSO stays enabled after ECONNREFUSED");
+
+        /* EMSGSIZE on coalesced GSO sendmsg: falls back per-packet, keeps GSO enabled. */
+        g_mock_sendmsg_errno = EMSGSIZE;
+        CHECK(cwist_h3_packets_out(&dummy_fd, specs, 2) == 2,
+              "GSO EMSGSIZE consumes packets without failing ea_packets_out");
+        CHECK(h3_gso_state == 0, "GSO stays enabled after EMSGSIZE");
+
+        /* sendmmsg fallback path: ECONNREFUSED skips bad packet without returning -1. */
+        h3_gso_state = 1;
+        g_mock_sendmmsg_errno = ECONNREFUSED;
+        g_mock_sendmsg_errno = ECONNREFUSED;
+        CHECK(cwist_h3_packets_out(&dummy_fd, specs, 2) == 2,
+              "sendmmsg skips per-peer ECONNREFUSED instead of returning -1");
+
+        g_mock_sendmsg_errno = 0;
+        g_mock_sendmmsg_errno = 0;
+        h3_gso_state = -1;
+    }
+#endif
+
+    report(f0, "R10 HTTP/3 & WebTransport security hardening (#1910, #1928)");
+}
+
 int main(void) {
 #if defined(__linux__)
     test_gso_keeps_packet_boundaries(1200, 8);
@@ -656,6 +951,7 @@ int main(void) {
     test_push_resource_overflow();
     test_early_data_lock();
     test_h3_authority_304_and_streaming();
+    test_r10_security_hardening(&ctx, &cc);
 
     if (g_failures) {
         fprintf(stderr, "%d check(s) failed\n", g_failures);
