@@ -67,6 +67,8 @@ struct cwist_async {
     cwist_http_response *res;     /* Handler's response (request arena). */
     /* Dispatch-only until ACKED. */
     bool keep_alive;              /* Dispatch's view; the winner's is NOKEEP. */
+    bool dispatch_aborted;        /* Dispatch called abort() before ACKED. */
+    bool post_ack_abort_retain;   /* Extra ref held for a post-ack abort() on dispatch. */
     cwist_http_carry *carry;      /* Classic-pool pipelined surplus (malloc). */
     /* Claim winner only until PUBLISHED. */
     cwist_http_response *final_res;
@@ -200,6 +202,7 @@ cwist_async *cwist_async_defer(cwist_http_request *req, cwist_http_response *res
     a->keep_alive = req->keep_alive && res->keep_alive;
     a->app = req->app;
     cwist_http_async_conn_t *conn = (cwist_http_async_conn_t *)req->async_conn;
+    cwist_http_coalesce_clear_broken(conn);
     if (conn) {
         a->reactor = conn->reactor;
         a->reactor_gen = cwist_http_reactor_generation();
@@ -290,6 +293,11 @@ void cwist_async_set_carry(cwist_async *a, const char *bytes, size_t len) {
     a->carry = c;
 }
 
+static bool cwist_async_claim(cwist_async *a);
+static bool cwist_async_publish(cwist_async *a, bool keep);
+static void cwist_async_set_result(cwist_async *a, cwist_http_status_t status, const char *body,
+                                   size_t len, const char *ctype, void *block);
+
 void cwist_async_dispatch_ack(cwist_async *a) {
     if (!a) return;
     cwist_async_forget_handle(a);
@@ -299,6 +307,48 @@ void cwist_async_dispatch_ack(cwist_async *a) {
     cwist_http_async_disown_request(a->req);
     cwist_http_async_disown_response(a->res);
     a->keep_alive = a->keep_alive && a->req->keep_alive && a->res->keep_alive;
+#ifndef CWIST_PLATFORM_NO_PROC
+    /* Preserve trailing pipelined bytes read by the C1M reactor before the
+     * async shell detaches and frees aconn->rbuf (#1911). */
+    if (a->https_conn && !a->reactor && a->req && a->req->async_conn) {
+        cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)a->req->async_conn;
+        cwist_https_connection *https = (cwist_https_connection *)a->https_conn;
+        if (aconn->rbuf && aconn->len > 0) {
+            size_t cap = aconn->len + 1;
+            if (cap < CWIST_HTTP_READ_BUFFER_SIZE) cap = CWIST_HTTP_READ_BUFFER_SIZE;
+            char *buf = (char *)cwist_alloc(cap);
+            if (buf) {
+                if (cwist_full_gc_enabled()) cwist_gc_scope_disown(buf);
+                memcpy(buf, aconn->rbuf, aconn->len);
+                buf[aconn->len] = '\0';
+                cwist_free(https->read_buf);
+                https->read_buf = buf;
+                https->buf_len = aconn->len;
+                aconn->len = 0;
+            } else {
+                a->keep_alive = false;
+            }
+        }
+    }
+#endif
+    /* If a coalesced flush failed on this dispatch thread right before the ack
+     * and the caller has not aborted yet, abort before publishing ACKED and
+     * retain an extra reference so an immediate post-ack cwist_async_abort()
+     * cannot hit a freed handle (#1911). */
+    bool broken_coalesce =
+        a->req &&
+        cwist_http_coalesce_take_broken((const cwist_http_async_conn_t *)a->req->async_conn);
+    if (broken_coalesce && !a->dispatch_aborted) {
+        a->keep_alive = false;
+        cwist_async_retain(a);
+        a->post_ack_abort_retain = true;
+        if (cwist_async_claim(a)) {
+            const char *reason = cwist_async_reason(CWIST_HTTP_INTERNAL_ERROR);
+            cwist_async_set_result(a, CWIST_HTTP_INTERNAL_ERROR, reason, strlen(reason),
+                                   "text/plain", NULL);
+            (void)cwist_async_publish(a, false);
+        }
+    }
     unsigned old = atomic_fetch_or_explicit(&a->st, CWIST_ASYNC_ACKED, memory_order_acq_rel);
     /* Without a published completion a foreign producer may free a from
      * here on; with one, this thread arrived second and sends it. */
@@ -614,11 +664,26 @@ bool cwist_async_respond_with(cwist_async *a, cwist_http_response *res) {
 }
 
 bool cwist_async_abort(cwist_async *a, cwist_http_status_t status) {
-    if (!a || !cwist_async_claim(a)) return false;
+    if (!a) return false;
+    bool on_dispatch = pthread_equal(a->dispatch_thread, pthread_self()) != 0;
+    bool drop_retain = false;
+    if (on_dispatch) {
+        if (a->post_ack_abort_retain) {
+            a->post_ack_abort_retain = false;
+            drop_retain = true;
+        } else if (!cwist_async_acked(a)) {
+            a->dispatch_aborted = true;
+        }
+    }
+    if (!cwist_async_claim(a)) {
+        if (drop_retain) cwist_async_release(a);
+        return false;
+    }
     /* Needs no allocation, so an abort still works when scheduling failed. */
     const char *reason = cwist_async_reason(status);
     cwist_async_set_result(a, status, reason, strlen(reason), "text/plain", NULL);
     if (cwist_async_publish(a, false)) cwist_async_deliver(a);
+    if (drop_retain) cwist_async_release(a);
     return true;
 }
 
