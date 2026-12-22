@@ -840,6 +840,7 @@ static bool ws_frag_append(cwist_websocket *ws, const uint8_t *src, size_t len) 
         if (new_cap < need) new_cap = need;
         uint8_t *nb = (uint8_t *)cwist_alloc(new_cap);
         if (!nb) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
         if (ws->frag_len) memcpy(nb, ws->frag_buf, ws->frag_len);
         cwist_free(ws->frag_buf);
         ws->frag_buf = nb;
