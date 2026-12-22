@@ -494,9 +494,26 @@ static void fixed_large_handler(cwist_http_request *req, cwist_http_response *re
     cwist_sstring_assign_len(res->body, payload, sizeof(payload));
 }
 
-/* #1893: Connection: close must not poison cached BDR blobs, classic fast path
- * must reject malformed request lines with 400, and oversized BDR hits (>64K)
- * must serve cleanly over C1M non-blocking writes. */
+static atomic_int g_fixed_norm_hits = 0;
+
+static void fixed_norm_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    int n = atomic_fetch_add(&g_fixed_norm_hits, 1) + 1;
+    char body[64];
+    snprintf(body, sizeof(body), "norm-hit-%d", n);
+    cwist_sstring_assign(res->body, body);
+}
+
+static void conn_close_hdr_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_http_header_add(&res->headers, "Connection", "close");
+    cwist_sstring_assign(res->body, "closing");
+}
+
+/* #1893, #1915, #1929: Connection: close must not poison cached BDR blobs,
+ * classic fast path must reject bare-CR/LF smuggling and malformed targets,
+ * BDR must normalize request paths and gate reads on HTTP/1.1, and handler-set
+ * Connection: close must actually close the TCP connection. */
 static void run_r9_bdr_hardening_check(const char *c1m_mode) {
     char mode[64];
     snprintf(mode, sizeof(mode), "r9-bdr C1M_MODE=%s", c1m_mode);
@@ -519,6 +536,8 @@ static void run_r9_bdr_hardening_check(const char *c1m_mode) {
         if (!app) _exit(1);
         cwist_app_get_opt(app, "/fixed", fixed_handler, CWIST_ENDPOINT_FIXED);
         cwist_app_get_opt(app, "/fixed-large", fixed_large_handler, CWIST_ENDPOINT_FIXED);
+        cwist_app_get_opt(app, "/fixed-norm", fixed_norm_handler, CWIST_ENDPOINT_FIXED);
+        cwist_app_get(app, "/conn-close", conn_close_hdr_handler);
         int rc = cwist_app_listen(app, port);
         cwist_app_destroy(app);
         _exit(rc == 0 ? 0 : 1);
@@ -615,6 +634,105 @@ static void run_r9_bdr_hardening_check(const char *c1m_mode) {
             CHECK(lb != NULL && strlen(lb) == 131072 && lb[0] == 'L' && lb[131071] == 'L',
                   "/fixed-large req %d failed (%s)", r + 1, g_fetch_error);
             free(big);
+        }
+    }
+
+    /* 4. #1915: BDR must normalize request paths so /1/../fixed-norm and
+     *    /2/../fixed-norm share one canonical entry (handler runs once). */
+    {
+        const char *b1 = fetch("/1/../fixed-norm", NULL, buf, sizeof(buf));
+        CHECK(b1 && strcmp(b1, "norm-hit-1") == 0, "norm req 1 got '%s'", b1 ? b1 : "NULL");
+        const char *b2 = fetch("/2/../fixed-norm", NULL, buf, sizeof(buf));
+        CHECK(b2 && strcmp(b2, "norm-hit-1") == 0, "norm req 2 missed canonical cache: '%s'",
+              b2 ? b2 : "NULL");
+        const char *b3 = fetch("/fixed-norm", NULL, buf, sizeof(buf));
+        CHECK(b3 && strcmp(b3, "norm-hit-1") == 0, "norm req 3 missed canonical cache: '%s'",
+              b3 ? b3 : "NULL");
+    }
+
+    /* 5. #1915: HTTP/1.0 callers must NOT receive cached HTTP/1.1 BDR blobs
+     *    (handler must run fresh -> norm-hit-2, and Connection: keep-alive from
+     *    the cached HTTP/1.1 blob must not be replayed). */
+    {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd >= 0) {
+            struct timeval tv = {5, 0};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+            inet_pton(AF_INET, TEST_HOST, &addr.sin_addr);
+            if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                const char *h10 = "GET /fixed-norm HTTP/1.0\r\nHost: localhost\r\n\r\n";
+                (void)send(fd, h10, strlen(h10), 0);
+                ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
+                if (n > 0) {
+                    buf[n] = '\0';
+                    CHECK(strstr(buf, "norm-hit-2") != NULL,
+                          "HTTP/1.0 hit cached HTTP/1.1 BDR blob: '%s'", buf);
+                    CHECK(strcasestr(buf, "Connection: keep-alive") == NULL,
+                          "HTTP/1.0 received keep-alive from cached BDR blob");
+                } else {
+                    CHECK(false, "no response to HTTP/1.0 request");
+                }
+            }
+            close(fd);
+        }
+    }
+
+    /* 6. #1929: Classic raw BDR fast path must reject bare-CR, bare-LF, and
+     *    backslash targets via full parser (400), never serving cached 200. */
+    {
+        const char *smuggle_reqs[] = {
+            "GET /fixed HTTP/1.1\r\nHost: localhost\r\nX-Pad: a\rContent-Length: 5\r\n\r\nHELLO",
+            "GET /fixed HTTP/1.1\r\nHost: localhost\nX-Foo: bar\r\n\r\n",
+            "GET /fixed\\x HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        };
+        for (size_t i = 0; i < sizeof(smuggle_reqs) / sizeof(smuggle_reqs[0]); i++) {
+            int fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd >= 0) {
+                struct timeval tv = {5, 0};
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+                struct sockaddr_in addr = {
+                    .sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+                inet_pton(AF_INET, TEST_HOST, &addr.sin_addr);
+                if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                    (void)send(fd, smuggle_reqs[i], strlen(smuggle_reqs[i]), 0);
+                    ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
+                    if (n > 0) {
+                        buf[n] = '\0';
+                        CHECK(strncmp(buf, "HTTP/1.1 400", 12) == 0,
+                              "smuggle case %zu got '%.24s', want 400", i, buf);
+                    } else {
+                        CHECK(false, "no response to smuggle case %zu", i);
+                    }
+                }
+                close(fd);
+            }
+        }
+    }
+
+    /* 7. #1929: Handler-set Connection: close must close the TCP connection. */
+    {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd >= 0) {
+            struct timeval tv = {5, 0};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+            inet_pton(AF_INET, TEST_HOST, &addr.sin_addr);
+            if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                const char *req = "GET /conn-close HTTP/1.1\r\nHost: localhost\r\n\r\n";
+                (void)send(fd, req, strlen(req), 0);
+                size_t used = 0;
+                ssize_t n;
+                while (used + 1 < sizeof(buf) &&
+                       (n = recv(fd, buf + used, sizeof(buf) - 1 - used, 0)) > 0) {
+                    used += (size_t)n;
+                }
+                buf[used] = '\0';
+                CHECK(n == 0, "server did not close connection after handler Connection: close (n=%zd)",
+                      n);
+                CHECK(strstr(buf, "closing") != NULL, "missing /conn-close body");
+            }
+            close(fd);
         }
     }
 

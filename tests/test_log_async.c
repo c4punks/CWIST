@@ -308,6 +308,38 @@ static void test_access_log_json_escapes_version(void) {
     printf("Passed JSON access log escapes protocol version and uses monotonic duration\n");
 }
 
+static void test_non_pow2_ring_wraparound(void) {
+    cwist_logger *log = cwist_logger_create("async");
+    assert(log);
+    cwist_logger_set_colors(log, false);
+
+    capture_t c;
+    capture_begin(&c);
+    /* Prime-sized ring forces uneven wraparound on every cycle. */
+    assert(cwist_log_async_start(313));
+    for (int i = 0; i < 400; i++) {
+        cwist_logger_info(log, "wrap %04d payload-0123456789", i);
+    }
+    cwist_log_async_flush();
+    cwist_log_async_stop();
+
+    char *out, *err;
+    capture_end(&c, &out, &err);
+    assert(count_lines(out) == 400);
+    const char *p = out;
+    for (int i = 0; i < 400; i++) {
+        char expect[64];
+        snprintf(expect, sizeof(expect), "async: wrap %04d payload-0123456789\n", i);
+        const char *hit = strstr(p, expect);
+        assert(hit != NULL);
+        p = hit + strlen(expect);
+    }
+    free(out);
+    free(err);
+    cwist_logger_destroy(log);
+    printf("Passed non-power-of-two ring wraparound preserves all lines\n");
+}
+
 int main(void) {
     test_threads_whole_and_ordered();
     test_long_line_and_stop();
@@ -315,6 +347,7 @@ int main(void) {
     test_fork_child();
     test_concurrent_stop_waits_for_join();
     test_access_log_json_escapes_version();
+    test_non_pow2_ring_wraparound();
     printf("All async log tests passed.\n");
     return 0;
 }

@@ -6,7 +6,10 @@
 #include <assert.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -124,9 +127,136 @@ static void test_shutdown_does_not_double_close_listener(void) {
     assert(run.rc == 0);
     assert(fcntl(reused, F_GETFD) != -1);
     for (int i = 0; i < nheld; i++) close(held[i]);
-    cwist_shutdown_restore_handlers();
     cwist_shutdown_reset();
     cwist_app_destroy(run.app);
+}
+
+static void dummy_sig_handler(int sig) {
+    (void)sig;
+}
+
+static atomic_int g_mp_ws_entered = 0;
+
+static void mp_blocking_ws_handler(cwist_websocket *ws) {
+    atomic_store_explicit(&g_mp_ws_entered, 1, memory_order_release);
+    cwist_ws_frame *f;
+    while ((f = cwist_websocket_receive(ws)) != NULL) {
+        cwist_websocket_frame_destroy(f);
+    }
+}
+
+/* #1915: multiport cleartext graceful shutdown must not hang on active blocking
+ * WebSocket clients, and cwist_app_multiport() must restore signal handlers on
+ * both error and normal exit paths. */
+static void test_multiport_ws_shutdown_and_signals(void) {
+    struct sigaction custom = {0};
+    custom.sa_handler = dummy_sig_handler;
+    sigemptyset(&custom.sa_mask);
+    struct sigaction orig_term = {0}, check_term = {0};
+    assert(sigaction(SIGTERM, &custom, &orig_term) == 0);
+
+    /* Error exit path must restore SIGTERM handler. */
+    cwist_app *null_app = NULL;
+    cwist_multiport_t empty = cwist_create_multiport_from_array(NULL, 0);
+    assert(cwist_app_multiport(&null_app, 0, empty) == -1);
+    assert(sigaction(SIGTERM, NULL, &check_term) == 0);
+    assert(check_term.sa_handler == dummy_sig_handler);
+
+    /* Active blocking WS client over cleartext multiport must unblock cleanly on shutdown. */
+    multiport_run_t run;
+    pthread_t tid;
+    int listen_fd = -1;
+    for (int attempt = 0; attempt < 8 && listen_fd < 0; attempt++) {
+        memset(&run, 0, sizeof(run));
+        run.app = cwist_app_create();
+        assert(run.app != NULL);
+        free_port_pair(&run.port, &run.extra);
+        cwist_app_ws(run.app, "/ws", mp_blocking_ws_handler);
+        atomic_store_explicit(&g_mp_ws_entered, 0, memory_order_release);
+        cwist_shutdown_reset();
+
+        assert(pthread_create(&tid, NULL, multiport_thread, &run) == 0);
+        for (int i = 0; i < 500 && listen_fd < 0; i++) {
+            listen_fd = __atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST);
+            if (listen_fd >= 0 || __atomic_load_n(&run.done, __ATOMIC_SEQ_CST)) break;
+            struct timespec ts = {0, 10 * 1000 * 1000};
+            nanosleep(&ts, NULL);
+        }
+        if (listen_fd < 0) {
+            cwist_shutdown_request();
+            assert(pthread_join(tid, NULL) == 0);
+            cwist_shutdown_reset();
+            cwist_app_destroy(run.app);
+        }
+    }
+    assert(listen_fd >= 0);
+
+    /* Open a WebSocket connection and keep it idle in cwist_websocket_receive(). */
+    int cfd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(cfd >= 0);
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(run.port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    assert(connect(cfd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    const char *ws_req =
+        "GET /ws HTTP/1.1\r\n"
+        "Host: localhost\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n";
+    assert(send(cfd, ws_req, strlen(ws_req), 0) == (ssize_t)strlen(ws_req));
+    char resp[512];
+    ssize_t rn = recv(cfd, resp, sizeof(resp) - 1, 0);
+    assert(rn > 0);
+    resp[rn] = '\0';
+    assert(strstr(resp, "101 Switching Protocols") != NULL);
+
+    for (int i = 0; i < 200 && !atomic_load_explicit(&g_mp_ws_entered, memory_order_acquire); i++) {
+        struct timespec ts = {0, 10 * 1000 * 1000};
+        nanosleep(&ts, NULL);
+    }
+    assert(atomic_load_explicit(&g_mp_ws_entered, memory_order_acquire) == 1);
+
+    /* Trigger graceful shutdown WITHOUT closing cfd first; server must NOT hang. */
+    cwist_shutdown_request();
+    assert(pthread_join(tid, NULL) == 0);
+    assert(run.rc == 0);
+    close(cfd);
+
+    /* Normal exit path must also restore SIGTERM handler. */
+    assert(sigaction(SIGTERM, NULL, &check_term) == 0);
+    assert(check_term.sa_handler == dummy_sig_handler);
+    assert(sigaction(SIGTERM, &orig_term, NULL) == 0);
+
+    cwist_shutdown_reset();
+    cwist_app_destroy(run.app);
+    printf("test_multiport_ws_shutdown_and_signals: OK\n");
+}
+
+/* #1929: cwist_app_listen_ex(..., port=0, workers=2, ...) must resolve the
+ * ephemeral port before forking so parent and worker bind the same port. */
+static void test_multiworker_ephemeral_port_zero(void) {
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        cwist_app *app = cwist_app_create();
+        assert(app != NULL);
+        cwist_app_get(app, "/who", root_handler);
+        cwist_shutdown_reset();
+        /* Spawn a short-lived stopper thread in the supervisor so it exits cleanly. */
+        int rc = cwist_app_listen_ex(app, 0, 2, 1);
+        cwist_app_destroy(app);
+        _exit(rc == 0 ? 0 : 1);
+    }
+    struct timespec ts = {0, 250 * 1000 * 1000};
+    nanosleep(&ts, NULL);
+    assert(kill(pid, SIGTERM) == 0);
+    int st = 0;
+    assert(waitpid(pid, &st, 0) == pid);
+    assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    printf("test_multiworker_ephemeral_port_zero: OK\n");
 }
 
 int main(void) {
@@ -182,6 +312,8 @@ int main(void) {
     cwist_app_destroy(root);
 
     test_shutdown_does_not_double_close_listener();
+    test_multiport_ws_shutdown_and_signals();
+    test_multiworker_ephemeral_port_zero();
 
     printf("test_multiport: OK\n");
     return 0;

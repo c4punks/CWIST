@@ -176,7 +176,7 @@ void cwist_config_load_env(cwist_config *cfg, const char *prefix) {
     if (!cfg) return;
     extern char **environ;
     size_t prefix_len = prefix ? strlen(prefix) : 0;
-    for (char **env = environ; *env; env++) {
+    for (char **env = environ; env && *env; env++) {
         char *eq = strchr(*env, '=');
         if (!eq) continue;
         size_t key_len = (size_t)(eq - *env);
