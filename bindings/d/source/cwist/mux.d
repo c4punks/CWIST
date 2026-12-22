@@ -161,6 +161,7 @@ struct Router
     /// Runs the matching route; false when there is none (the caller answers 404).
     bool serve(Request req, Response res) @trusted
     {
+        auto _inMem = InMemoryDispatch.enter();
         return cwist_mux_serve(raw, req.ptr, res.ptr);
     }
 }

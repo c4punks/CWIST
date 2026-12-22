@@ -199,7 +199,7 @@ pub const Http3Client = struct {
     /// Takes one received datagram into `buf`; null when none is queued.
     pub fn recvDatagram(self: Http3Client, buf: []u8) ?[]u8 {
         const n = c.cwist_http3_client_recv_datagram(self.raw, buf.ptr, buf.len);
-        if (n <= 0) return null;
+        if (n < 0) return null;
         return buf[0..@intCast(n)];
     }
 

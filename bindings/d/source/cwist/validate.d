@@ -503,7 +503,7 @@ struct BindOutcome
     {
         if (raw is null)
             throw new CwistException("no bind result to report");
-        cwist_bind_write_error_response(res.raw, raw);
+        cwist_bind_write_error_response(res.live(), raw);
     }
 }
 
@@ -629,13 +629,13 @@ BindOutcome bindQuery(T)(Request req, out T value) if (is(T == struct))
 /// `bindJson` that prepares the 400 response itself on failure. Returns true on success.
 bool bindJsonOr400(T)(Request req, Response res, out T value) if (is(T == struct))
 {
-    return bindImpl!T(Source.jsonOr400, req, res.raw, value).ok;
+    return bindImpl!T(Source.jsonOr400, req, res.live(), value).ok;
 }
 
 /// `bindQuery` that prepares the 400 response itself on failure. Returns true on success.
 bool bindQueryOr400(T)(Request req, Response res, out T value) if (is(T == struct))
 {
-    return bindImpl!T(Source.queryOr400, req, res.raw, value).ok;
+    return bindImpl!T(Source.queryOr400, req, res.live(), value).ok;
 }
 
 version (unittest)

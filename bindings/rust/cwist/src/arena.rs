@@ -52,6 +52,11 @@ impl Arena {
     /// Allocates room for `count` values of `T` without initializing them,
     /// for zero-copy paths where the caller writes the contents itself.
     ///
+    /// Returns `None` when the arena is exhausted, `size_of::<T>() * count`
+    /// is zero or overflows `usize`, or `align_of::<T>()` exceeds CWIST's
+    /// 16-byte arena alignment (or the returned address is not aligned for
+    /// `T`).
+    ///
     /// # Safety
     ///
     /// The memory is uninitialized and the arena never runs destructors: the
@@ -59,11 +64,22 @@ impl Arena {
     /// one explicitly before the arena is destroyed if `T` needs dropping.
     /// The pointer must not outlive the arena or alias a live allocation.
     pub unsafe fn alloc_uninit<T>(&mut self, count: usize) -> Option<NonNull<T>> {
+        let align = std::mem::align_of::<T>();
+        if align > 16 {
+            return None;
+        }
         let len = std::alloc::Layout::new::<T>().size().checked_mul(count)?;
+        if len == 0 {
+            return None;
+        }
         // SAFETY: the arena is live and exclusively borrowed by &mut self;
-        // CWIST documents the returned chunk as aligned.
+        // CWIST bumps allocations on 16-byte boundaries.
         let ptr = unsafe { sys::cwist_arena_alloc(self.raw.as_ptr(), len) };
-        NonNull::new(ptr.cast::<T>())
+        let ptr = NonNull::new(ptr.cast::<u8>())?;
+        if (ptr.as_ptr() as usize) % align != 0 {
+            return None;
+        }
+        Some(ptr.cast::<T>())
     }
 }
 

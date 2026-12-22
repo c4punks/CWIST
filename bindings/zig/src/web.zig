@@ -559,10 +559,9 @@ pub const metrics = struct {
 
     /// All metrics in Prometheus text format, allocated with `allocator`.
     pub fn renderPrometheus(allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u8 {
-        // This one C function allocates with malloc, not with cwist_alloc.
         const text = c.cwist_metrics_render_prometheus(c.cwist_metrics_registry());
         if (text == null) return error.NoMemory;
-        defer std.c.free(text);
+        defer c.cwist_free(text);
         return allocator.dupe(u8, std.mem.span(@as([*:0]const u8, @ptrCast(text))));
     }
 

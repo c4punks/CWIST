@@ -1,16 +1,23 @@
 //! More of [`App`]: feature switches, named-route URLs, content-hashed
 //! assets, the remaining dispatch and listen forms, and multiport serving.
 
-use crate::http::{c_str, OwnedResponse, ParsedRequest};
+use crate::grpc::{GrpcError, ServerStream, StreamHandlerFn, UnaryHandlerFn};
+use crate::http::{c_str, Method, OwnedResponse, ParsedRequest, Request, Response};
+use crate::middleware::BuiltinMiddleware;
 use crate::query::QueryMapRef;
 use crate::support::{bytes, catch_leak, check, cstr, opt_cstr, opt_ptr, take_cwist_str};
-use crate::{App, Error};
+use crate::{
+    App, AsyncWebSocket, AsyncWsHandler, AsyncWsMessageFn, EndpointOpts, Error, GraphqlWs, Message,
+    Next, OpenApiMeta, RdbmsProvider, WebSocket,
+};
 use cwist_sys as sys;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::os::raw::{c_char, c_int};
 use std::ptr::NonNull;
+use std::sync::Arc;
+use std::time::Duration;
 
 /// Why a streaming dispatch did not deliver the whole response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,8 +139,21 @@ impl Drop for StreamRequest {
 }
 
 /// A per-port sub-application of a multiport app, borrowed from its root
-/// ([`App::multiport_app`]). It dereferences to [`App`] for configuration;
-/// the root owns and destroys it.
+/// ([`App::multiport_app`]).
+///
+/// The root owns and destroys the underlying C sub-application, so `SubApp`
+/// dereferences immutably to [`App`] for read-only inspection and exposes
+/// configuration methods directly instead of implementing `DerefMut` (which
+/// would allow moving the inner `App` out via `std::mem::replace` or
+/// `std::mem::swap` and destroying a root-owned handle).
+///
+/// ```compile_fail
+/// use cwist::App;
+///
+/// let mut root = App::new().unwrap();
+/// let mut sub = root.multiport_app(8081).unwrap();
+/// let _stolen: App = std::mem::replace(&mut *sub, App::new().unwrap());
+/// ```
 pub struct SubApp<'root> {
     app: ManuallyDrop<App>,
     root: &'root mut App,
@@ -146,9 +166,478 @@ impl Deref for SubApp<'_> {
     }
 }
 
-impl DerefMut for SubApp<'_> {
-    fn deref_mut(&mut self) -> &mut App {
-        &mut self.app
+impl SubApp<'_> {
+    /// Registers a `GET` route on this sub-app; see [`App::get`].
+    pub fn get<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        self.app.get(path, handler)
+    }
+
+    /// Registers a `POST` route on this sub-app; see [`App::post`].
+    pub fn post<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        self.app.post(path, handler)
+    }
+
+    /// Registers a `PUT` route on this sub-app; see [`App::put`].
+    pub fn put<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        self.app.put(path, handler)
+    }
+
+    /// Registers a `DELETE` route on this sub-app; see [`App::delete`].
+    pub fn delete<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        self.app.delete(path, handler)
+    }
+
+    /// Registers a `PATCH` route on this sub-app; see [`App::patch`].
+    pub fn patch<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        self.app.patch(path, handler)
+    }
+
+    /// Registers a route with explicit method, options and optional name; see [`App::route_with`].
+    pub fn route_with<F>(
+        &mut self,
+        method: Method,
+        path: &str,
+        opts: EndpointOpts,
+        name: Option<&str>,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        self.app.route_with(method, path, opts, name, handler)
+    }
+
+    /// Registers a context-free route; see [`App::route_fn`].
+    pub fn route_fn<F>(&mut self, method: Method, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,
+    {
+        self.app.route_fn(method, path, handler)
+    }
+
+    /// Registers a context-free route with options; see [`App::route_fn_opt`].
+    pub fn route_fn_opt<F>(
+        &mut self,
+        method: Method,
+        path: &str,
+        opts: EndpointOpts,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,
+    {
+        self.app.route_fn_opt(method, path, opts, handler)
+    }
+
+    /// Registers a named context-free route; see [`App::route_fn_named`].
+    pub fn route_fn_named<F>(
+        &mut self,
+        method: Method,
+        path: &str,
+        name: &str,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,
+    {
+        self.app.route_fn_named(method, path, name, handler)
+    }
+
+    /// Appends a middleware to this sub-app; see [`App::use_middleware`].
+    pub fn use_middleware<F>(&mut self, middleware: F) -> Result<(), Error>
+    where
+        F: Fn(&mut Request<'_>, &mut Response<'_>, Next<'_>) + Send + Sync + 'static,
+    {
+        self.app.use_middleware(middleware)
+    }
+
+    /// Appends a context-free middleware to this sub-app; see [`App::use_middleware_fn`].
+    pub fn use_middleware_fn<F>(&mut self, middleware: F)
+    where
+        F: Fn(&mut Request<'_>, &mut Response<'_>, Next<'_>) + Copy + Send + Sync + 'static,
+    {
+        self.app.use_middleware_fn(middleware)
+    }
+
+    /// Appends a built-in middleware to this sub-app; see [`App::use_builtin_middleware`].
+    pub fn use_builtin_middleware(&mut self, mw: BuiltinMiddleware) -> Result<(), Error> {
+        self.app.use_builtin_middleware(mw)
+    }
+
+    /// Registers a fallback error handler; see [`App::on_error`].
+    pub fn on_error<F>(&mut self, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>, u16) + Send + Sync + 'static,
+    {
+        self.app.on_error(handler)
+    }
+
+    /// Registers a context-free fallback error handler; see [`App::on_error_fn`].
+    pub fn on_error_fn<F>(&mut self, handler: F)
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>, u16) + Copy + Send + Sync + 'static,
+    {
+        self.app.on_error_fn(handler)
+    }
+
+    /// Registers a per-status error handler; see [`App::on_status`].
+    pub fn on_status<F>(&mut self, status: u16, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>, u16) + Send + Sync + 'static,
+    {
+        self.app.on_status(status, handler)
+    }
+
+    /// Registers a context-free per-status error handler; see [`App::on_status_fn`].
+    pub fn on_status_fn<F>(&mut self, status: u16, handler: F)
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>, u16) + Copy + Send + Sync + 'static,
+    {
+        self.app.on_status_fn(status, handler)
+    }
+
+    /// Registers a WebSocket route; see [`App::websocket`].
+    pub fn websocket<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&mut WebSocket<'_>) + Send + Sync + 'static,
+    {
+        self.app.websocket(path, handler)
+    }
+
+    /// Registers a WebSocket route with options; see [`App::websocket_opt`].
+    pub fn websocket_opt<F>(
+        &mut self,
+        path: &str,
+        opts: EndpointOpts,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&mut WebSocket<'_>) + Send + Sync + 'static,
+    {
+        self.app.websocket_opt(path, opts, handler)
+    }
+
+    /// Registers a context-free WebSocket route; see [`App::websocket_fn`].
+    pub fn websocket_fn<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&mut WebSocket<'_>) + Copy + Send + Sync + 'static,
+    {
+        self.app.websocket_fn(path, handler)
+    }
+
+    /// Registers a context-free WebSocket route with options; see [`App::websocket_fn_opt`].
+    pub fn websocket_fn_opt<F>(
+        &mut self,
+        path: &str,
+        opts: EndpointOpts,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&mut WebSocket<'_>) + Copy + Send + Sync + 'static,
+    {
+        self.app.websocket_fn_opt(path, opts, handler)
+    }
+
+    /// Registers an async WebSocket route; see [`App::websocket_async`].
+    pub fn websocket_async<F>(&mut self, path: &str, on_message: F) -> Result<(), Error>
+    where
+        F: Fn(&mut AsyncWebSocket<'_>, Message) + Send + Sync + 'static,
+    {
+        self.app.websocket_async(path, on_message)
+    }
+
+    /// Registers a context-free async WebSocket route; see [`App::websocket_async_fn`].
+    pub fn websocket_async_fn(
+        &mut self,
+        path: &str,
+        on_message: AsyncWsMessageFn,
+    ) -> Result<(), Error> {
+        self.app.websocket_async_fn(path, on_message)
+    }
+
+    /// Registers an async WebSocket route with full lifecycle callbacks; see [`App::websocket_async_handler`].
+    pub fn websocket_async_handler<H>(&mut self, path: &str, handler: H) -> Result<(), Error>
+    where
+        H: AsyncWsHandler,
+    {
+        self.app.websocket_async_handler(path, handler)
+    }
+
+    /// Sets allowed Origin values for a WebSocket route; see [`App::ws_allow_origins`].
+    pub fn ws_allow_origins(&mut self, path: &str, origins: &[&str]) -> Result<(), Error> {
+        self.app.ws_allow_origins(path, origins)
+    }
+
+    /// Enables or disables permessage-deflate for a WebSocket route; see [`App::ws_deflate`].
+    pub fn ws_deflate(&mut self, path: &str, enabled: bool) -> Result<(), Error> {
+        self.app.ws_deflate(path, enabled)
+    }
+
+    /// Serves static files from `directory`; see [`App::static_dir`].
+    pub fn static_dir(
+        &mut self,
+        url_prefix: &str,
+        directory: &str,
+        cache_control: Option<&str>,
+    ) -> Result<(), Error> {
+        self.app.static_dir(url_prefix, directory, cache_control)
+    }
+
+    /// Serves Swagger UI; see [`App::enable_swagger`].
+    pub fn enable_swagger(
+        &mut self,
+        mount_path: &str,
+        openapi_json_path: &str,
+    ) -> Result<(), Error> {
+        self.app.enable_swagger(mount_path, openapi_json_path)
+    }
+
+    /// Caps the static-file memory pool; see [`App::set_max_memspace`].
+    pub fn set_max_memspace(&mut self, bytes: usize) {
+        self.app.set_max_memspace(bytes)
+    }
+
+    /// Configures the Big Dumb Reply cache; see [`App::configure_bdr`].
+    pub fn configure_bdr(
+        &mut self,
+        max_bytes: usize,
+        max_entry_age_sec: i64,
+        revalidate_hits: u64,
+    ) {
+        self.app
+            .configure_bdr(max_bytes, max_entry_age_sec, revalidate_hits)
+    }
+
+    /// Registers `GET /metrics`; see [`App::enable_metrics`].
+    pub fn enable_metrics(&mut self) {
+        self.app.enable_metrics()
+    }
+
+    /// Registers health endpoints; see [`App::enable_healthz`].
+    pub fn enable_healthz(&mut self) {
+        self.app.enable_healthz()
+    }
+
+    /// Sets the asset URL prefix; see [`App::asset_prefix`].
+    pub fn asset_prefix(&mut self, url_prefix: &str) -> Result<(), Error> {
+        self.app.asset_prefix(url_prefix)
+    }
+
+    /// Registers an in-memory asset; see [`App::asset_add`].
+    pub fn asset_add(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        content_type: Option<&str>,
+    ) -> Result<(), Error> {
+        self.app.asset_add(name, data, content_type)
+    }
+
+    /// Registers an asset from disk; see [`App::asset_add_file`].
+    pub fn asset_add_file(
+        &mut self,
+        name: &str,
+        path: &str,
+        content_type: Option<&str>,
+    ) -> Result<(), Error> {
+        self.app.asset_add_file(name, path, content_type)
+    }
+
+    /// Serves an OpenAPI 3.1 document; see [`App::enable_openapi`].
+    pub fn enable_openapi(
+        &mut self,
+        json_path: Option<&str>,
+        meta: OpenApiMeta<'_>,
+    ) -> Result<(), Error> {
+        self.app.enable_openapi(json_path, meta)
+    }
+
+    /// Annotates an OpenAPI operation; see [`App::openapi_annotate`].
+    pub fn openapi_annotate(
+        &mut self,
+        method: &str,
+        path: &str,
+        summary: Option<&str>,
+        tags: Option<&str>,
+    ) -> Result<(), Error> {
+        self.app.openapi_annotate(method, path, summary, tags)
+    }
+
+    /// Serves a graphql-ws endpoint; see [`App::graphql_ws`].
+    pub fn graphql_ws(&mut self, path: &str, endpoint: &Arc<GraphqlWs>) -> Result<(), Error> {
+        self.app.graphql_ws(path, endpoint)
+    }
+
+    /// Registers a unary gRPC method; see [`App::grpc_unary`].
+    pub fn grpc_unary<F>(&mut self, service: &str, method: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>, &[u8]) -> Result<Vec<u8>, GrpcError>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.app.grpc_unary(service, method, handler)
+    }
+
+    /// Registers a streaming gRPC method; see [`App::grpc_stream`].
+    pub fn grpc_stream<F>(&mut self, service: &str, method: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&mut ServerStream<'_>) + Send + Sync + 'static,
+    {
+        self.app.grpc_stream(service, method, handler)
+    }
+
+    /// Registers a context-free unary gRPC method; see [`App::grpc_unary_fn`].
+    pub fn grpc_unary_fn(
+        &mut self,
+        service: &str,
+        method: &str,
+        handler: UnaryHandlerFn,
+    ) -> Result<(), Error> {
+        self.app.grpc_unary_fn(service, method, handler)
+    }
+
+    /// Registers a context-free streaming gRPC method; see [`App::grpc_stream_fn`].
+    pub fn grpc_stream_fn(
+        &mut self,
+        service: &str,
+        method: &str,
+        handler: StreamHandlerFn,
+    ) -> Result<(), Error> {
+        self.app.grpc_stream_fn(service, method, handler)
+    }
+
+    /// Unregisters a gRPC method; see [`App::grpc_unregister`].
+    pub fn grpc_unregister(&mut self, service: &str, method: &str) -> Result<(), Error> {
+        self.app.grpc_unregister(service, method)
+    }
+
+    /// Enables the gRPC health service; see [`App::grpc_health`].
+    pub fn grpc_health(&mut self) -> Result<(), Error> {
+        self.app.grpc_health()
+    }
+
+    /// Enables gRPC server reflection; see [`App::grpc_reflection`].
+    pub fn grpc_reflection(&mut self) -> Result<(), Error> {
+        self.app.grpc_reflection()
+    }
+
+    /// Configures TLS for this sub-app; see [`App::use_https`].
+    pub fn use_https(&mut self, cert_path: &str, key_path: &str) -> Result<(), Error> {
+        self.app.use_https(cert_path, key_path)
+    }
+
+    /// Reloads TLS credentials; see [`App::reload_tls`].
+    pub fn reload_tls(&mut self, cert_path: &str, key_path: &str) -> Result<(), Error> {
+        self.app.reload_tls(cert_path, key_path)
+    }
+
+    /// Enables or disables HTTP/2 over TLS; see [`App::use_https2`].
+    pub fn use_https2(&mut self, enabled: bool) -> Result<(), Error> {
+        self.app.use_https2(enabled)
+    }
+
+    /// Enables or disables HTTP/3 over TLS; see [`App::use_https3`].
+    pub fn use_https3(&mut self, enabled: bool) -> Result<(), Error> {
+        self.app.use_https3(enabled)
+    }
+
+    /// Enables or disables cleartext HTTP/2; see [`App::use_http2`].
+    pub fn use_http2(&mut self, enabled: bool) -> Result<(), Error> {
+        self.app.use_http2(enabled)
+    }
+
+    /// Enables or disables HTTP/3; see [`App::use_http3`].
+    pub fn use_http3(&mut self, enabled: bool) -> Result<(), Error> {
+        self.app.use_http3(enabled)
+    }
+
+    /// Enables or disables the post-quantum TLS layer; see [`App::use_pqc_layer`].
+    pub fn use_pqc_layer(&mut self, enabled: bool) {
+        self.app.use_pqc_layer(enabled)
+    }
+
+    /// Configures TLS key-exchange groups; see [`App::set_tls_groups`].
+    pub fn set_tls_groups(&mut self, groups: Option<&str>) -> Result<(), Error> {
+        self.app.set_tls_groups(groups)
+    }
+
+    /// Configures Encrypted Client Hello; see [`App::use_ech`].
+    pub fn use_ech(&mut self, ech_key: &str, ech_dir: &str) -> Result<(), Error> {
+        self.app.use_ech(ech_key, ech_dir)
+    }
+
+    /// Configures session signing; see [`App::use_session`].
+    pub fn use_session(&mut self, secret: Option<&str>) -> Result<(), Error> {
+        self.app.use_session(secret)
+    }
+
+    /// Sets the session cookie name; see [`App::set_session_name`].
+    pub fn set_session_name(&mut self, name: &str) -> Result<(), Error> {
+        self.app.set_session_name(name)
+    }
+
+    /// Sets the session max age; see [`App::set_session_max_age`].
+    pub fn set_session_max_age(&mut self, seconds: i32) {
+        self.app.set_session_max_age(seconds)
+    }
+
+    /// Attaches a SQLite database; see [`App::use_db`].
+    pub fn use_db(&mut self, path: &str) -> Result<(), Error> {
+        self.app.use_db(path)
+    }
+
+    /// Attaches a SQLite pool; see [`App::use_db_pool`].
+    pub fn use_db_pool(&mut self, path: &str, max_conns: usize) -> Result<(), Error> {
+        self.app.use_db_pool(path, max_conns)
+    }
+
+    /// Attaches NukeDB; see [`App::use_nuke_db`].
+    pub fn use_nuke_db(
+        &mut self,
+        path: &str,
+        sync_interval: Option<Duration>,
+    ) -> Result<(), Error> {
+        self.app.use_nuke_db(path, sync_interval)
+    }
+
+    /// Attaches a Redis pool; see [`App::use_redis`].
+    pub fn use_redis(&mut self, host: &str, port: u16, max_conns: usize) -> Result<(), Error> {
+        self.app.use_redis(host, port, max_conns)
+    }
+
+    /// Attaches a background scheduler; see [`App::use_scheduler`].
+    pub fn use_scheduler(
+        &mut self,
+        worker_count: usize,
+        queue_capacity: usize,
+    ) -> Result<(), Error> {
+        self.app.use_scheduler(worker_count, queue_capacity)
+    }
+
+    /// Auto-mounts an RDBMS endpoint; see [`App::auto_rdbms`].
+    pub fn auto_rdbms(&mut self, port: u16) -> bool {
+        self.app.auto_rdbms(port)
+    }
+
+    /// Mounts a specific RDBMS provider; see [`App::mount_rdbms`].
+    pub fn mount_rdbms(&mut self, provider: RdbmsProvider, port: u16) -> bool {
+        self.app.mount_rdbms(provider, port)
     }
 }
 
