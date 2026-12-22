@@ -73,7 +73,9 @@ static long long pg_now_ms(void) {
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-static int pg_wait_until(cwist_pg_t *pg, short events, long long deadline) {
+static int pg_wait_until_revents(cwist_pg_t *pg, short events, long long deadline,
+                                 short *out_revents) {
+    if (out_revents) *out_revents = 0;
     int fd = PQsocket(pg->conn);
     if (fd < 0) return -1;
     for (;;) {
@@ -84,7 +86,10 @@ static int pg_wait_until(cwist_pg_t *pg, short events, long long deadline) {
         }
         struct pollfd pfd = {.fd = fd, .events = events, .revents = 0};
         int rc = poll(&pfd, 1, remaining > 2147483647 ? 2147483647 : (int)remaining);
-        if (rc > 0) return 1;
+        if (rc > 0) {
+            if (out_revents) *out_revents = pfd.revents;
+            return 1;
+        }
         if (rc == 0) {
             set_last_error(pg, "database operation timed out");
             return 0;
@@ -94,6 +99,10 @@ static int pg_wait_until(cwist_pg_t *pg, short events, long long deadline) {
             return -1;
         }
     }
+}
+
+static int pg_wait_until(cwist_pg_t *pg, short events, long long deadline) {
+    return pg_wait_until_revents(pg, events, deadline, NULL);
 }
 
 static void pg_abort_connection(cwist_pg_t *pg) {
@@ -106,7 +115,14 @@ static void pg_abort_connection(cwist_pg_t *pg) {
 static int pg_flush(cwist_pg_t *pg, long long deadline) {
     int rc;
     while ((rc = PQflush(pg->conn)) == 1) {
-        if (pg_wait_until(pg, POLLOUT, deadline) != 1) return -1;
+        short revents = 0;
+        if (pg_wait_until_revents(pg, POLLIN | POLLOUT, deadline, &revents) != 1) return -1;
+        if ((revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            if (!PQconsumeInput(pg->conn)) {
+                set_last_error(pg, PQerrorMessage(pg->conn));
+                return -1;
+            }
+        }
     }
     if (rc < 0) set_last_error(pg, PQerrorMessage(pg->conn));
     return rc;
@@ -506,12 +522,20 @@ cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
 void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn) {
     if (!pool || !conn) return;
     pthread_mutex_lock(&pool->mtx);
-    size_t slot = conn->pool_slot;
-    if (slot >= pool->size || pool->conns[slot] != conn || !pool->leased[slot] ||
-        pool->idle_count >= pool->size) {
+    size_t slot = pool->size;
+    for (size_t i = 0; i < pool->size; i++) {
+        if (pool->conns[i] == conn) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= pool->size || !pool->leased[slot] || pool->idle_count >= pool->size) {
         pthread_mutex_unlock(&pool->mtx);
         return;
     }
+    /* Claim exclusive release ownership before unlocking so concurrent
+     * double-releases cannot race on PGconn I/O or corrupt idle_slots. */
+    pool->leased[slot] = false;
     bool closing = pool->closing;
     pthread_mutex_unlock(&pool->mtx);
 
@@ -542,7 +566,6 @@ void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn) {
 
     pthread_mutex_lock(&pool->mtx);
     pool->conns[slot] = conn;
-    pool->leased[slot] = false;
     pool->idle_slots[pool->idle_count++] = slot;
     --pool->in_use;
     if (pool->closing) {

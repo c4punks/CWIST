@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static char g_tmpdir[64];
@@ -152,6 +154,64 @@ int main(void) {
     sigemptyset(&mask_after);
     assert(pthread_sigmask(SIG_SETMASK, NULL, &mask_after) == 0);
     assert((sigismember(&mask_after, SIGTERM) == 1) == term_was_blocked);
+
+    /* #1916 & #1930: NukeDB must NOT block SIGINT/SIGTERM, must wake promptly
+     * on close even with a long sync_interval_ms, must be fork-safe (child sees
+     * unblocked SIGTERM, detached handles, and safe atexit/SIGTERM exit), and
+     * must use sqlite3_close_v2() when statements outlive close. */
+    assert(cwist_nuke_init(db_path, 60000) == 0);
+    sigset_t mask_live;
+    sigemptyset(&mask_live);
+    assert(pthread_sigmask(SIG_SETMASK, NULL, &mask_live) == 0);
+    assert((sigismember(&mask_live, SIGTERM) == 1) == term_was_blocked);
+    assert(sigismember(&mask_live, SIGINT) == 0);
+
+    /* Fork test 1: child exits cleanly via exit(0) (atexit(cwist_nuke_close) safe). */
+    pid_t pid_exit = fork();
+    assert(pid_exit >= 0);
+    if (pid_exit == 0) {
+        /* Disarm parent's tmpdir cleanup atexit handler in the child while still
+         * exercising atexit(cwist_nuke_close). */
+        g_db_path[0] = '\0';
+        g_tmpdir_created = 0;
+        sigset_t child_mask;
+        sigemptyset(&child_mask);
+        if (pthread_sigmask(SIG_SETMASK, NULL, &child_mask) != 0) _exit(10);
+        if (sigismember(&child_mask, SIGTERM) != 0) _exit(11);
+        if (cwist_nuke_get_db() != NULL) _exit(12);
+        exit(0);
+    }
+    int status = 0;
+    assert(waitpid(pid_exit, &status, 0) == pid_exit);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+    /* Fork test 2: child receives SIGTERM promptly instead of deadlocking. */
+    pid_t pid_term = fork();
+    assert(pid_term >= 0);
+    if (pid_term == 0) {
+        for (;;) pause();
+    }
+    assert(kill(pid_term, SIGTERM) == 0);
+    status = 0;
+    assert(waitpid(pid_term, &status, 0) == pid_term);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+
+    /* Parent handle stays healthy and close finishes well below 60s interval. */
+    handle = cwist_nuke_get_db();
+    assert(handle != NULL);
+    sqlite3_stmt *active_stmt = NULL;
+    assert(sqlite3_prepare_v2(handle, "SELECT count(*) FROM stable_state;", -1, &active_stmt,
+                              NULL) == SQLITE_OK);
+    assert(sqlite3_step(active_stmt) == SQLITE_ROW);
+
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    cwist_nuke_close();
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    long close_ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
+    assert(close_ms < 2000);
+    /* Finalizing after close releases the sqlite3_close_v2 zombie cleanly. */
+    assert(sqlite3_finalize(active_stmt) == SQLITE_OK);
 
     /* Verify normal-mode close also checkpoints WAL frames to the main DB file. */
     assert(cwist_nuke_init(db_path, 0) == 0);

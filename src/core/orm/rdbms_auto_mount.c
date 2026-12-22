@@ -139,6 +139,19 @@ static cwist_rdbms_provider_t classify_mysql(const char *buf, size_t len) {
     return CWIST_RDBMS_MYSQL;
 }
 
+static int rdbms_connect_localhost(const struct sockaddr_in *addr, const struct timeval *tv) {
+    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) return -1;
+    rdbms_no_sigpipe(sock);
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, tv, sizeof(*tv));
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, tv, sizeof(*tv));
+    if (connect(sock, (const struct sockaddr *)addr, sizeof(*addr)) < 0) {
+        close(sock);
+        return -1;
+    }
+    return sock;
+}
+
 /**
  * @brief Probe a TCP port on 127.0.0.1 to detect the RDBMS provider.
  *
@@ -188,34 +201,34 @@ cwist_rdbms_provider_t cwist_rdbms_probe_port(int port) {
             return p;
         }
         /* Data was received but did not look like MySQL; could be noise.
-         * Close and re-probe as PostgreSQL below. */
+         * Close and re-probe on a fresh socket below. */
         close(sock);
-        sock = socket(AF_INET, SOCK_STREAM, 0);
+        sock = rdbms_connect_localhost(&addr, &tv);
         if (sock < 0) return CWIST_RDBMS_NONE;
-        rdbms_no_sigpipe(sock);
-        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        if (connect(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-            close(sock);
-            return CWIST_RDBMS_NONE;
-        }
     } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
         CWIST_LOG_ERROR("RDBMS probe: recv error on port %d: %s", port, strerror(errno));
         close(sock);
         return CWIST_RDBMS_NONE;
     }
 
-    /* Try provider-specific probes */
+    /* Try provider-specific probes; always reconnect before falling through so
+     * a failed TDS/TNS handshake does not pollute the PostgreSQL probe socket. */
     if (port == 1433) {
         if (probe_mssql(sock)) {
             close(sock);
             return CWIST_RDBMS_MSSQL;
         }
+        close(sock);
+        sock = rdbms_connect_localhost(&addr, &tv);
+        if (sock < 0) return CWIST_RDBMS_NONE;
     } else if (port == 1521) {
         if (probe_oracle(sock)) {
             close(sock);
             return CWIST_RDBMS_ORACLE;
         }
+        close(sock);
+        sock = rdbms_connect_localhost(&addr, &tv);
+        if (sock < 0) return CWIST_RDBMS_NONE;
     }
 
     if (probe_postgresql(sock)) {

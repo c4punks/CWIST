@@ -1193,14 +1193,6 @@ static bool orm_number_to_llong(const cJSON *val, long long *out) {
     return true;
 }
 
-static bool orm_number_to_long(const cJSON *val, long *out) {
-    long long value;
-    if (!out || !orm_number_to_llong(val, &value) || value < LONG_MIN || value > LONG_MAX)
-        return false;
-    *out = (long)value;
-    return true;
-}
-
 static bool orm_number_to_int(const cJSON *val, int *out) {
     long long value;
     if (!out || !orm_number_to_llong(val, &value) || value < INT_MIN || value > INT_MAX)
@@ -1236,6 +1228,36 @@ cwist_error_t cwist_orm_insert_returning_int(cwist_orm_t *orm, const char *table
     return err;
 }
 
+static bool orm_json_to_llong(const cJSON *val, long long *out) {
+    if (!val || !out) return false;
+    if (cJSON_IsNumber(val)) return orm_number_to_llong(val, out);
+    if (cJSON_IsString(val) && val->valuestring) {
+        const char *s = val->valuestring;
+        size_t i = (s[0] == '-') ? 1 : 0;
+        if (!s[i]) return false;
+        if (s[i] == '0' && (s[i + 1] != '\0' || i == 1)) return false;
+        for (size_t k = i; s[k]; k++) {
+            if (s[k] < '0' || s[k] > '9') return false;
+        }
+        char *end = NULL;
+        errno = 0;
+        long long value = strtoll(s, &end, 10);
+        if (errno != ERANGE && end != s && end && *end == '\0') {
+            *out = value;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool orm_json_to_long(const cJSON *val, long *out) {
+    long long value = 0;
+    if (!out || !orm_json_to_llong(val, &value) || value < LONG_MIN || value > LONG_MAX)
+        return false;
+    *out = (long)value;
+    return true;
+}
+
 /**
  * @brief Insert a row and return a column value as a long.
  *
@@ -1259,7 +1281,7 @@ cwist_error_t cwist_orm_insert_returning_long(cwist_orm_t *orm, const char *tabl
     cJSON *val = NULL;
     err = cwist_orm_insert_returning_json(orm, table, data, returning_col, &val);
     if (err.error.err_i16 != 0) return err;
-    if (!orm_number_to_long(val, out)) err.error.err_i16 = CWIST_ERROR_PROTOCOL;
+    if (!orm_json_to_long(val, out)) err.error.err_i16 = CWIST_ERROR_PROTOCOL;
     cJSON_Delete(val);
     return err;
 }
@@ -1287,7 +1309,7 @@ cwist_error_t cwist_orm_insert_returning_llong(cwist_orm_t *orm, const char *tab
     cJSON *val = NULL;
     err = cwist_orm_insert_returning_json(orm, table, data, returning_col, &val);
     if (err.error.err_i16 != 0) return err;
-    if (!orm_number_to_llong(val, out)) err.error.err_i16 = CWIST_ERROR_PROTOCOL;
+    if (!orm_json_to_llong(val, out)) err.error.err_i16 = CWIST_ERROR_PROTOCOL;
     cJSON_Delete(val);
     return err;
 }
