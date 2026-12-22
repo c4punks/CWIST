@@ -256,6 +256,68 @@ static void test_custom_rules_and_audit_mode(void) {
     check_request(req, false);
 }
 
+static void test_r10_multipart_and_content_type_hardening(void) {
+    /* #1913-1: non-empty filename must still be scanned when part Content-Type
+     * is omitted (defaults to text/plain per RFC 7578) or is text/structured. */
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"note.txt\"\r\n\r\n"
+               "<script>alert(1)</script>\r\n--B--\r\n",
+               false);
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"page.html\"\r\n"
+               "Content-Type: text/html\r\n\r\n"
+               "<script>alert(1)</script>\r\n--B--\r\n",
+               false);
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"icon.svg\"\r\n"
+               "Content-Type: image/svg+xml\r\n\r\n"
+               "<svg><script>alert(1)</script></svg>\r\n--B--\r\n",
+               false);
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"data.json\"\r\n"
+               "Content-Type: application/json\r\n\r\n"
+               "{\"x\":\"\\u003cscript>\"}\r\n--B--\r\n",
+               false);
+    /* Benign text upload and opaque binary upload remain allowed. */
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"note.txt\"\r\n"
+               "Content-Type: text/plain\r\n\r\n"
+               "ordinary file text\r\n--B--\r\n",
+               true);
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"img\"; filename=\"a.png\"\r\n"
+               "Content-Type: image/png\r\n\r\n"
+               "<script>binary</script>\r\n--B--\r\n",
+               true);
+
+    /* #1913-2: leading OWS in Content-Type, duplicate Content-Type headers, and
+     * Content-Type / decoder mismatches must not bypass WAF inspection. */
+    check_body(" \tapplication/x-www-form-urlencoded", "q=1%20union%20select%20password", false);
+    check_body("  multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"\r\n\r\n"
+               "<script>alert(1)</script>\r\n--B--\r\n",
+               false);
+    check_body("application/x-www-form-urlencoded", "{\"q\":\"\\u003cscript>alert(1)\"}", false);
+    check_body("application/x-www-form-urlencoded", "q=%5Cu003cscript>", false);
+    check_body("text/plain", "q=%3Cscript%3Ealert(1)%3C/script%3E", false);
+    check_body("text/plain", "q=1+union+select+password", false);
+    check_body("text/plain", "discount 50% off for Jane+Doe", true);
+
+    cwist_http_request *dup = cwist_http_request_create();
+    assert(dup != NULL);
+    cwist_sstring_assign(dup->body, "{\"ok\":true}");
+    cwist_http_header_add(&dup->headers, "Content-Type", "application/octet-stream");
+    cwist_http_header_add(&dup->headers, "Content-Type", "application/json");
+    check_request(dup, false);
+}
+
 int main(void) {
     test_signatures_are_rejected();
     test_middleware_rejects_and_allows();
@@ -263,5 +325,6 @@ int main(void) {
     test_html_escape();
     test_expanded_signatures_and_headers();
     test_custom_rules_and_audit_mode();
+    test_r10_multipart_and_content_type_hardening();
     puts("All WAF tests passed.");
 }

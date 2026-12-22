@@ -9,6 +9,7 @@
 #include <cwist/core/mem/alloc.h>
 #include <pthread.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <errno.h>
@@ -392,6 +393,10 @@ static bool write_value(const cwist_bind_field_t *f, const char *value, void *ou
 
     switch (f->target_type) {
         case CWIST_BIND_BOOL: {
+            if (f->target_size != sizeof(bool)) {
+                bind_add_error(r, f->json_key, "bad boolean target size");
+                return false;
+            }
             bool v = false;
             if (value) {
                 if (strcmp(value, "true") == 0 || strcmp(value, "1") == 0)
@@ -467,6 +472,10 @@ static bool write_value(const cwist_bind_field_t *f, const char *value, void *ou
             break;
         }
         case CWIST_BIND_FLOAT: {
+            if (f->target_size != sizeof(float)) {
+                bind_add_error(r, f->json_key, "bad float target size");
+                return false;
+            }
             float v = 0.0f;
             if (value) {
                 char *end = NULL;
@@ -498,6 +507,10 @@ static bool write_value(const cwist_bind_field_t *f, const char *value, void *ou
                 }
                 memcpy(dest, &lv, sizeof(lv));
                 break;
+            }
+            if (f->target_size != sizeof(double)) {
+                bind_add_error(r, f->json_key, "bad double target size");
+                return false;
             }
             double v = 0.0;
             if (value) {
@@ -859,6 +872,85 @@ static bool bind_sstring_has_nul(const cwist_sstring *s) {
     return s && s->data && s->size > 0 && memchr(s->data, '\0', s->size) != NULL;
 }
 
+static bool bind_media_token_char(unsigned char c) {
+    return isalnum(c) || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' ||
+           c == '*' || c == '+' || c == '-' || c == '.' || c == '^' || c == '_' || c == '`' ||
+           c == '|' || c == '~';
+}
+
+/**
+ * @brief Validate a request's Content-Type header against the binder's expected format.
+ *
+ * Duplicate Content-Type headers and embedded NUL bytes are always rejected.
+ * When a Content-Type header is present, JSON binders accept application/json
+ * and structured *+json types, while form binders accept
+ * application/x-www-form-urlencoded (ignoring OWS, case, and parameters).
+ * Headerless requests remain allowed for programmatic/unit-test callers
+ * (and WAF screens headerless text bodies in both JSON and URL-decoded views).
+ */
+static bool bind_validate_content_type(const cwist_http_request *req, bool expect_json,
+                                       cwist_bind_result_t *result) {
+    if (!req) return true;
+    const cwist_sstring *ct_val = NULL;
+    for (const cwist_http_header_node *h = req->headers; h; h = h->next) {
+        if (h->key && h->key->data && strcasecmp(h->key->data, "Content-Type") == 0) {
+            if (ct_val != NULL) {
+                if (!result) return false;
+                memset(result, 0, sizeof(*result));
+                bind_add_error(result, "(root)", "duplicate Content-Type header");
+                return false;
+            }
+            ct_val = h->value;
+        }
+    }
+    if (!ct_val) return true;
+
+    if (bind_sstring_has_nul(ct_val) || !ct_val->data) {
+        if (!result) return false;
+        memset(result, 0, sizeof(*result));
+        bind_add_error(result, "(root)", "unsupported Content-Type");
+        return false;
+    }
+
+    const char *ct = ct_val->data;
+    while (*ct == ' ' || *ct == '\t') ct++;
+    const char *semi = strchr(ct, ';');
+    size_t len = semi ? (size_t)(semi - ct) : strlen(ct);
+    while (len > 0 && (ct[len - 1] == ' ' || ct[len - 1] == '\t')) len--;
+
+    bool ok = false;
+    if (expect_json) {
+        if (len == 16 && strncasecmp(ct, "application/json", 16) == 0) {
+            ok = true;
+        } else if (len > 7 && strncasecmp(ct + len - 5, "+json", 5) == 0) {
+            const char *slash = memchr(ct, '/', len);
+            if (slash && slash > ct && (size_t)(slash - ct) + 1 < len - 5 &&
+                memchr(slash + 1, '/', len - (size_t)(slash - ct) - 1) == NULL) {
+                ok = true;
+                for (size_t i = 0; i < len; ++i) {
+                    if (ct + i == slash) continue;
+                    if (!bind_media_token_char((unsigned char)ct[i])) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        if (len == 33 && strncasecmp(ct, "application/x-www-form-urlencoded", 33) == 0) {
+            ok = true;
+        }
+    }
+
+    if (!ok) {
+        if (!result) return false;
+        memset(result, 0, sizeof(*result));
+        bind_add_error(result, "(root)", "unsupported Content-Type");
+        return false;
+    }
+    return true;
+}
+
 /**
  * @brief Validate and bind a JSON request body into a struct per the schema.
  *
@@ -877,6 +969,7 @@ static bool bind_sstring_has_nul(const cwist_sstring *s) {
  */
 bool cwist_app_req_bind_json(cwist_http_request *req, const cwist_bind_schema_t *schema, void *out,
                              cwist_bind_result_t *result) {
+    if (!bind_validate_content_type(req, true, result)) return false;
     if (req && bind_sstring_has_nul(req->body)) {
         if (!result) return false;
         memset(result, 0, sizeof(*result));
@@ -903,6 +996,7 @@ bool cwist_app_req_bind_json(cwist_http_request *req, const cwist_bind_schema_t 
  */
 bool cwist_app_req_bind_form(cwist_http_request *req, const cwist_bind_schema_t *schema, void *out,
                              cwist_bind_result_t *result) {
+    if (!bind_validate_content_type(req, false, result)) return false;
     if (req && bind_sstring_has_nul(req->body)) {
         if (!result) return false;
         memset(result, 0, sizeof(*result));

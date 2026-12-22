@@ -291,20 +291,37 @@ static bool is_raw_text_element(const char *tag) {
  */
 static bool html_append_ok(cwist_error_t err);
 
+static bool html_is_tag_delimiter(unsigned char c) {
+    return c == '>' || c == '/' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+}
+
 static bool append_raw_text(cwist_sstring *out, const char *text, const char *tag) {
     size_t tag_len = strlen(tag);
+    bool is_script = (strcasecmp(tag, "script") == 0);
     const char *start = text;
     for (const char *p = text; *p; p++) {
-        if (p[0] == '<' && p[1] == '/' && strncasecmp(p + 2, tag, tag_len) == 0) {
-            unsigned char next = (unsigned char)p[2 + tag_len];
-            bool end_tag = next == '>' || next == '/' || next == ' ' || next == '\t' ||
-                           next == '\n' || next == '\r' || next == '\f';
-            if (!end_tag) continue;
+        if (p[0] != '<') continue;
+        if (p[1] == '/' && strncasecmp(p + 2, tag, tag_len) == 0 &&
+            html_is_tag_delimiter((unsigned char)p[2 + tag_len])) {
             if (!html_append_ok(cwist_sstring_append_len(out, start, (size_t)(p - start))) ||
                 !html_append_ok(cwist_sstring_append(out, "<\\/")))
                 return false;
             start = p + 2;
             p++;
+        } else if (is_script && p[1] == '!' && p[2] == '-' && p[3] == '-') {
+            /* Prevent HTML5 script data escaped / double-escaped states (WHATWG 13.2.5.18-29). */
+            if (!html_append_ok(cwist_sstring_append_len(out, start, (size_t)(p - start))) ||
+                !html_append_ok(cwist_sstring_append(out, "<\\")))
+                return false;
+            start = p + 1;
+            p += 3;
+        } else if (is_script && strncasecmp(p + 1, "script", 6) == 0 &&
+                   html_is_tag_delimiter((unsigned char)p[7])) {
+            if (!html_append_ok(cwist_sstring_append_len(out, start, (size_t)(p - start))) ||
+                !html_append_ok(cwist_sstring_append(out, "<\\")))
+                return false;
+            start = p + 1;
+            p += 6;
         }
     }
     return html_append_ok(cwist_sstring_append(out, start));
@@ -359,15 +376,17 @@ static bool render_element(cwist_html_element_t *el, cwist_sstring *out, int dep
          * parsed by browsers as a second element. */
         if (is_void_element(el->tag->data)) return true;
 
+        bool raw_text = is_raw_text_element(el->tag->data);
         if (el->inner_text && el->inner_text->data) {
-            if (is_raw_text_element(el->tag->data)) {
+            if (raw_text) {
                 if (!append_raw_text(out, el->inner_text->data, el->tag->data)) return false;
             } else if (!html_append_ok(cwist_sstring_append_escaped(out, el->inner_text->data))) {
                 return false;
             }
         }
 
-        if (el->children) {
+        /* Raw-text elements (<script>, <style>) cannot contain HTML child elements. */
+        if (el->children && !raw_text) {
             for (int i = 0; i < el->child_count; i++) {
                 if (!render_element(el->children[i], out, depth + 1)) return false;
             }
