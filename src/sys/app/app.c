@@ -400,6 +400,7 @@ static void *cwist_mem_read_fd(int fd, size_t size) {
 static bool cwist_mem_attach_entry(cwist_fix_server_mem *mem, cwist_file_t *entry,
                                    const char *fs_path, const struct stat *st, void *data,
                                    ttak_mem_node_t *node);
+static cwist_file_t *cwist_mem_get_file(cwist_fix_server_mem *mem, const char *fs_path);
 
 /**
  * @brief Admit a buffer read by cwist_mem_read_fd() as the entry for
@@ -484,6 +485,10 @@ static bool cwist_mem_register_file(cwist_fix_server_mem *mem, const char *fs_pa
         if (opened) fclose(opened);
         return false;
     }
+    if (cwist_mem_get_file(mem, fs_path) != NULL) {
+        if (opened) fclose(opened);
+        return true;
+    }
     if (!cwist_mem_has_capacity(mem, st->st_size, 0)) {
         fprintf(stderr, "[StaticMem] Skipping %s (size %zu exceeds capacity)\n", fs_path,
                 st->st_size);
@@ -503,6 +508,8 @@ static bool cwist_mem_register_file(cwist_fix_server_mem *mem, const char *fs_pa
         return false;
     }
     if (!cwist_mem_attach_entry(mem, entry, fs_path, st, data, node)) {
+        /* attach_entry already removed the node from file_tree; free payload. */
+        ttak_mem_free(data);
         cwist_mem_cancel_claim(mem, entry);
         return false;
     }
@@ -1367,7 +1374,8 @@ static void *cwist_mem_watcher(void *arg) {
          * mem->lock, so a large reload does not stall static requests
          * (#1576). Entries added or evicted meanwhile may be skipped or seen
          * twice in this pass; the next pass catches up. */
-        for (size_t i = 0;; i++) {
+        for (size_t i = 0;;) {
+            if (!__atomic_load_n(&mem->watcher_running, __ATOMIC_ACQUIRE)) break;
             char path[PATH_MAX];
             time_t old_mod;
             size_t old_size;
@@ -1380,15 +1388,35 @@ static void *cwist_mem_watcher(void *arg) {
             old_mod = mem->files[i].last_mod;
             old_size = mem->files[i].size;
             pthread_mutex_unlock(&mem->lock);
-            if (pn < 0 || (size_t)pn >= sizeof(path)) continue;
+            if (pn < 0 || (size_t)pn >= sizeof(path)) {
+                i++;
+                continue;
+            }
             struct stat st;
-            if (stat(path, &st) != 0) continue;
+            if (stat(path, &st) != 0) {
+                bool evicted = false;
+                if (errno == ENOENT || errno == ENOTDIR) {
+                    pthread_mutex_lock(&mem->lock);
+                    cwist_file_t *entry = cwist_mem_get_file(mem, path);
+                    if (entry && entry->last_mod == old_mod && entry->size == old_size) {
+                        cwist_mem_evict(mem, entry);
+                        evicted = true;
+                    }
+                    pthread_mutex_unlock(&mem->lock);
+                }
+                if (!evicted) i++;
+                continue;
+            }
             /* Any change counts: a deploy or rollback that restores an older
              * mtime (rsync -t, tar, git checkout) must reload too. */
-            if (st.st_mtime == old_mod && (size_t)st.st_size == old_size) continue;
+            if (st.st_mtime == old_mod && (size_t)st.st_size == old_size) {
+                i++;
+                continue;
+            }
             if (cwist_mem_refresh_file(mem, path, old_mod, old_size)) {
                 printf("[Hot Reload] Updated: %s\n", path);
             }
+            i++;
         }
     }
     return NULL;
@@ -1973,16 +2001,23 @@ static void cwist_app_refresh_https_request_handler(cwist_app *app) {
 /* The PQC layer used to reach only the TCP TLS context, so HTTP/3 kept
  * classical key exchange even with cwist_app_use_pqc_layer(). QUIC is
  * TLS 1.3 already; only the group list needs applying. */
-static void cwist_app_apply_pqc_to_http3(cwist_app *app) {
+static void cwist_app_apply_pqc_to_http3_ctx(const cwist_app *app, cwist_http3_context *ctx) {
 #if defined(CWIST_HTTP3) && !defined(CWIST_TLS_MBEDTLS)
-    if (!app || !app->pqc_layer_enabled || !app->h3_ctx) return;
+    if (!app || !ctx) return;
+    if (!app->pqc_layer_enabled && !app->tls_groups) return;
     const char *groups = app->tls_groups ? app->tls_groups : "X25519MLKEM768:X25519:P-256";
-    if (cwist_http3_internal_set_tls_groups(app->h3_ctx, groups) != 0) {
+    if (cwist_http3_internal_set_tls_groups(ctx, groups) != 0) {
         fprintf(stderr, "PQC layer: HTTP/3 rejected TLS groups %s\n", groups);
     }
 #else
     (void)app;
+    (void)ctx;
 #endif
+}
+
+static void cwist_app_apply_pqc_to_http3(cwist_app *app) {
+    if (!app) return;
+    cwist_app_apply_pqc_to_http3_ctx(app, app->h3_ctx);
 }
 
 static cwist_error_t cwist_app_refresh_http3_context(cwist_app *app) {
@@ -2369,13 +2404,9 @@ void cwist_app_destroy(cwist_app *app) {
             cwist_free(app->mem_manager->files[i].path);
             cwist_free(app->mem_manager->files[i].fs_path);
         }
-        for (size_t i = 0; i < app->mem_manager->file_count; i++) {
-            if (app->mem_manager->files[i].node) {
-                ttak_mem_tree_remove(&app->mem_manager->file_tree, app->mem_manager->files[i].node);
-                app->mem_manager->files[i].node = NULL;
-            }
-        }
         cwist_free(app->mem_manager->files);
+        /* Leave nodes attached so ttak_mem_tree_destroy() joins its cleanup
+         * thread and frees every remaining payload buffer via ttak_mem_free(). */
         ttak_mem_tree_destroy(&app->mem_manager->file_tree);
         cwist_static_cache_t *cache = cwist_static_cache_of(app->mem_manager);
         cwist_free(cache->last_use);
@@ -2534,6 +2565,14 @@ cwist_error_t cwist_app_use_https(cwist_app *app, const char *cert_path, const c
 #endif
 }
 
+#if defined(CWIST_PLATFORM_HOSTED)
+static pthread_mutex_t g_app_tls_reload_mu = PTHREAD_MUTEX_INITIALIZER;
+#ifdef CWIST_HTTP3
+static int cwist_multiport_h3_collect_contexts(cwist_app *app, cwist_http3_context ***out,
+                                               size_t *out_count);
+#endif
+#endif
+
 /**
  * @brief Hot-reload the TLS certificate pair on every live TLS context of the
  *        application. See the public contract in app.h.
@@ -2548,38 +2587,28 @@ cwist_error_t cwist_app_reload_tls(cwist_app *app, const char *cert_path, const 
     return err;
 #else
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!app || !cert_path || !key_path || !app->use_ssl) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-    if (!app->ssl_ctx) {
+    if (!app || !cert_path || !key_path) {
         err.error.err_i16 = -1;
         return err;
     }
 
-    err = cwist_https_reload_context(app->ssl_ctx, cert_path, key_path, app);
-    if (!cwist_error_is_ok(&err)) {
+    pthread_mutex_lock(&g_app_tls_reload_mu);
+
+    if (!app->use_ssl || !app->ssl_ctx) {
+        pthread_mutex_unlock(&g_app_tls_reload_mu);
+        err.error.err_i16 = -1;
         return err;
     }
 
-    /* HTTPS/3 keeps its own SSL_CTX for the QUIC engine; swap it too so both
-     * transports present the new certificate together. */
-#ifdef CWIST_HTTP3
-    if (app->use_https3 && app->h3_ctx) {
-        err = cwist_http3_reload_context(app->h3_ctx, cert_path, key_path);
-        if (!cwist_error_is_ok(&err)) {
-            return err;
-        }
-    }
-#endif
-
-    /* Publish the new paths last so a later refresh (e.g. an HTTP/2 toggle)
-     * rebuilds from them; they are config-time state, not read per accept. */
+    /* Duplicate paths up front so allocation failure cannot leave TLS contexts
+     * out of sync with app->cert_path / app->key_path, and so callers may pass
+     * app->cert_path / app->key_path directly when reloading in place. */
     char *new_cert = cwist_strdup(cert_path);
     char *new_key = cwist_strdup(key_path);
     if (!new_cert || !new_key) {
         cwist_free(new_cert);
         cwist_free(new_key);
+        pthread_mutex_unlock(&g_app_tls_reload_mu);
         err.error.err_i16 = -1;
         return err;
     }
@@ -2587,10 +2616,88 @@ cwist_error_t cwist_app_reload_tls(cwist_app *app, const char *cert_path, const 
         cwist_gc_scope_disown(new_cert);
         cwist_gc_scope_disown(new_key);
     }
+
+#ifdef CWIST_HTTP3
+    cwist_http3_context **mp_ctxs = NULL;
+    size_t mp_count = 0;
+    if (app->use_https3) {
+        if (cwist_multiport_h3_collect_contexts(app, &mp_ctxs, &mp_count) != 0) {
+            cwist_free(new_cert);
+            cwist_free(new_key);
+            pthread_mutex_unlock(&g_app_tls_reload_mu);
+            err.error.err_i16 = -1;
+            return err;
+        }
+    }
+#endif
+
+    const char *old_cert = app->cert_path;
+    const char *old_key = app->key_path;
+    (void)old_cert;
+    (void)old_key;
+
+    err = cwist_https_reload_context(app->ssl_ctx, new_cert, new_key, app);
+    if (!cwist_error_is_ok(&err)) {
+#ifdef CWIST_HTTP3
+        cwist_free(mp_ctxs);
+#endif
+        cwist_free(new_cert);
+        cwist_free(new_key);
+        pthread_mutex_unlock(&g_app_tls_reload_mu);
+        return err;
+    }
+
+    /* HTTPS/3 keeps its own SSL_CTX for the QUIC engine (and multiport H3
+     * fan-out listeners each keep their own); swap all of them together and
+     * roll back on partial failure so TCP and QUIC never diverge. */
+#ifdef CWIST_HTTP3
+    if (app->use_https3) {
+        bool main_h3_reloaded = false;
+        size_t mp_reloaded = 0;
+        if (app->h3_ctx) {
+            err = cwist_http3_reload_context(app->h3_ctx, new_cert, new_key);
+            if (!cwist_error_is_ok(&err)) {
+                goto rollback_h3;
+            }
+            main_h3_reloaded = true;
+        }
+        for (; mp_reloaded < mp_count; mp_reloaded++) {
+            err = cwist_http3_reload_context(mp_ctxs[mp_reloaded], new_cert, new_key);
+            if (!cwist_error_is_ok(&err)) {
+                goto rollback_h3;
+            }
+        }
+        cwist_free(mp_ctxs);
+        goto commit_paths;
+
+    rollback_h3:
+        if (old_cert && old_key) {
+            for (size_t i = 0; i < mp_reloaded; i++) {
+                cwist_error_t rb = cwist_http3_reload_context(mp_ctxs[i], old_cert, old_key);
+                cwist_error_dispose(&rb);
+            }
+            if (main_h3_reloaded && app->h3_ctx) {
+                cwist_error_t rb = cwist_http3_reload_context(app->h3_ctx, old_cert, old_key);
+                cwist_error_dispose(&rb);
+            }
+            cwist_error_t rb = cwist_https_reload_context(app->ssl_ctx, old_cert, old_key, app);
+            cwist_error_dispose(&rb);
+        }
+        cwist_free(mp_ctxs);
+        cwist_free(new_cert);
+        cwist_free(new_key);
+        pthread_mutex_unlock(&g_app_tls_reload_mu);
+        return err;
+    }
+    cwist_free(mp_ctxs);
+commit_paths:
+#endif
+
     cwist_free(app->cert_path);
     cwist_free(app->key_path);
     app->cert_path = new_cert;
     app->key_path = new_key;
+    pthread_mutex_unlock(&g_app_tls_reload_mu);
     return err;
 #endif
 }
@@ -2615,6 +2722,9 @@ void cwist_app_set_tls_groups(cwist_app *app, const char *groups) {
             cwist_gc_scope_disown(app->tls_groups);
         }
     }
+#if defined(CWIST_PLATFORM_HOSTED)
+    cwist_app_apply_pqc_to_http3(app);
+#endif
 }
 
 cwist_error_t cwist_app_use_https2(cwist_app *app, bool enabled) {
@@ -2730,11 +2840,20 @@ cwist_error_t cwist_app_use_db(cwist_app *app, const char *db_path) {
         return err;
     }
 
+    if (app->nuke_enabled) {
+        cwist_nuke_close();
+    }
     if (app->db) {
-        cwist_db_close(app->db);
+        if (app->nuke_enabled) {
+            ttak_mem_free(app->db);
+        } else {
+            cwist_db_close(app->db);
+        }
+        app->db = NULL;
     }
     if (app->db_path) {
         cwist_free(app->db_path);
+        app->db_path = NULL;
     }
 
     app->db = db;
@@ -3698,14 +3817,49 @@ char *cwist_url_for(cwist_app *app, const char *name, cwist_query_map *params) {
 }
 
 // Forward declaration
+#if defined(CWIST_PLATFORM_HOSTED)
+static _Thread_local _Atomic int *g_app_tls_tracked_fd = NULL;
+static _Thread_local pthread_mutex_t *g_app_tls_tracked_fd_mu = NULL;
+static void app_tracked_fd_detach(_Atomic int *tracked_fd, pthread_mutex_t *tracked_fd_mu);
+static bool app_tracked_fd_attach(_Atomic int *tracked_fd, pthread_mutex_t *tracked_fd_mu,
+                                  int client_fd);
+#endif
+
 #if defined(CWIST_WS) && defined(CWIST_PLATFORM_HOSTED)
-typedef struct {
+#define CWIST_WS_BLOCKING_MAX_THREADS_DEFAULT 256u
+#define CWIST_WS_BLOCKING_MAX_THREADS_LIMIT 4096u
+
+typedef struct app_ws_blocking {
+    cwist_app *app;
     cwist_websocket *ws;
     cwist_ws_handler_func handler;
     cwist_ws_handler_ex_func handler_ex;
     void *user_ctx;
     cwist_https_connection *tls; /* wss: the TLS connection, owned here */
+    pthread_t tid;
+    _Atomic int fd;              /* live socket fd while handler runs, -1 once closing */
+    pthread_mutex_t fd_mu;       /* synchronizes shutdown(fd) with close(fd) */
+    _Atomic bool done;           /* true once thread is about to exit */
+    struct app_ws_blocking *next;
 } app_ws_blocking_t;
+
+static pthread_mutex_t g_ws_blocking_mu = PTHREAD_MUTEX_INITIALIZER;
+static app_ws_blocking_t *g_ws_blocking_list = NULL;
+static size_t g_ws_blocking_count = 0;
+
+static size_t app_ws_blocking_max_threads(void) {
+    const char *env = getenv("CWIST_WS_BLOCKING_MAX_THREADS");
+    if (env && env[0]) {
+        char *end = NULL;
+        long parsed = strtol(env, &end, 10);
+        if (end && *end == '\0' && parsed >= 1) {
+            if ((unsigned long)parsed > CWIST_WS_BLOCKING_MAX_THREADS_LIMIT)
+                return CWIST_WS_BLOCKING_MAX_THREADS_LIMIT;
+            return (size_t)parsed;
+        }
+    }
+    return CWIST_WS_BLOCKING_MAX_THREADS_DEFAULT;
+}
 
 static void app_ws_blocking_close(cwist_websocket *ws, cwist_https_connection *tls, int fd) {
     if (ws) cwist_websocket_destroy(ws);
@@ -3715,21 +3869,68 @@ static void app_ws_blocking_close(cwist_websocket *ws, cwist_https_connection *t
         cwist_ws_internal_close_fd(fd);
 }
 
+static void app_ws_blocking_reap(cwist_app *app, bool shutdown_all) {
+    pthread_mutex_lock(&g_ws_blocking_mu);
+    if (shutdown_all) {
+        for (app_ws_blocking_t *h = g_ws_blocking_list; h; h = h->next) {
+            if (app && h->app != app) continue;
+            if (!atomic_load_explicit(&h->done, memory_order_acquire)) {
+                pthread_mutex_lock(&h->fd_mu);
+                int fd = atomic_load_explicit(&h->fd, memory_order_acquire);
+                if (fd >= 0) shutdown(fd, SHUT_RDWR);
+                pthread_mutex_unlock(&h->fd_mu);
+            }
+        }
+    }
+    app_ws_blocking_t **pp = &g_ws_blocking_list;
+    while (*pp) {
+        app_ws_blocking_t *h = *pp;
+        bool done = atomic_load_explicit(&h->done, memory_order_acquire);
+        bool match = !app || h->app == app;
+        if (!done && (!shutdown_all || !match)) {
+            pp = &h->next;
+            continue;
+        }
+        *pp = h->next;
+        if (g_ws_blocking_count > 0) g_ws_blocking_count--;
+        if (!done) {
+            pthread_mutex_lock(&h->fd_mu);
+            int fd = atomic_load_explicit(&h->fd, memory_order_acquire);
+            if (fd >= 0) shutdown(fd, SHUT_RDWR);
+            pthread_mutex_unlock(&h->fd_mu);
+        }
+        pthread_mutex_unlock(&g_ws_blocking_mu);
+        pthread_join(h->tid, NULL);
+        pthread_mutex_destroy(&h->fd_mu);
+        cwist_free(h);
+        pthread_mutex_lock(&g_ws_blocking_mu);
+        pp = &g_ws_blocking_list;
+    }
+    pthread_mutex_unlock(&g_ws_blocking_mu);
+}
+
 static void *app_ws_blocking_main(void *arg) {
     app_ws_blocking_t *h = (app_ws_blocking_t *)arg;
     int fd = h->ws->fd;
-    if (h->handler_ex)
-        h->handler_ex(h->user_ctx, h->ws);
-    else
-        h->handler(h->ws);
+    if (atomic_load(&g_cwist_running)) {
+        if (h->handler_ex)
+            h->handler_ex(h->user_ctx, h->ws);
+        else
+            h->handler(h->ws);
+    }
+    pthread_mutex_lock(&h->fd_mu);
+    atomic_store_explicit(&h->fd, -1, memory_order_release);
+    pthread_mutex_unlock(&h->fd_mu);
     app_ws_blocking_close(h->ws, h->tls, fd);
-    cwist_free(h);
+    h->ws = NULL;
+    h->tls = NULL;
+    atomic_store_explicit(&h->done, true, memory_order_release);
     return NULL;
 }
 
 /**
  * @brief Upgrade a C1M connection for a blocking cwist_app_ws() handler and
- * run the handler on a dedicated thread.
+ * run the handler on a dedicated, tracked thread.
  *
  * The thread owns the fd from here on: req->ws_async_handoff tells the HTTP
  * layer to release the connection shell without closing or re-arming it.
@@ -3749,7 +3950,25 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
         res->keep_alive = false;
         return;
     }
+
+    app_ws_blocking_reap(NULL, false);
+    size_t max_threads = app_ws_blocking_max_threads();
+    pthread_mutex_lock(&g_ws_blocking_mu);
+    if (!atomic_load(&g_cwist_running) || g_ws_blocking_count >= max_threads) {
+        pthread_mutex_unlock(&g_ws_blocking_mu);
+        cwist_ws_internal_forget_upgrade(req->client_fd);
+        res->status_code = CWIST_HTTP_SERVICE_UNAVAILABLE;
+        cwist_sstring_assign(res->body, "Service Unavailable");
+        res->keep_alive = false;
+        return;
+    }
+    g_ws_blocking_count++;
+    pthread_mutex_unlock(&g_ws_blocking_mu);
+
     if (aconn->olen > 0 && cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) {
+        pthread_mutex_lock(&g_ws_blocking_mu);
+        if (g_ws_blocking_count > 0) g_ws_blocking_count--;
+        pthread_mutex_unlock(&g_ws_blocking_mu);
         cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         res->keep_alive = false;
@@ -3757,6 +3976,9 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     }
     app_ws_blocking_t *h = cwist_alloc(sizeof(*h));
     if (!h) {
+        pthread_mutex_lock(&g_ws_blocking_mu);
+        if (g_ws_blocking_count > 0) g_ws_blocking_count--;
+        pthread_mutex_unlock(&g_ws_blocking_mu);
         cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         res->keep_alive = false;
@@ -3777,33 +3999,51 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     req->ws_async_handoff = true;
     req->upgraded = true;
     if (!ws) {
+        pthread_mutex_lock(&g_ws_blocking_mu);
+        if (g_ws_blocking_count > 0) g_ws_blocking_count--;
+        pthread_mutex_unlock(&g_ws_blocking_mu);
         cwist_free(h);
         app_ws_blocking_close(NULL, tls, fd);
         return;
     }
+    h->app = req->app;
     h->ws = ws;
     h->handler = route->ws_handler;
     h->handler_ex = route->ws_handler_ex;
     h->user_ctx = route->user_ctx;
     h->tls = tls;
+    atomic_init(&h->fd, fd);
+    pthread_mutex_init(&h->fd_mu, NULL);
+    atomic_init(&h->done, false);
+    h->next = NULL;
     if (cwist_full_gc_enabled()) {
         cwist_gc_scope_disown(h);
         cwist_gc_scope_disown(ws);
     }
-    pthread_t tid;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    int rc = pthread_create(&tid, &attr, app_ws_blocking_main, h);
-    pthread_attr_destroy(&attr);
+
+    pthread_mutex_lock(&g_ws_blocking_mu);
+    int rc = pthread_create(&h->tid, NULL, app_ws_blocking_main, h);
     if (rc != 0) {
+        if (g_ws_blocking_count > 0) g_ws_blocking_count--;
+        pthread_mutex_unlock(&g_ws_blocking_mu);
         /* No thread: close with 1011 (internal error) rather than block the
          * reactor in the handler. */
         static const uint8_t code[2] = {0x03, 0xF3};
         cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, code, sizeof(code));
         app_ws_blocking_close(ws, tls, fd);
+        pthread_mutex_destroy(&h->fd_mu);
         cwist_free(h);
+        return;
     }
+    h->next = g_ws_blocking_list;
+    g_ws_blocking_list = h;
+    if (!atomic_load(&g_cwist_running)) {
+        pthread_mutex_lock(&h->fd_mu);
+        int cur_fd = atomic_load_explicit(&h->fd, memory_order_acquire);
+        if (cur_fd >= 0) shutdown(cur_fd, SHUT_RDWR);
+        pthread_mutex_unlock(&h->fd_mu);
+    }
+    pthread_mutex_unlock(&g_ws_blocking_mu);
 }
 #endif
 
@@ -4350,7 +4590,14 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
             cwist_websocket *ws =
                 valid ? cwist_ws_internal_upgrade(req, req->client_fd, &policy) : NULL;
             if (ws) {
-                app_ws_call(route, ws);
+                /* Re-expose the socket while the blocking WS handler owns this
+                 * thread so multiport graceful shutdown can wake recv() via
+                 * shutdown(fd, SHUT_RDWR) before joining the thread. */
+                if (app_tracked_fd_attach(g_app_tls_tracked_fd, g_app_tls_tracked_fd_mu,
+                                          req->client_fd)) {
+                    app_ws_call(route, ws);
+                    app_tracked_fd_detach(g_app_tls_tracked_fd, g_app_tls_tracked_fd_mu);
+                }
                 cwist_websocket_destroy(ws);
                 /* The HTTP layer closes the fd: send FIN and drain first
                  * so that close does not reset the connection. */
@@ -5025,47 +5272,65 @@ static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_en
         return true;
     const char *target_start = buf + 4;
     const char *target_end = line - 10;
+    size_t target_len = (size_t)(target_end - target_start);
     if (target_start >= target_end || *target_start != '/') return true;
-    for (const char *p = target_start; p < target_end; p++) {
-        unsigned char c = (unsigned char)*p;
-        if (c <= 0x20 || c == 0x7f) return true;
-    }
-    while (line && line < hdr_end) {
-        line++; /* first byte of the next header line */
-        size_t rest = (size_t)(hdr_end - line);
-        const char *eol = memchr(line, '\n', rest);
-        const char *vend = eol ? eol : hdr_end;
-        const char *colon = memchr(line, ':', (size_t)(vend - line));
-        if (!colon || colon == line) return true;
-        for (const char *p = line; p < colon; p++) {
-            if (*p == ' ' || *p == '\t') return true;
+    if (!cwist_http_origin_target_is_valid(target_start, target_len) ||
+        cwist_http_path_needs_normalize(target_start, target_len))
+        return true;
+
+    const char *block_end = hdr_end + 2; /* past the final header line's CRLF */
+    const char *cur = line + 1;
+    while (cur < block_end) {
+        const char *eol = memchr(cur, '\n', (size_t)(block_end - cur));
+        if (!eol || eol == cur || eol[-1] != '\r') return true;
+        const char *line_end = eol - 1; /* points to '\r' */
+        size_t line_len = (size_t)(line_end - cur);
+        const char *colon = memchr(cur, ':', line_len);
+        if (!colon || colon == cur) return true;
+        for (const char *p = cur; p < colon; p++) {
+            unsigned char c = (unsigned char)*p;
+            /* RFC 9110 section 5.6.2 token characters only (rejects whitespace,
+             * obs-fold, embedded CR/NUL, and non-token bytes). */
+            if (!(isalnum(c) || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' ||
+                  c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^' ||
+                  c == '_' || c == '`' || c == '|' || c == '~')) {
+                return true;
+            }
         }
-        if ((rest >= 7 && strncasecmp(line, "Cookie:", 7) == 0) ||
-            (rest >= 14 && strncasecmp(line, "Authorization:", 14) == 0) ||
-            (rest >= 20 && strncasecmp(line, "Proxy-Authorization:", 20) == 0) ||
-            (rest >= 10 && strncasecmp(line, "X-API-Key:", 10) == 0) ||
-            (rest >= 13 && strncasecmp(line, "X-Auth-Token:", 13) == 0) ||
-            (rest >= 15 && strncasecmp(line, "X-Access-Token:", 15) == 0) ||
-            (rest >= 13 && strncasecmp(line, "X-CSRF-Token:", 13) == 0) ||
-            (rest >= 13 && strncasecmp(line, "X-XSRF-Token:", 13) == 0) ||
-            (rest >= 15 && strncasecmp(line, "Content-Length:", 15) == 0) ||
-            (rest >= 18 && strncasecmp(line, "Transfer-Encoding:", 18) == 0) ||
-            (rest >= 6 && strncasecmp(line, "Range:", 6) == 0) ||
-            (rest >= 3 && strncasecmp(line, "If-", 3) == 0)) {
+        for (const char *p = colon + 1; p < line_end; p++) {
+            unsigned char c = (unsigned char)*p;
+            /* Reject bare CR, NUL, other CTL bytes (except HTAB), and DEL. */
+            if ((c < 0x20 && c != '\t') || c == 0x7f) return true;
+        }
+        if ((line_len >= 7 && strncasecmp(cur, "Cookie:", 7) == 0) ||
+            (line_len >= 14 && strncasecmp(cur, "Authorization:", 14) == 0) ||
+            (line_len >= 20 && strncasecmp(cur, "Proxy-Authorization:", 20) == 0) ||
+            (line_len >= 10 && strncasecmp(cur, "X-API-Key:", 10) == 0) ||
+            (line_len >= 13 && strncasecmp(cur, "X-Auth-Token:", 13) == 0) ||
+            (line_len >= 15 && strncasecmp(cur, "X-Access-Token:", 15) == 0) ||
+            (line_len >= 13 && strncasecmp(cur, "X-CSRF-Token:", 13) == 0) ||
+            (line_len >= 13 && strncasecmp(cur, "X-XSRF-Token:", 13) == 0) ||
+            (line_len >= 15 && strncasecmp(cur, "Content-Length:", 15) == 0) ||
+            (line_len >= 18 && strncasecmp(cur, "Transfer-Encoding:", 18) == 0) ||
+            (line_len >= 7 && strncasecmp(cur, "Expect:", 7) == 0) ||
+            (line_len >= 8 && strncasecmp(cur, "Upgrade:", 8) == 0) ||
+            (line_len >= 6 && strncasecmp(cur, "Range:", 6) == 0) ||
+            (line_len >= 3 && strncasecmp(cur, "If-", 3) == 0)) {
             return true;
         }
-        if (rest >= 5 && strncasecmp(line, "Host:", 5) == 0) {
+        if (line_len >= 5 && strncasecmp(cur, "Host:", 5) == 0) {
             if (info->host) return true; /* repeated Host: let the parser reject it */
-            const char *v = line + 5;
-            const char *e = vend;
+            const char *v = cur + 5;
+            const char *e = line_end;
             while (v < e && (*v == ' ' || *v == '\t')) v++;
-            while (e > v && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) e--;
+            while (e > v && (e[-1] == ' ' || e[-1] == '\t')) e--;
+            if (v == e) return true;
             info->host = v;
             info->host_len = (size_t)(e - v);
-        } else if (rest >= 11 && strncasecmp(line, "Connection:", 11) == 0) {
-            if (app_bdr_connection_has_close(line + 11, vend)) info->close = true;
+        } else if (line_len >= 11 && strncasecmp(cur, "Connection:", 11) == 0) {
+            if (app_bdr_connection_has_close(cur + 11, line_end)) info->close = true;
         }
-        line = eol;
+        cur = eol + 1;
     }
     return !info->host;
 }
@@ -5096,10 +5361,16 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
      * observability middleware cannot be bypassed. The key is Host + path. */
     char bdr_key[APP_BDR_KEY_MAX];
     size_t bdr_key_len = 0;
-    if (app->bdr_ctx && !app->middlewares && req->method == CWIST_HTTP_GET &&
+    bool req_http11 = req->version && req->version->size == 8 &&
+                      memcmp(req->version->data, "HTTP/1.1", 8) == 0;
+    if (app->bdr_ctx && !app->middlewares && req->method == CWIST_HTTP_GET && req_http11 &&
         (!req->query || req->query->size == 0) && !app_bdr_request_is_private(req) &&
         !app_bdr_request_is_conditional(req)) {
-        bdr_key_len = app_bdr_request_key(req, bdr_key, sizeof(bdr_key));
+        /* Normalize before building bdr_key so equivalent spellings like
+         * "/1/../fixed" share one canonical key and cannot thrash BDR. */
+        if (cwist_http_request_path_normalize(req->path) == 0) {
+            bdr_key_len = app_bdr_request_key(req, bdr_key, sizeof(bdr_key));
+        }
     }
 
     // --- Big Dumb Reply (Read) ---
@@ -5249,7 +5520,7 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
     if (resp_conn && app_bdr_connection_has_close(resp_conn, resp_conn + strlen(resp_conn))) {
         handler_closed_conn = true;
     }
-    bool keep_alive = req->keep_alive && res->keep_alive;
+    bool keep_alive = req->keep_alive && res->keep_alive && !handler_closed_conn;
     res->keep_alive = keep_alive;
     bool upgraded = req->upgraded;
 
@@ -5795,7 +6066,17 @@ static void app_http_handler_run_tracked(int client_fd, cwist_app *app, const ch
         /* app_serve_parsed_request() may hand the fd off to an async or WS
          * owner that closes it concurrently; stop exposing it to reap first. */
         app_tracked_fd_detach(tracked_fd, tracked_fd_mu);
+#if defined(CWIST_PLATFORM_HOSTED)
+        _Atomic int *prev_tracked_fd = g_app_tls_tracked_fd;
+        pthread_mutex_t *prev_tracked_fd_mu = g_app_tls_tracked_fd_mu;
+        g_app_tls_tracked_fd = tracked_fd;
+        g_app_tls_tracked_fd_mu = tracked_fd_mu;
+#endif
         app_serve_result_t sr = app_serve_parsed_request(app, client_fd, req, read_buf, buf_len);
+#if defined(CWIST_PLATFORM_HOSTED)
+        g_app_tls_tracked_fd = prev_tracked_fd;
+        g_app_tls_tracked_fd_mu = prev_tracked_fd_mu;
+#endif
         if (sr == APP_SERVE_DEFERRED) {
             /* The async completion owns the fd now; it re-arms on the pool
              * (keep-alive) or closes, resuming with any pipelined bytes
@@ -6006,7 +6287,8 @@ static void cwist_multiport_unlink_app(cwist_app *app) {
  */
 static void cwist_multiport_h3_stop_group(cwist_multiport_group *group) {
     if (!group) return;
-    for (size_t i = 0; i < group->h3_listener_count; i++) {
+    size_t count = group->h3_listener_count;
+    for (size_t i = 0; i < count; i++) {
         cwist_multiport_h3_listener *listener = &group->h3_listeners[i];
         if (listener->ctx) {
             __atomic_store_n(&listener->ctx->running, 0, __ATOMIC_RELEASE);
@@ -6023,15 +6305,73 @@ static void cwist_multiport_h3_stop_group(cwist_multiport_group *group) {
             close(listener->udp_fd);
             listener->udp_fd = -1;
         }
+    }
 #ifdef CWIST_HTTP3
-        if (listener->ctx) {
-            cwist_http3_destroy_context(listener->ctx);
-            listener->ctx = NULL;
+    cwist_http3_context *to_destroy[CWIST_MULTIPORT_MAX_PORTS];
+    size_t destroy_count = 0;
+    pthread_mutex_lock(&g_app_tls_reload_mu);
+    pthread_mutex_lock(&g_cwist_multiport_groups_mu);
+    for (size_t i = 0; i < group->h3_listener_count; i++) {
+        cwist_multiport_h3_listener *listener = &group->h3_listeners[i];
+        if (listener->ctx && destroy_count < CWIST_MULTIPORT_MAX_PORTS) {
+            to_destroy[destroy_count++] = listener->ctx;
         }
-#endif
+        listener->ctx = NULL;
     }
     group->h3_listener_count = 0;
+    pthread_mutex_unlock(&g_cwist_multiport_groups_mu);
+    pthread_mutex_unlock(&g_app_tls_reload_mu);
+    for (size_t i = 0; i < destroy_count; i++) {
+        cwist_http3_destroy_context(to_destroy[i]);
+    }
+#else
+    pthread_mutex_lock(&g_cwist_multiport_groups_mu);
+    group->h3_listener_count = 0;
+    pthread_mutex_unlock(&g_cwist_multiport_groups_mu);
+#endif
 }
+
+#ifdef CWIST_HTTP3
+/**
+ * @brief Collect all live multiport HTTP/3 contexts owned by @p app.
+ * Caller must hold g_app_tls_reload_mu so collected contexts cannot be
+ * destroyed concurrently by cwist_multiport_h3_stop_group().
+ */
+static int cwist_multiport_h3_collect_contexts(cwist_app *app, cwist_http3_context ***out,
+                                               size_t *out_count) {
+    *out = NULL;
+    *out_count = 0;
+    if (!app) return 0;
+    pthread_mutex_lock(&g_cwist_multiport_groups_mu);
+    size_t n = 0;
+    for (cwist_multiport_group *g = g_cwist_multiport_groups; g; g = g->next) {
+        for (size_t i = 0; i < g->h3_listener_count; i++) {
+            if (g->h3_listeners[i].app == app && g->h3_listeners[i].ctx) n++;
+        }
+    }
+    if (n == 0) {
+        pthread_mutex_unlock(&g_cwist_multiport_groups_mu);
+        return 0;
+    }
+    cwist_http3_context **arr = (cwist_http3_context **)cwist_alloc(n * sizeof(*arr));
+    if (!arr) {
+        pthread_mutex_unlock(&g_cwist_multiport_groups_mu);
+        return -1;
+    }
+    size_t idx = 0;
+    for (cwist_multiport_group *g = g_cwist_multiport_groups; g; g = g->next) {
+        for (size_t i = 0; i < g->h3_listener_count; i++) {
+            if (g->h3_listeners[i].app == app && g->h3_listeners[i].ctx) {
+                arr[idx++] = g->h3_listeners[i].ctx;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_cwist_multiport_groups_mu);
+    *out = arr;
+    *out_count = idx;
+    return 0;
+}
+#endif
 
 /**
  * @brief Destroy sub-apps owned by a root multiport group and remove that group.
@@ -6682,8 +7022,11 @@ static cwist_error_t cwist_multiport_h3_context_create(cwist_app *app, cwist_htt
         return err;
     }
 
-    if (err.error.err_i16 == 0 && app->h3_ctx && *out) {
-        cwist_multiport_h3_copy_tunables(*out, app->h3_ctx);
+    if (cwist_error_is_ok(&err) && *out) {
+        if (app->h3_ctx) {
+            cwist_multiport_h3_copy_tunables(*out, app->h3_ctx);
+        }
+        cwist_app_apply_pqc_to_http3_ctx(app, *out);
     }
     return err;
 }
@@ -6760,7 +7103,13 @@ static int cwist_multiport_h3_start_one(cwist_multiport_group *group, cwist_app 
     listener->app = app;
 
     cwist_error_t err = cwist_multiport_h3_context_create(app, &listener->ctx);
-    if (err.error.err_i16 < 0 || !listener->ctx) {
+    bool ctx_ok = cwist_error_is_ok(&err) && listener->ctx != NULL;
+    cwist_error_dispose(&err);
+    if (!ctx_ok) {
+        if (listener->ctx) {
+            cwist_http3_destroy_context(listener->ctx);
+            listener->ctx = NULL;
+        }
         return -1;
     }
 
@@ -6781,7 +7130,9 @@ static int cwist_multiport_h3_start_one(cwist_multiport_group *group, cwist_app 
 
     listener->thread_started = true;
     listener->running = true;
+    pthread_mutex_lock(&g_cwist_multiport_groups_mu);
     group->h3_listener_count++;
+    pthread_mutex_unlock(&g_cwist_multiport_groups_mu);
     if (__atomic_load_n(&g_cwist_udp_fd, __ATOMIC_SEQ_CST) < 0) {
         __atomic_store_n(&g_cwist_udp_fd, listener->udp_fd, __ATOMIC_SEQ_CST);
     }
@@ -6879,9 +7230,8 @@ static bool cwist_multiport_needs_https_pool(cwist_multiport_group *group, cwist
  * The additional ports are counted in cwist_multiport_t so callers can pass a
  * normal C array through cwist_create_multiport().
  */
-int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_multiport_t ports) {
-    signal(SIGPIPE, SIG_IGN);
-    cwist_shutdown_install_handlers();
+static int cwist_app_multiport_serve(cwist_app **app_ref, unsigned short public_port,
+                                     cwist_multiport_t ports) {
     cwist_app_tune_system();
 
     cwist_app *app = app_ref ? *app_ref : NULL;
@@ -7077,6 +7427,14 @@ int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_m
     printf("[CWIST] Multiport facade shutdown complete.\n");
     return 0;
 }
+
+int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_multiport_t ports) {
+    signal(SIGPIPE, SIG_IGN);
+    cwist_shutdown_install_handlers();
+    int rc = cwist_app_multiport_serve(app_ref, public_port, ports);
+    cwist_shutdown_restore_handlers();
+    return rc;
+}
 #endif /* __EMSCRIPTEN__ (multiport) */
 
 #if defined(CWIST_PLATFORM_HOSTED)
@@ -7241,6 +7599,18 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
     if (server_fd < 0) {
         perror("Failed to bind port");
         return -1;
+    }
+    if (port == 0) {
+        struct sockaddr_storage bound_addr;
+        socklen_t bound_len = sizeof(bound_addr);
+        if (getsockname(server_fd, (struct sockaddr *)&bound_addr, &bound_len) == 0) {
+            if (bound_addr.ss_family == AF_INET) {
+                port = ntohs(((struct sockaddr_in *)&bound_addr)->sin_port);
+            } else if (bound_addr.ss_family == AF_INET6) {
+                port = ntohs(((struct sockaddr_in6 *)&bound_addr)->sin6_port);
+            }
+            app->port = port;
+        }
     }
     __atomic_store_n(&g_cwist_listen_fd, server_fd, __ATOMIC_SEQ_CST);
 
@@ -7499,6 +7869,11 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
         close(server_fd);
     }
     __atomic_store_n(&g_cwist_udp_fd, -1, __ATOMIC_SEQ_CST);
+#if defined(CWIST_WS) && defined(CWIST_PLATFORM_HOSTED)
+    /* Shut down and join all C1M blocking WebSocket threads before returning
+     * so cwist_app_destroy() cannot free route user_ctx while handlers run. */
+    app_ws_blocking_reap(app, true);
+#endif
 
     if (app->h3_ctx) {
         __atomic_store_n(&app->h3_ctx->running, 0, __ATOMIC_RELEASE);

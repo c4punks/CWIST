@@ -187,6 +187,20 @@ static bool csrf_sign(const cwist_http_request *req, const char *nonce, const ch
     return true;
 }
 
+static size_t csrf_strip_default_port(const char *s, const char *default_port) {
+    size_t len = strlen(s);
+    size_t plen = strlen(default_port);
+    if (len > plen && memcmp(s + len - plen, default_port, plen) == 0) {
+        size_t base_len = len - plen;
+        if (s[0] == '[') {
+            if (s[base_len - 1] == ']') return base_len;
+        } else if (!memchr(s, ':', base_len)) {
+            return base_len;
+        }
+    }
+    return len;
+}
+
 static bool csrf_origin_allowed(const cwist_http_request *req) {
     const char *sfs = cwist_http_header_get(req->headers, "Sec-Fetch-Site");
     if (sfs && strcasecmp(sfs, "cross-site") == 0) return false;
@@ -196,11 +210,14 @@ static bool csrf_origin_allowed(const cwist_http_request *req) {
     if (strcasecmp(origin, "null") == 0) return false;
 
     const char *authority = NULL;
+    const char *default_port = NULL;
     if (strncasecmp(origin, "https://", 8) == 0) {
         authority = origin + 8;
+        default_port = ":443";
     } else if (strncasecmp(origin, "http://", 7) == 0) {
         if (req->app && req->app->use_ssl) return false;
         authority = origin + 7;
+        default_port = ":80";
     } else {
         return false;
     }
@@ -215,7 +232,9 @@ static bool csrf_origin_allowed(const cwist_http_request *req) {
 
     const char *host = cwist_http_header_get(req->headers, "Host");
     if (!host || !host[0]) return false;
-    return strcasecmp(authority, host) == 0;
+    size_t auth_len = csrf_strip_default_port(authority, default_port);
+    size_t host_len = csrf_strip_default_port(host, default_port);
+    return auth_len > 0 && auth_len == host_len && strncasecmp(authority, host, auth_len) == 0;
 }
 
 /**

@@ -455,9 +455,48 @@ static void test_full_gc_disown(void) {
     printf("Passed test_full_gc_disown\n");
 }
 
+static void *asset_prefix_race_worker(void *arg) {
+    asset_thread_args *args = arg;
+    while (!atomic_load_explicit(args->start, memory_order_acquire)) sched_yield();
+    cwist_error_t err = cwist_app_asset_prefix(args->app, "/static");
+    args->success = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    return NULL;
+}
+
+static void test_prefix_publish_race(void) {
+    for (int iter = 0; iter < 64; iter++) {
+        cwist_app *app = cwist_app_create();
+        assert(app != NULL);
+        _Atomic int start = 0;
+        asset_thread_args add_args = {.app = app, .start = &start, .index = iter};
+        asset_thread_args pfx_args = {.app = app, .start = &start, .index = iter};
+        pthread_t t_add, t_pfx;
+        assert(pthread_create(&t_add, NULL, asset_add_worker, &add_args) == 0);
+        assert(pthread_create(&t_pfx, NULL, asset_prefix_race_worker, &pfx_args) == 0);
+        atomic_store_explicit(&start, 1, memory_order_release);
+        assert(pthread_join(t_add, NULL) == 0);
+        assert(pthread_join(t_pfx, NULL) == 0);
+        assert(add_args.success);
+
+        char name[64];
+        snprintf(name, sizeof(name), "css/thread-%d.css", iter);
+        const char *url = cwist_app_asset_url(app, name);
+        assert(url != NULL);
+        cwist_test_client *client = cwist_test_client_create(app);
+        cwist_http_response *res = get(client, url, NULL);
+        assert(res->status_code == CWIST_HTTP_OK && body_is(res, APP_CSS));
+        cwist_http_response_destroy(res);
+        cwist_test_client_destroy(client);
+        cwist_app_destroy(app);
+    }
+    printf("Passed test_prefix_publish_race\n");
+}
+
 int main(void) {
     printf("Testing content-hashed assets...\n");
     test_concurrent_first_registration();
+    test_prefix_publish_race();
     test_serving();
     test_names_and_types();
     test_prefix_and_file();

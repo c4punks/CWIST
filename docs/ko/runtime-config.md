@@ -107,6 +107,7 @@
 | `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | blocking WebSocket(`cwist_websocket_receive()`, `cwist_app_ws()`): 상대방에게서 한 바이트도 받지 못한 채 읽기가 기다리는 시간. 지나면 Close 1001을 보내고 NULL을 반환합니다. `0`이면 무한정 기다립니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | keepalive Ping. blocking WebSocket: 읽기가 기다리는 동안 이 시간만큼 트래픽이 없으면 Ping을 보냅니다. async(리액터) WebSocket: 이 시간 동안 아무것도 받지 못한 연결에 유휴 스윕이 약 1.5 간격 안에 Ping을 보냅니다. 살아 있는 상대방이 Pong으로 답하므로 연결이 유휴 타임아웃 안에 머뭅니다. Pong은 내부에서 소비하며 핸들러나 `on_message`에 반환하지 않습니다. Ping 자체는 활동으로 집계하지 않으므로, 응답하지 않는 상대방은 그대로 유휴 타임아웃으로 닫힙니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_SEND_TIMEOUT_SEC` | supported | 초, 0 이상 | `30` | TCP 위의 blocking WebSocket: 이 시간 동안 진행이 없는 전송은 실패하고, 연결을 닫힌 것으로 표시합니다. `0`이면 무한정 기다립니다. wss 전송에는 HTTPS 쓰기 한도를 적용합니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_BLOCKING_MAX_THREADS` | tuning | 정수, `1`~`4096` | `256` | C1M HTTP 리액터에서 blocking WebSocket 핸들러(`cwist_app_ws()` / `cwist_app_ws_ex()`)를 위해 동시에 생성할 수 있는 최대 스레드 수. 상한에 도달하면 프로토콜 전환 전에 `503 Service Unavailable`을 반환합니다. |
 
 ## 리액터
 

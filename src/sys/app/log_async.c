@@ -55,8 +55,8 @@ bool cwist_log_async_submit(int fd, const char *line, size_t len) {
 typedef struct {
     char *buf;
     size_t cap;
-    size_t head; /* total bytes queued; guarded by g_lock */
-    size_t tail; /* total bytes written; guarded by g_lock */
+    size_t rpos; /* next read offset in [0, cap); guarded by g_lock */
+    size_t used; /* bytes currently buffered in [0, cap]; guarded by g_lock */
 } log_ring_t;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -79,7 +79,7 @@ static log_ring_t *ring_for_fd(int fd) {
 /** @brief True when every ring has been written out. Caller holds g_lock. */
 static bool rings_empty(void) {
     for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
-        if (g_rings[i].head != g_rings[i].tail) return false;
+        if (g_rings[i].used != 0) return false;
     }
     return true;
 }
@@ -110,15 +110,17 @@ static void *log_writer_main(void *arg) {
 
         for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
             log_ring_t *r = &g_rings[i];
-            while (r->head != r->tail) {
-                size_t off = r->tail % r->cap;
-                size_t len = r->head - r->tail;
+            while (r->used != 0) {
+                size_t off = r->rpos;
+                size_t len = r->used;
                 if (len > r->cap - off) len = r->cap - off; /* up to the wrap */
                 const char *p = r->buf + off;
                 pthread_mutex_unlock(&g_lock);
                 write_all(i == 0 ? STDOUT_FILENO : STDERR_FILENO, p, len);
                 pthread_mutex_lock(&g_lock);
-                r->tail += len;
+                r->rpos += len;
+                if (r->rpos == r->cap) r->rpos = 0;
+                r->used -= len;
                 pthread_cond_broadcast(&g_space);
             }
         }
@@ -151,7 +153,8 @@ static void atfork_parent(void) {
  * its first line. */
 static void atfork_child(void) {
     for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
-        g_rings[i].tail = g_rings[i].head;
+        g_rings[i].rpos = 0;
+        g_rings[i].used = 0;
     }
     if (g_stopping) {
         g_active = false;
@@ -207,7 +210,7 @@ bool cwist_log_async_start(size_t buffer_bytes) {
         if (r->buf) {
             cwist_free(r->buf);
             r->buf = NULL;
-            r->cap = r->head = r->tail = 0;
+            r->cap = r->rpos = r->used = 0;
         }
         r->buf = cwist_alloc(buffer_bytes);
         if (!r->buf) {
@@ -220,7 +223,7 @@ bool cwist_log_async_start(size_t buffer_bytes) {
         }
         if (cwist_full_gc_enabled()) cwist_gc_scope_disown(r->buf);
         r->cap = buffer_bytes;
-        r->head = r->tail = 0;
+        r->rpos = r->used = 0;
     }
     g_stopping = false;
     if (!spawn_writer()) {
@@ -270,7 +273,7 @@ void cwist_log_async_stop(void) {
     for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
         cwist_free(g_rings[i].buf);
         g_rings[i].buf = NULL;
-        g_rings[i].cap = g_rings[i].head = g_rings[i].tail = 0;
+        g_rings[i].cap = g_rings[i].rpos = g_rings[i].used = 0;
     }
     g_writer_alive = false;
     g_stopping = false;
@@ -299,19 +302,20 @@ bool cwist_log_async_submit(int fd, const char *line, size_t len) {
         pthread_mutex_unlock(&g_lock);
         return false;
     }
-    while (g_active && r->cap - (r->head - r->tail) < len) pthread_cond_wait(&g_space, &g_lock);
+    while (g_active && r->cap - r->used < len) pthread_cond_wait(&g_space, &g_lock);
     if (!g_active) { /* stopped while waiting */
         pthread_mutex_unlock(&g_lock);
         return false;
     }
 
-    size_t off = r->head % r->cap;
-    size_t first = r->cap - off;
+    size_t tail_space = r->cap - r->rpos;
+    size_t wpos = (r->used < tail_space) ? (r->rpos + r->used) : (r->used - tail_space);
+    size_t first = r->cap - wpos;
     if (first > len) first = len;
-    memcpy(r->buf + off, line, first);
-    memcpy(r->buf, line + first, len - first);
+    memcpy(r->buf + wpos, line, first);
+    if (len > first) memcpy(r->buf, line + first, len - first);
     bool was_empty = rings_empty();
-    r->head += len;
+    r->used += len;
     if (was_empty) pthread_cond_signal(&g_work);
     pthread_mutex_unlock(&g_lock);
     return true;

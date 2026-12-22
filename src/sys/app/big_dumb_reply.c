@@ -1,4 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
 #include <cwist/sys/app/big_dumb_reply.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
@@ -20,7 +23,8 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <unistd.h>
-#if defined(__wasi__) || defined(__EMSCRIPTEN__) || defined(__APPLE__)
+#if defined(__wasi__) || defined(__EMSCRIPTEN__) || defined(__APPLE__) || defined(__linux__) || \
+    defined(__FreeBSD__) || defined(__NetBSD__)
 #include <sys/random.h>
 #endif
 
@@ -108,27 +112,34 @@ static int bdr_key_ok;
 static pthread_once_t bdr_key_once = PTHREAD_ONCE_INIT;
 
 static void bdr_key_init(void) {
-    int fd = open("/dev/urandom", O_RDONLY);
-    if (fd < 0) return;
     size_t off = 0;
+#ifdef CWIST_BAREMETAL
+    if (cwist_port_entropy(bdr_key, sizeof(bdr_key)) == 0) off = sizeof(bdr_key);
+#else
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        while (off < sizeof(bdr_key)) {
+            ssize_t n = read(fd, bdr_key + off, sizeof(bdr_key) - off);
+            if (n > 0) {
+                off += (size_t)n;
+            } else if (n < 0 && errno == EINTR) {
+                continue;
+            } else {
+                break;
+            }
+        }
+        close(fd);
+    }
+#if defined(__wasi__) || defined(__EMSCRIPTEN__) || defined(__APPLE__) || defined(__linux__) || \
+    defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
     while (off < sizeof(bdr_key)) {
-        ssize_t n = read(fd, bdr_key + off, sizeof(bdr_key) - off);
-        if (n > 0) {
-            off += (size_t)n;
-        } else if (n < 0 && errno == EINTR) {
-            continue;
-        } else {
+        if (getentropy(bdr_key + off, sizeof(bdr_key) - off) == 0) {
+            off = sizeof(bdr_key);
             break;
         }
+        if (errno != EINTR) break;
     }
-    close(fd);
-#if defined(__wasi__) || defined(__EMSCRIPTEN__) || defined(__APPLE__)
-    if (off < sizeof(bdr_key) && getentropy(bdr_key + off, sizeof(bdr_key) - off) == 0)
-        off = sizeof(bdr_key);
 #endif
-#ifdef CWIST_BAREMETAL
-    if (off < sizeof(bdr_key) && cwist_port_entropy(bdr_key + off, sizeof(bdr_key) - off) == 0)
-        off = sizeof(bdr_key);
 #endif
     bdr_key_ok = off == sizeof(bdr_key);
 }
