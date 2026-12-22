@@ -478,5 +478,20 @@
     "http_big_gbps": 91.6,
     "https_churn_ratio": 0.053,
     "https_big_ratio": 0.423
+  },
+  {
+    "timestamp": "2026-12-22T06:51:07+0000",
+    "runner_hw": "4 vCPU | INTEL(R) XEON(R) PLATINUM 8573C",
+    "tls_rtt_p50_ms": 0.089,
+    "tls_rtt_p90_ms": 0.156,
+    "https_churn_rps": 1387.57,
+    "http_churn_rps": 22941.74,
+    "https_keepalive_rps": 160418.99,
+    "http_keepalive_rps": 210141.64,
+    "https_keepalive_ratio": 0.763,
+    "https_big_gbps": 26.96,
+    "http_big_gbps": 65.12,
+    "https_churn_ratio": 0.06,
+    "https_big_ratio": 0.414
   }
 ]
