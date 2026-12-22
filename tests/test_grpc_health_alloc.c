@@ -20,7 +20,7 @@ static int route_allocations;
 static int fail_service_copy;
 
 void *__wrap_cwist_alloc(size_t size) {
-    if (size == 6 * sizeof(void *) + 4 * sizeof(int)) { /* cwist_grpc_route */
+    if (size == 7 * sizeof(void *) + 4 * sizeof(int)) { /* cwist_grpc_route */
         route_allocations++;
         if (fail_second_route && route_allocations == 2) return NULL;
     }

@@ -1119,6 +1119,50 @@ static void test_decoder_error_statuses(cwist_app *app) {
     }
 }
 
+/* #1919: cwist_grpc_routes_destroy() must set reg->shutdown and wake active
+ * Health/Watch waiters promptly, matching cwist_app_grpc_unregister(). */
+static void test_health_watch_routes_destroy(void) {
+    printf("  health Watch wakes promptly on cwist_grpc_routes_destroy()...\n");
+    cwist_app *tmp = cwist_app_create();
+    assert(tmp != NULL);
+    assert(cwist_app_grpc_health(tmp) == 0);
+    assert(cwist_app_grpc_health_set_status(tmp, "cwist.test.Destroy", 1) == 0);
+
+    server_ctx ctx;
+    pthread_t tid;
+    int cfd = start_server(tmp, &ctx, &tid);
+    const char *extra[][2] = {{"grpc-timeout", "10S"}};
+    uint8_t block[4096];
+    size_t blen = build_request_block(block, "/grpc.health.v1.Health/Watch", extra, 1);
+    fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+    cwist_pb_writer pb;
+    cwist_pb_writer_init(&pb);
+    assert(cwist_pb_write_string_field(&pb, 1, "cwist.test.Destroy") == 0);
+    uint8_t frame[256];
+    size_t frame_len;
+    make_pb_frame(frame, &frame_len, NULL, 0, pb.data, pb.len);
+    cwist_pb_writer_free(&pb);
+    fd_send_frame(cfd, 0x00, 0x01, 1, frame, (uint32_t)frame_len);
+
+    test_frame f;
+    assert(fd_read_stream_frame(cfd, &f, 0x00, 1, 5000) == 0); /* initial SERVING */
+    for (int i = 0; i < 500 && cwist_app_grpc_health_watchers(tmp) != 1; i++) {
+        struct timespec ts = {0, 5000000L};
+        nanosleep(&ts, NULL);
+    }
+    assert(cwist_app_grpc_health_watchers(tmp) == 1);
+
+    cwist_grpc_routes_destroy(tmp);
+    assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 2000) == 0);
+    assert(f.flags & 0x01);
+    assert(frame_payload_contains(&f, "grpc-status"));
+    assert(frame_payload_contains(&f, "14")); /* UNAVAILABLE */
+
+    stop_server(cfd, &ctx, tid);
+    cwist_app_destroy(tmp);
+}
+
 int main(void) {
     printf("Testing gRPC HTTP/2 streaming...\n");
 
@@ -1175,6 +1219,7 @@ int main(void) {
     test_stream_queue_bound(app);
     test_health_watch_extra_message(app);
     test_unregister_in_flight(app);
+    test_health_watch_routes_destroy();
 
     cwist_app_destroy(app);
     printf("test_grpc_stream: OK\n");

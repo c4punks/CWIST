@@ -41,7 +41,8 @@ typedef enum cwist_grpc_channel_state {
 } cwist_grpc_channel_state;
 
 /** Bit for @ref cwist_grpc_retry_policy::retryable_status_mask (code 0..16). */
-#define CWIST_GRPC_STATUS_BIT(code) (1u << (code))
+#define CWIST_GRPC_STATUS_BIT(code) \
+    (((unsigned)(code) < 32u) ? (1u << ((unsigned)(code) & 31u)) : 0u)
 
 /**
  * gRFC A6 retryPolicy.  Retries are disabled unless a policy is configured
