@@ -22,7 +22,9 @@
  * (cores*8), covered by multi-process scaling (fork + SO_REUSEPORT).
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/sys/io/reactor.h>
 #include "reactor_rx.h"
 #include "async_debug.h"

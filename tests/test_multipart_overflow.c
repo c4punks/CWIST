@@ -31,7 +31,7 @@ int main(void) {
 
     /* A part's data is a range of the body: it may not start outside the
      * body or grow past its end. */
-    const char body[8] = "abcdefgh";
+    const char body[8] = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
     mp_parse_ctx range = {0};
     range.body = body;
     range.body_len = sizeof(body);
