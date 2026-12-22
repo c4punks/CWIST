@@ -747,10 +747,10 @@ test "sequenced fragments reassemble out of order and report gaps" {
     try testing.expect(!assembler.isComplete());
     try testing.expect(assembler.data() == null);
 
-    // A limited assembler refuses a message that would exceed its limit.
+    // A limited assembler refuses an uncompletable oversized message on the first chunk.
     const small = try seq.Assembler.initLimited(100);
     defer small.deinit();
-    try testing.expect(small.feed(first));
+    try testing.expect(!small.feed(first));
     try testing.expect(!small.feed(seq.Chunk.parse(message.chunk(1).?).?));
     const plain = try seq.Assembler.init();
     defer plain.deinit();
