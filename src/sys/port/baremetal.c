@@ -47,23 +47,18 @@ int posix_memalign(void **memptr, size_t alignment, size_t size) {
 ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
     if (!lineptr || !n || !stream) return -1;
     char *buffer = *lineptr;
-    size_t capacity = *n;
-    if (!buffer || capacity == 0) {
-        capacity = 128;
-        buffer = malloc(capacity);
-        if (!buffer) return -1;
-    }
+    size_t capacity = buffer ? *n : 0;
     size_t len = 0;
     int c;
     while ((c = fgetc(stream)) != EOF) {
-        if (len + 1 >= capacity) {
+        if (!buffer || len + 1 >= capacity) {
             if (capacity > SIZE_MAX / 2) {
                 free(buffer);
                 *lineptr = NULL;
                 *n = 0;
                 return -1;
             }
-            size_t grown = capacity * 2;
+            size_t grown = capacity >= 64 ? capacity * 2 : 128;
             char *next = realloc(buffer, grown);
             if (!next) {
                 free(buffer);
@@ -73,14 +68,13 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
             }
             buffer = next;
             capacity = grown;
+            *lineptr = buffer;
+            *n = capacity;
         }
         buffer[len++] = (char)c;
         if (c == '\n') break;
     }
-    if (len == 0) {
-        if (!*lineptr) free(buffer);
-        return -1;
-    }
+    if (len == 0) return -1;
     buffer[len] = '\0';
     *lineptr = buffer;
     *n = capacity;

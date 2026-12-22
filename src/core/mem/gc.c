@@ -291,6 +291,7 @@ void cwist_reg_ptr_sized(cwist_gc_t *gc, void *ptr, size_t size) {
         if (e->owner == gc) {
             /* Already tracked by this context: skip a duplicate ttak tree
              * node, which destroy would hand to ttak_mem_free() twice. */
+            if (cwist_full_gc_enabled()) cwist_gc_scope_untrack(ptr);
             pthread_mutex_unlock(&g_reg_lock);
             return;
         }
@@ -315,6 +316,10 @@ void cwist_reg_ptr_sized(cwist_gc_t *gc, void *ptr, size_t size) {
         g_reg_slots[i] = (cwist_reg_entry_t){.ptr = ptr, .owner = gc, .size = size};
         g_reg_count++;
         ttak_epoch_gc_register(&gc->impl, ptr, size);
+        /* Ownership has transferred to @p gc; detach from the allocating
+         * thread's full-GC pending set so a cross-thread cwist_gc_shutdown()
+         * and a later thread-exit sweep cannot both free @p ptr. */
+        if (cwist_full_gc_enabled()) cwist_gc_scope_untrack(ptr);
     }
     pthread_mutex_unlock(&g_reg_lock);
 }
@@ -362,6 +367,10 @@ static void cwist_ebr_free_cb(void *ptr) {
  */
 void cwist_ebr_free(void *ptr) {
     if (!ptr) return;
+    /* Detach from any cwist_gc_t registry before retiring so a subsequent
+     * cwist_gc_shutdown() cannot free @p ptr while it is still queued in an
+     * EBR grace period waiting for cwist_ebr_free_cb(). */
+    cwist_gc_reg_untrack(ptr);
     /* Under full GC the allocating thread tracks the block.  It is retired
      * here, so it leaves the pending set: a later flush would retire it a
      * second time and free it twice.  (cwist_gc_pending_flush() detaches
