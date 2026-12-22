@@ -65,6 +65,23 @@ static void big_handler(cwist_http_request *req, cwist_http_response *res) {
     cwist_http_response_set_body_ptr(res, g_big, sizeof g_big);
 }
 
+static int g_managed_tls_cleanups;
+
+static void managed_tls_cleanup(const void *ptr, size_t len, void *ctx) {
+    (void)len;
+    (void)ctx;
+    g_managed_tls_cleanups++;
+    free((void *)ptr);
+}
+
+static void managed_direct_tls_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    char *buf = malloc(sizeof g_big);
+    assert(buf);
+    memcpy(buf, g_big, sizeof g_big);
+    cwist_http_response_set_body_ptr_managed(res, buf, sizeof g_big, managed_tls_cleanup, NULL);
+}
+
 static void close_handler(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
     res->keep_alive = false;
@@ -151,10 +168,24 @@ static void test_session(cwist_lwip_server *srv) {
     assert((size_t)(c.plain + c.plain_len - body) == sizeof g_big);
     assert(memcmp(body, g_big, sizeof g_big) == 0);
 
+    /* Issue #1923: direct-streamed heap-managed body over TLS must stay alive
+     * across WANT_WRITE retries and clean up exactly once after transmission. */
+    g_managed_tls_cleanups = 0;
+    c.plain_len = 0;
+    c.plain[0] = '\0';
+    static const char managed_big[] = "GET /managed-big HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    tls_client_write_ok(&c, managed_big, sizeof managed_big - 1);
+    assert(tls_client_wait(&c, 1, 10000));
+    body = strstr(c.plain, "\r\n\r\n") + 4;
+    assert((size_t)(c.plain + c.plain_len - body) == sizeof g_big);
+    assert(memcmp(body, g_big, sizeof g_big) == 0);
+    loop_run(200);
+    assert(g_managed_tls_cleanups == 1);
+
     /* Connection: close -> close_notify, then FIN */
     static const char bye[] = "GET /close HTTP/1.1\r\nHost: localhost\r\n\r\n";
     tls_client_write_ok(&c, bye, sizeof bye - 1);
-    assert(tls_client_wait(&c, 6, 2000));
+    assert(tls_client_wait(&c, 2, 2000));
     assert(strstr(c.plain, "\r\n\r\nbye"));
     for (int i = 0; i < 100 && !c.close_notify; i++) {
         loop_run(10);
@@ -200,6 +231,7 @@ int main(void) {
     cwist_app_get(g_app, "/hello", hello_handler);
     cwist_app_post(g_app, "/echo", echo_handler);
     cwist_app_get(g_app, "/big", big_handler);
+    cwist_app_get(g_app, "/managed-big", managed_direct_tls_handler);
     cwist_app_get(g_app, "/close", close_handler);
 
     test_create_failures();

@@ -85,6 +85,12 @@ static void never_cb(int fd, void *ctx) {
     assert(!"a cancelled deferred POLL must not fire");
 }
 
+static void never_rx_cb(void *conn, int res) {
+    (void)conn;
+    (void)res;
+    assert(!"a cancelled deferred IORING_OP_RECV must not fire");
+}
+
 static void watchdog_cb(void *ctx) {
     (void)ctx;
     watchdog_fired = true;
@@ -142,6 +148,56 @@ int main(void) {
     assert(loop->deferred_sqes[0].fd == sv[0]);
     close(other[0]);
     close(other[1]);
+
+    /* Issue #1923: a deferred IORING_OP_RECV (deferred_ctxs[slot] == NULL)
+     * must also be dropped by run-thread cwist_reactor_del(), and stale
+     * deferred IORING_OP_RECV entries invalidated by a foreign-thread del
+     * (fd_arm_gen_bump) must be filtered out by queue_deferred() and
+     * flush_deferred() instead of being submitted for a closed fd/freed buf. */
+    cwist_reactor_set_rx_cb(loop, never_rx_cb);
+    int rx_sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, rx_sv) == 0);
+    char *rx_buf = (char *)malloc(64);
+    void *rx_conn = malloc(64);
+    assert(rx_buf && rx_conn);
+    assert(cwist_reactor_recv_arm(loop, rx_sv[0], rx_buf, 64, rx_conn, NULL));
+    assert(loop->deferred_n == 2);
+    assert(loop->deferred_ctxs[1] == NULL);
+    cwist_reactor_del(loop, rx_sv[0]);
+    assert(loop->deferred_n == 1);
+    assert(loop->deferred_sqes[0].fd == sv[0]);
+    close(rx_sv[0]);
+    close(rx_sv[1]);
+    free(rx_buf);
+    free(rx_conn);
+
+    /* Foreign-thread del invalidation via arm_gen for deferred IORING_OP_RECV. */
+    int rx_foreign[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, rx_foreign) == 0);
+    char *rx_buf2 = (char *)malloc(64);
+    void *rx_conn2 = malloc(64);
+    assert(rx_buf2 && rx_conn2);
+    assert(cwist_reactor_recv_arm(loop, rx_foreign[0], rx_buf2, 64, rx_conn2, NULL));
+    assert(loop->deferred_n == 2);
+    fd_arm_gen_bump(rx_foreign[0], false);
+    uint32_t tail_before = *loop->impl.sq_tail;
+    queue_deferred(loop);
+    assert(loop->deferred_n == 0);
+    /* Only sv[0]'s POLL_ADD was queued; rx_foreign[0]'s stale RECV was dropped. */
+    assert(*loop->impl.sq_tail - tail_before == 1);
+    assert(loop->sq_unsubmitted == 1);
+    /* Also verify flush_deferred() drops a stale deferred IORING_OP_RECV. */
+    assert(cwist_reactor_recv_arm(loop, rx_foreign[0], rx_buf2, 64, rx_conn2, NULL));
+    assert(loop->deferred_n == 1);
+    fd_arm_gen_bump(rx_foreign[0], false);
+    tail_before = *loop->impl.sq_tail;
+    flush_deferred(loop);
+    assert(loop->deferred_n == 0);
+    assert(*loop->impl.sq_tail == tail_before);
+    close(rx_foreign[0]);
+    close(rx_foreign[1]);
+    free(rx_buf2);
+    free(rx_conn2);
 
     /* The ring accepts again: the next round submits the kept POLL and the
      * owner sees its readiness. */
