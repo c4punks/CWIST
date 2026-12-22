@@ -2633,6 +2633,8 @@ cwist_error_t cwist_app_reload_tls(cwist_app *app, const char *cert_path, const 
 
     const char *old_cert = app->cert_path;
     const char *old_key = app->key_path;
+    (void)old_cert;
+    (void)old_key;
 
     err = cwist_https_reload_context(app->ssl_ctx, new_cert, new_key, app);
     if (!cwist_error_is_ok(&err)) {
