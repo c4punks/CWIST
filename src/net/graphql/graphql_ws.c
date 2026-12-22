@@ -42,10 +42,11 @@
 #include "../websocket/ws_tls.h"
 #include "../../core/utils/json_internal.h"
 
-extern bool cwist_graphql_internal_parse_subscription(const char *query, const cJSON *variables,
-                                                      char *field_out, size_t field_cap,
-                                                      char *alias_out, size_t alias_cap,
-                                                      cJSON **args_out, char **selection_out);
+extern bool cwist_graphql_internal_parse_subscription(const char *query, const char *operation_name,
+                                                      const cJSON *variables, char *field_out,
+                                                      size_t field_cap, char *alias_out,
+                                                      size_t alias_cap, cJSON **args_out,
+                                                      char **selection_out);
 extern cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON *variables,
                                                      const cJSON *payload);
 
@@ -741,6 +742,10 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     }
 
     pthread_mutex_lock(&g_broker_lock);
+    if (conn->dead) {
+        pthread_mutex_unlock(&g_broker_lock);
+        return;
+    }
     bool duplicate = false;
     size_t conn_ops = 0;
     for (gql_ws_op_t *op = g_broker_ops; op; op = op->next) {
@@ -770,7 +775,9 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     char alias[128];
     cJSON *args = NULL;
     char *selection = NULL;
-    if (!cwist_graphql_internal_parse_subscription(query->valuestring, variables, field,
+    const char *op_name =
+        cJSON_IsString(operation_name) ? operation_name->valuestring : NULL;
+    if (!cwist_graphql_internal_parse_subscription(query->valuestring, op_name, variables, field,
                                                    sizeof(field), alias, sizeof(alias), &args,
                                                    &selection)) {
         gql_ws_send_error(ws, op_id, "Expected a 'subscription' operation with one root field");
@@ -795,6 +802,14 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
 
     cwist_graphql_event_source_t *src = sf->fn(args, variables, sf->ctx);
     cJSON_Delete(args);
+    pthread_mutex_lock(&g_broker_lock);
+    bool dead_after_resolver = conn->dead;
+    pthread_mutex_unlock(&g_broker_lock);
+    if (dead_after_resolver) {
+        cwist_free(selection);
+        cwist_graphql_event_source_destroy(src);
+        return;
+    }
     if (!src) {
         cwist_free(selection);
         gql_ws_send_error(ws, op_id, "Subscription resolver rejected the operation");
@@ -835,6 +850,11 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     op->conn = conn;
 
     pthread_mutex_lock(&g_broker_lock);
+    if (conn->dead) {
+        pthread_mutex_unlock(&g_broker_lock);
+        gql_ws_op_free(op);
+        return;
+    }
     op->next = g_broker_ops;
     g_broker_ops = op;
     pthread_mutex_unlock(&g_broker_lock);
@@ -1045,7 +1065,9 @@ static void gql_ws_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, 
         cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
         return;
     }
+    gql_ws_conn_ref(conn);
     gql_ws_dispatch(ws, conn, msg);
+    gql_ws_conn_unref(conn);
     cJSON_Delete(msg);
 }
 

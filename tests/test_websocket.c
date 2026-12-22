@@ -3,6 +3,7 @@
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/seq/seq.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include "../src/net/websocket/ws_utils.h"
 #include "../src/net/websocket/ws_deflate.h"
 #include <signal.h>
@@ -1712,8 +1713,183 @@ static void test_websocket_request_accessor(void) {
     printf("cwist_websocket_request tests passed.\n");
 }
 
+/* #1912 item 4: blocking ws->frag_buf must be disowned from full-GC scope so
+ * an interleaved control frame + scope flush does not free it prematurely. */
+static void frag_buf_full_gc_child(void) {
+    cwist_full_gc(true);
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_http_request *req = NULL;
+    cwist_websocket *ws = upgrade_for_frames(sv, &req);
+    assert(ws != NULL);
+    cwist_http_request_destroy(req);
+
+    /* Send FIN=0 TEXT fragment, interleaved PING, then FIN=1 CONTINUATION. */
+    send_masked_frame(sv[1], 0x01, (const uint8_t *)"hello ", 6);
+    send_masked_frame(sv[1], 0x89, (const uint8_t *)"p", 1);
+    send_masked_frame(sv[1], 0x80, (const uint8_t *)"world", 5);
+
+    cwist_ws_frame *ping = cwist_websocket_receive(ws);
+    assert(ping != NULL && ping->opcode == CWIST_WS_FRAME_PING);
+    cwist_websocket_frame_destroy(ping);
+
+    /* Flush thread-local GC scope between frames; ws->frag_buf must survive. */
+    cwist_gc_scope_flush(); /* cwist-ack: cwist_gc_scope_flush */
+
+    cwist_ws_frame *msg = cwist_websocket_receive(ws);
+    assert(msg != NULL && msg->opcode == CWIST_WS_FRAME_TEXT);
+    assert(msg->payload_len == 11 && memcmp(msg->payload, "hello world", 11) == 0);
+    cwist_websocket_frame_destroy(msg);
+
+    cwist_websocket_destroy(ws);
+    close(sv[0]);
+    close(sv[1]);
+    printf("blocking ws->frag_buf full-GC survival (#1912): ok\n");
+}
+
+/* #1931 item 4: ws_deflate truncated blocks, trailing BFINAL=1 data, header
+ * order, quoted parameters, and client_max_window_bits=8 zlib interop. */
+static void test_deflate_hardening_r10(void) {
+    printf("Testing ws_deflate RFC 7692/6455 hardening (#1931)...\n");
+
+    /* 1. Multi-header wire-order preference (req->headers is prepended). */
+    {
+        cwist_http_request *req = cwist_http_request_create();
+        assert(req);
+        cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions",
+                              "permessage-deflate; server_max_window_bits=10");
+        cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions",
+                              "permessage-deflate; server_max_window_bits=15");
+        ws_deflate_negotiation neg;
+        ws_deflate_negotiate_request(req, &neg);
+        assert(neg.enabled && neg.server_window_bits == 10);
+        cwist_http_request_destroy(req);
+    }
+
+    /* 2. Quoted parameters containing commas must not split offers. */
+    {
+        cwist_http_request *req = cwist_http_request_create();
+        assert(req);
+        cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions",
+                              "other-ext; param=\"foo, permessage-deflate, bar\"");
+        ws_deflate_negotiation neg;
+        ws_deflate_negotiate_request(req, &neg);
+        assert(!neg.enabled);
+        cwist_http_request_destroy(req);
+
+        req = cwist_http_request_create();
+        assert(req);
+        cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions",
+                              "other-ext; param=\"a,b\", permessage-deflate; "
+                              "server_max_window_bits=11");
+        ws_deflate_negotiate_request(req, &neg);
+        assert(neg.enabled && neg.server_window_bits == 11);
+        cwist_http_request_destroy(req);
+    }
+
+    /* 3. Truncated stored blocks and trailing bytes after BFINAL=1 rejected. */
+    {
+        ws_deflate_negotiation neg;
+        memset(&neg, 0, sizeof(neg));
+        neg.enabled = true;
+        neg.server_window_bits = 15;
+        neg.client_window_bits = 15;
+        ws_deflate *d = ws_deflate_create(&neg);
+        assert(d != NULL);
+
+        size_t out_len = 99;
+        bool too_big = false;
+
+        /* Truncated stored block expecting 10 bytes, 0 payload bytes sent. */
+        static const uint8_t trunc_10[] = {0x00, 0x0a, 0x00, 0xf5, 0xff};
+        assert(ws_deflate_decompress(d, trunc_10, sizeof(trunc_10), 4096, &out_len, &too_big) ==
+               NULL);
+        assert(!too_big);
+
+        /* Truncated stored block expecting exactly 4 bytes (matches sync tail length). */
+        static const uint8_t trunc_4[] = {0x00, 0x04, 0x00, 0xfb, 0xff};
+        assert(ws_deflate_decompress(d, trunc_4, sizeof(trunc_4), 4096, &out_len, &too_big) ==
+               NULL);
+        assert(!too_big);
+
+        /* Truncated BFINAL=1 stored block expecting 4 bytes. */
+        static const uint8_t trunc_final_4[] = {0x01, 0x04, 0x00, 0xfb, 0xff};
+        assert(ws_deflate_decompress(d, trunc_final_4, sizeof(trunc_final_4), 4096, &out_len,
+                                     &too_big) == NULL);
+
+        /* Empty compressed payload (missing empty stored block header 0x00). */
+        static const uint8_t empty_payload[1] = {0};
+        assert(ws_deflate_decompress(d, empty_payload, 0, 4096, &out_len, &too_big) == NULL);
+
+        /* Valid RFC 7692 empty message (0x00) still succeeds. */
+        static const uint8_t valid_empty[] = {0x00};
+        uint8_t *ok = ws_deflate_decompress(d, valid_empty, sizeof(valid_empty), 4096, &out_len,
+                                            &too_big);
+        assert(ok != NULL && out_len == 0);
+        cwist_free(ok);
+
+        /* Valid BFINAL=1 empty fixed block (0x03 0x00) succeeds; trailing bytes fail. */
+        static const uint8_t valid_bfinal[] = {0x03, 0x00};
+        ok = ws_deflate_decompress(d, valid_bfinal, sizeof(valid_bfinal), 4096, &out_len,
+                                   &too_big);
+        assert(ok != NULL && out_len == 0);
+        cwist_free(ok);
+
+        static const uint8_t trailing_bfinal[] = {0x03, 0x00, 0xde, 0xad};
+        assert(ws_deflate_decompress(d, trailing_bfinal, sizeof(trailing_bfinal), 4096, &out_len,
+                                     &too_big) == NULL);
+
+        ws_deflate_destroy(d);
+    }
+
+    /* 4. client_max_window_bits=8 decompresses zlib -8 (upgraded to -9) streams
+     * containing LZ77 back-references > 256 bytes. */
+    {
+        ws_deflate_negotiation neg;
+        memset(&neg, 0, sizeof(neg));
+        neg.enabled = true;
+        neg.server_window_bits = 9;
+        neg.client_window_bits = 8;
+        ws_deflate *d = ws_deflate_create(&neg);
+        assert(d != NULL);
+
+        uint8_t plain[800];
+        for (size_t i = 0; i < 400; i++) plain[i] = (uint8_t)('a' + (i % 23));
+        memcpy(plain + 400, plain, 400); /* 400-byte distance match (> 256, <= 512) */
+
+        /* zlib raw deflate upgrades windowBits 8 to 9; server inflate must
+         * accept distances in 257..512 when client_max_window_bits=8. */
+        z_stream z;
+        memset(&z, 0, sizeof(z));
+        assert(deflateInit2(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -9, 8, Z_DEFAULT_STRATEGY) ==
+               Z_OK);
+        uint8_t comp[1024];
+        z.next_in = plain;
+        z.avail_in = (uInt)sizeof(plain);
+        z.next_out = comp;
+        z.avail_out = (uInt)sizeof(comp);
+        assert(deflate(&z, Z_SYNC_FLUSH) == Z_OK);
+        size_t clen = sizeof(comp) - z.avail_out;
+        assert(clen >= 4 && comp[clen - 4] == 0x00 && comp[clen - 3] == 0x00 &&
+               comp[clen - 2] == 0xff && comp[clen - 1] == 0xff);
+        clen -= 4;
+        deflateEnd(&z);
+
+        size_t out_len = 0;
+        bool too_big = false;
+        uint8_t *inflated = ws_deflate_decompress(d, comp, clen, 4096, &out_len, &too_big);
+        assert(inflated != NULL && out_len == sizeof(plain));
+        assert(memcmp(inflated, plain, sizeof(plain)) == 0);
+        cwist_free(inflated);
+        ws_deflate_destroy(d);
+    }
+
+    printf("ws_deflate RFC 7692/6455 hardening (#1931): ok\n");
+}
+
 int main() {
     run_forked(deflate_env_off_child);
+    run_forked(frag_buf_full_gc_child);
     run_forked(blocking_timeouts_child);
     run_forked(origin_env_any_child);
     run_forked(origin_env_list_child);
@@ -1731,6 +1907,7 @@ int main() {
     test_frame_validation();
     test_utf8_fail_fast();
     test_permessage_deflate();
+    test_deflate_hardening_r10();
     test_protocol_errors_close();
     test_permessage_deflate_inflate_cap();
     test_deflate_pending_handoff();

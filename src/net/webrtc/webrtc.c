@@ -82,11 +82,15 @@ static uint64_t mono_ns(void) {
 
 #define WEBRTC_MAX_PARKED 1024u
 #define WEBRTC_MAX_PENDING_MSGS 4096u
+#ifndef CWIST_SCTP_STREAMS
+#define CWIST_SCTP_STREAMS 1024u
+#endif
 #define WEBRTC_CTX_EXTRA_BUCKETS 64u
 #define WEBRTC_EXTRA_BUCKETS 512u
 
 typedef struct webrtc_conn_extra {
     struct cwist_webrtc_conn *conn;
+    pthread_mutex_t inbox_mu; /**< Serializes foreign-thread inbox push + kick_post. */
     char ice_ufrag[16];
     char ice_pwd[64];
     bool has_offer_creds;
@@ -191,6 +195,7 @@ static void ctx_extra_destroy(cwist_webrtc_ctx *ctx) {
         webrtc_conn_extra_t *ce = victim->conn_buckets[i];
         while (ce) {
             webrtc_conn_extra_t *next = ce->conn_next;
+            pthread_mutex_destroy(&ce->inbox_mu);
             cwist_free(ce);
             ce = next;
         }
@@ -328,6 +333,7 @@ static bool conn_extra_create(cwist_webrtc_ctx *ctx, struct cwist_webrtc_conn *c
     if (!ce) return false;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ce);
     ce->conn = conn;
+    pthread_mutex_init(&ce->inbox_mu, NULL);
     atomic_init(&ce->pending_count, 0);
     uint32_t h = ptr_hash(conn) & (WEBRTC_EXTRA_BUCKETS - 1u);
     pthread_mutex_lock(&extra->mu);
@@ -369,7 +375,10 @@ static void conn_extra_remove(cwist_webrtc_ctx *ctx, const struct cwist_webrtc_c
         pp = &(*pp)->conn_next;
     }
     pthread_mutex_unlock(&extra->mu);
-    cwist_free(victim);
+    if (victim) {
+        pthread_mutex_destroy(&victim->inbox_mu);
+        cwist_free(victim);
+    }
 }
 
 /** @brief True if @p ctx has room for another parked offer. */
@@ -1543,6 +1552,18 @@ void cwist_webrtc_ctx_free(cwist_webrtc_ctx *ctx) {
             while (!ctx->fd_closed) pthread_cond_wait(&ctx->free_cv, &ctx->free_mu);
             pthread_mutex_unlock(&ctx->free_mu);
         } else {
+            /* Failed post (e.g. external reactor already stopped or NULL)
+             * will never invoke ctx_free_post_cb: tear down locally to break
+             * conn->ctx ref cycles and close udp_fd. */
+            ctx_teardown_owner(ctx);
+            bool drop_slot = false;
+            if (ctx->udp_armed) {
+                if (reactor && ctx->udp_fd >= 0) cwist_reactor_del(reactor, ctx->udp_fd);
+                ctx->udp_armed = false;
+                drop_slot = true;
+            }
+            ctx_close_fd(ctx);
+            if (drop_slot) ctx_release(ctx); /* the slot's reference */
             ctx_release(ctx); /* failed post never runs ctx_free_post_cb */
         }
     }
@@ -1806,8 +1827,8 @@ static bool conn_reserve(struct cwist_webrtc_conn *conn, size_t len) {
 
 int cwist_webrtc_conn_send(cwist_webrtc_conn *conn, uint16_t channel_id, const uint8_t *data,
                            size_t len, cwist_webrtc_data_type type) {
-    if (!conn || atomic_load(&conn->detached) || len > CWIST_WEBRTC_MAX_MESSAGE ||
-        (len > 0 && !data))
+    if (!conn || atomic_load(&conn->detached) || channel_id >= CWIST_SCTP_STREAMS ||
+        len > CWIST_WEBRTC_MAX_MESSAGE || (len > 0 && !data))
         return -1;
     int is_string = type == CWIST_WEBRTC_DATA_STRING;
     if (cwist_webrtc_on_owner(conn->ctx)) {
@@ -1833,6 +1854,8 @@ int cwist_webrtc_conn_send(cwist_webrtc_conn *conn, uint16_t channel_id, const u
         conn_mark_dirty(conn);
         return 0;
     }
+    webrtc_conn_extra_t *ce = conn_extra_get(conn->ctx, conn);
+    if (!ce) return -1;
     if (!conn_reserve(conn, len)) return -1;
     cwist_webrtc_msg *m = cwist_alloc(sizeof(*m) + len);
     if (!m) {
@@ -1845,6 +1868,16 @@ int cwist_webrtc_conn_send(cwist_webrtc_conn *conn, uint16_t channel_id, const u
     m->channel = channel_id;
     m->is_string = (uint8_t)is_string;
     if (len) memcpy(m->data, data, len);
+    /* Serialize foreign-thread inbox pushes with kick_post submission so a
+     * failed ctx_try_post() can only drain this thread's own message and never
+     * silently drop another thread's accepted send. */
+    pthread_mutex_lock(&ce->inbox_mu);
+    if (atomic_load(&conn->detached)) {
+        pthread_mutex_unlock(&ce->inbox_mu);
+        conn_unreserve(conn, len);
+        cwist_free(m);
+        return -1;
+    }
     cwist_webrtc_msg *head = atomic_load_explicit(&conn->inbox, memory_order_acquire);
     do {
         m->next = head;
@@ -1853,15 +1886,20 @@ int cwist_webrtc_conn_send(cwist_webrtc_conn *conn, uint16_t channel_id, const u
     /* Claim kick_armed with a single-winner CAS so intrusive &conn->kick_post
      * can never be pushed twice even if conn_teardown() drains inbox concurrently. */
     bool expected = false;
+    bool post_failed = false;
     if (atomic_compare_exchange_strong_explicit(&conn->kick_armed, &expected, true,
                                                 memory_order_seq_cst, memory_order_acquire)) {
         cwist_webrtc_conn_retain(conn);
         if (!ctx_try_post(conn->ctx, &conn->kick_post)) {
             atomic_store_explicit(&conn->kick_armed, false, memory_order_release);
             conn_drain_inbox(conn);
-            cwist_webrtc_conn_release(conn);
-            return -1;
+            post_failed = true;
         }
+    }
+    pthread_mutex_unlock(&ce->inbox_mu);
+    if (post_failed) {
+        cwist_webrtc_conn_release(conn);
+        return -1;
     }
     return 0;
 }

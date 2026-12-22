@@ -282,6 +282,16 @@ static int json_respond(cwist_livemsg_peer *peer, void *result, cwist_livemsg_re
                         void *user_data) {
     (void)peer;
     (void)user_data;
+    cJSON *replace = cJSON_GetObjectItemCaseSensitive(result, "replace");
+    if (cJSON_IsTrue(replace)) {
+        /* #1922 item 3: second cwist_livemsg_reply_set_json() must replace,
+         * not append to, the previous reply buffer. */
+        cJSON *first = cJSON_CreateObject();
+        assert(first != NULL);
+        assert(cJSON_AddNumberToObject(first, "stale", 1) != NULL);
+        assert(cwist_livemsg_reply_set_json(reply, first) == 0);
+        cJSON_Delete(first);
+    }
     return cwist_livemsg_reply_set_json(reply, result);
 }
 
@@ -547,6 +557,18 @@ static void test_json_server(void) {
     root = cJSON_ParseWithLength((char *)response.payload, response.len);
     cJSON *string_value = root ? cJSON_GetObjectItem(root, "value") : NULL;
     assert(cJSON_IsString(string_value) && strcmp(string_value->valuestring, "a\\b") == 0);
+    cJSON_Delete(root);
+    frame_free(&response);
+
+    /* #1922 item 3: reply_set_json() replaces any earlier reply contents. */
+    static const char replace_req[] = "{\"replace\":true,\"value\":77}";
+    ws_write(fd, CWIST_WS_FRAME_TEXT, replace_req, sizeof(replace_req) - 1);
+    response = ws_read(fd);
+    root = cJSON_ParseWithLengthOpts((char *)response.payload, response.len + 1, NULL, true);
+    assert(root != NULL);
+    assert(cJSON_GetObjectItemCaseSensitive(root, "stale") == NULL);
+    value = cJSON_GetObjectItemCaseSensitive(root, "value");
+    assert(cJSON_IsNumber(value) && value->valueint == 77);
     cJSON_Delete(root);
     frame_free(&response);
 

@@ -112,9 +112,34 @@ static bool ws_parse_bits(const char *v, size_t vlen, int *out) {
     return true;
 }
 
+/* Find @p delim in [p, end) outside double-quoted strings (RFC 6455 section 9.1). */
+static const char *ws_find_unquoted(const char *p, const char *end, char delim) {
+    bool in_quote = false;
+    bool escaped = false;
+    for (; p < end; p++) {
+        if (in_quote) {
+            if (escaped) {
+                escaped = false;
+            } else if (*p == '\\') {
+                escaped = true;
+            } else if (*p == '"') {
+                in_quote = false;
+            }
+        } else {
+            if (*p == '"') {
+                in_quote = true;
+            } else if (*p == delim) {
+                return p;
+            }
+        }
+    }
+    return NULL;
+}
+
 /* Try to accept one permessage-deflate offer (already trimmed). */
 static bool ws_deflate_try_offer(const char *offer, size_t olen, ws_deflate_negotiation *out) {
-    const char *semi = memchr(offer, ';', olen);
+    const char *end = offer + olen;
+    const char *semi = ws_find_unquoted(offer, end, ';');
     size_t name_len = semi ? (size_t)(semi - offer) : olen;
     const char *name = offer;
     ws_trim(&name, &name_len);
@@ -125,9 +150,8 @@ static bool ws_deflate_try_offer(const char *offer, size_t olen, ws_deflate_nego
     int server_bits = 15, client_bits = 15;
 
     const char *p = semi ? semi + 1 : NULL;
-    const char *end = offer + olen;
     while (p && p < end) {
-        const char *next = memchr(p, ';', (size_t)(end - p));
+        const char *next = ws_find_unquoted(p, end, ';');
         const char *pe = next ? next : end;
         const char *eq = memchr(p, '=', (size_t)(pe - p));
         const char *pn = p;
@@ -205,23 +229,47 @@ void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_nego
     memset(out, 0, sizeof(*out));
     if (!req || !ws_deflate_globally_enabled()) return;
 
+    /* req->headers is prepended on parse, so walk matching headers in original
+     * wire order to preserve the client's extension preference (RFC 6455
+     * section 9.1). */
+    size_t n_ext = 0;
     for (const cwist_http_header_node *h = req->headers; h; h = h->next) {
         if (!h->key || !h->key->data || !h->value || !h->value->data) continue;
-        if (strcasecmp(h->key->data, "Sec-WebSocket-Extensions") != 0) continue;
-        const char *v = h->value->data;
+        if (strcasecmp(h->key->data, "Sec-WebSocket-Extensions") == 0) n_ext++;
+    }
+    if (n_ext == 0) return;
+
+    const cwist_http_header_node *stack_hdrs[16];
+    const cwist_http_header_node **hdrs = stack_hdrs;
+    if (n_ext > 16) {
+        hdrs = (const cwist_http_header_node **)cwist_alloc_array(n_ext, sizeof(*hdrs));
+        if (!hdrs) return;
+    }
+    size_t idx = n_ext;
+    for (const cwist_http_header_node *h = req->headers; h; h = h->next) {
+        if (!h->key || !h->key->data || !h->value || !h->value->data) continue;
+        if (strcasecmp(h->key->data, "Sec-WebSocket-Extensions") == 0) hdrs[--idx] = h;
+    }
+
+    for (size_t i = 0; i < n_ext; i++) {
+        const char *v = hdrs[i]->value->data;
         size_t vlen = strlen(v);
         const char *p = v;
         const char *end = v + vlen;
         while (p < end) {
-            const char *comma = memchr(p, ',', (size_t)(end - p));
+            const char *comma = ws_find_unquoted(p, end, ',');
             const char *oe = comma ? comma : end;
             const char *o = p;
             size_t olen = (size_t)(oe - p);
             ws_trim(&o, &olen);
-            if (olen > 0 && ws_deflate_try_offer(o, olen, out)) return;
+            if (olen > 0 && ws_deflate_try_offer(o, olen, out)) {
+                if (hdrs != stack_hdrs) cwist_free(hdrs);
+                return;
+            }
             p = comma ? comma + 1 : end;
         }
     }
+    if (hdrs != stack_hdrs) cwist_free(hdrs);
 }
 
 /* ------------------------------------------------------------------ */
@@ -430,6 +478,10 @@ static void ws_zpool_put_deflate(int bits, ws_zpool_node *n) {
 }
 
 static ws_zpool_node *ws_zpool_get_inflate(int bits) {
+    /* zlib raw deflate silently upgrades windowBits -8 to -9, so inflate with
+     * at least a 9-bit window (512 bytes) to remain interoperable when
+     * client_max_window_bits=8 is negotiated (RFC 7692 section 7.1.2.2). */
+    if (bits < 9) bits = 9;
     ws_zpool_node *n = ws_zpool_pop(&g_zpool_inflate[bits]);
     if (n) {
         if (inflateReset(&n->z) == Z_OK) return n;
@@ -451,6 +503,7 @@ static ws_zpool_node *ws_zpool_get_inflate(int bits) {
 
 static void ws_zpool_put_inflate(int bits, ws_zpool_node *n) {
     if (!n) return;
+    if (bits < 9) bits = 9;
     if (ws_zpool_push(&g_zpool_inflate[bits], n)) return;
     inflateEnd(&n->z);
     cwist_free(n);
@@ -639,7 +692,9 @@ static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_
     static const uint8_t tail[4] = {0x00, 0x00, 0xff, 0xff};
     const uint8_t *in = data;
     size_t in_left = len;
+    bool input_drained = (len == 0);
     bool tail_fed = false;
+    size_t used_before_tail = 0;
 
     size_t cap = len > (SIZE_MAX - 64) / 2 ? max_out : len * 2 + 64;
     if (cap < 256) cap = 256;
@@ -651,10 +706,11 @@ static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_
 
     size_t used = 0;
     for (;;) {
-        if (in_left == 0 && !tail_fed) {
+        if (in_left == 0 && input_drained && !tail_fed) {
             in = tail;
             in_left = sizeof(tail);
             tail_fed = true;
+            used_before_tail = used;
         }
         size_t room = cap + 1 - used;
         uInt chunk_in = in_left > (size_t)UINT_MAX ? UINT_MAX : (uInt)in_left;
@@ -688,12 +744,36 @@ static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_
             cwist_free(out);
             out = nb;
             cap = ncap;
-            continue;
+            if (rc != Z_STREAM_END) {
+                input_drained = false;
+                continue;
+            }
         }
-        if (rc == Z_STREAM_END) break;
+        if (rc == Z_STREAM_END) {
+            /* Reject trailing payload bytes after a BFINAL=1 block and
+             * truncated BFINAL=1 blocks that absorbed the synthetic tail. */
+            if (tail_fed || in_left > 0) {
+                cwist_free(out);
+                return NULL;
+            }
+            break;
+        }
         if (zs->avail_out != 0) {
             /* Stopped for lack of input. */
-            if (tail_fed && in_left == 0) break;
+            if (!tail_fed && in_left == 0) {
+                input_drained = true;
+                continue;
+            }
+            if (tail_fed && in_left == 0) {
+                /* Verify inflate ended on a DEFLATE block boundary and did not
+                 * emit fabricated bytes by absorbing the sync tail into a
+                 * truncated block. */
+                if ((zs->data_type & 128) == 0 || used != used_before_tail) {
+                    cwist_free(out);
+                    return NULL;
+                }
+                break;
+            }
             if (rc == Z_BUF_ERROR && in_left != 0) {
                 cwist_free(out);
                 return NULL;
