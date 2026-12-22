@@ -914,9 +914,6 @@ bool cwist_https_reactor_handoff(cwist_https_connection *conn, cwist_async_handl
     if (!enabled || !conn || conn->negotiated_protocol != CWIST_HTTPS_PROTOCOL_HTTP11) {
         return false;
     }
-    cwist_free(conn->read_buf);
-    conn->read_buf = NULL;
-    conn->buf_len = 0;
     bool disowned = cwist_conn_registry_disown(conn);
     if (!cwist_http_pool_submit_https_async(conn, handler, ctx)) {
         if (disowned) cwist_conn_registry_adopt(conn);
@@ -1208,6 +1205,7 @@ static void *https_hs_shepherd(void *arg) {
             pthread_mutex_unlock(&sh->lock);
             if (!found) continue; /* already reaped by the sweeper */
 
+            ERR_clear_error();
             int rc = SSL_accept(p->ssl);
             cwist_tcp_quickack(p->fd);
             if (rc > 0) {
@@ -2201,7 +2199,7 @@ cwist_error_t cwist_https_accept(cwist_https_context *ctx, int client_fd,
      * pool worker forever. */
     uint64_t handshake_deadline = cwist_https_now_ms() + CWIST_HTTPS_HANDSHAKE_TIMEOUT_MS;
     int rc;
-    while ((rc = SSL_accept(ssl)) <= 0) {
+    while (ERR_clear_error(), (rc = SSL_accept(ssl)) <= 0) {
         /* Keep immediate ACKs armed: the kernel drops out of quickack mode
          * as the handshake segments flow, and the delayed ACK of the
          * client's Finished would hold a Nagle-bound request by ~40 ms. */
@@ -2319,6 +2317,7 @@ static ssize_t https_chunked_ssl_read(void *ctx, char *dst, size_t cap, int time
                 return -1;
             }
         }
+        ERR_clear_error();
         int bytes = SSL_read(conn->ssl, dst, (int)cap);
         if (bytes > 0) return (ssize_t)bytes;
         int ssl_err = SSL_get_error(conn->ssl, bytes);
@@ -2435,6 +2434,7 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
             }
         }
 
+        ERR_clear_error();
         int bytes = SSL_read(conn->ssl, conn->read_buf + total_received,
                              (int)(CWIST_HTTP_READ_BUFFER_SIZE - 1 - total_received));
         if (bytes <= 0) {
@@ -2516,6 +2516,7 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
                 }
             }
 
+            ERR_clear_error();
             int bytes = SSL_read(conn->ssl, body + current_body_len,
                                  (int)(req->content_length - current_body_len));
             if (bytes <= 0) {
@@ -2656,6 +2657,7 @@ static int cwist_ssl_write_all(cwist_https_connection *conn, const char *buf, si
         /* Large non-blocking writes can stall after 64 KiB on OpenSSL. */
         size_t left = len - off;
         int chunk = left > 16384 ? 16384 : (int)left;
+        ERR_clear_error();
         int sent = SSL_write(conn->ssl, buf + off, chunk);
         if (sent <= 0) {
             int ssl_err = SSL_get_error(conn->ssl, sent);

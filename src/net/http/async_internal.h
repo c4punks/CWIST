@@ -201,4 +201,12 @@ bool cwist_https_reactor_handoff(struct cwist_https_connection *conn, cwist_asyn
 cwist_async_send_status_t cwist_http_send_raw_async(int client_fd, cwist_http_async_conn_t *conn,
                                                     const void *data, size_t len, bool keep_alive);
 
+/**
+ * @brief Track whether cwist_http_coalesce_flush_blocking() failed on @p conn
+ *        on the current dispatch thread, so cwist_async_dispatch_ack() can keep
+ *        the handle alive and abort safely before any post-ack abort call (#1911).
+ */
+void cwist_http_coalesce_clear_broken(const cwist_http_async_conn_t *conn);
+bool cwist_http_coalesce_take_broken(const cwist_http_async_conn_t *conn);
+
 #endif
