@@ -13,7 +13,6 @@ var globals_defs =
     [ "k", "globals_defs_k.html", null ],
     [ "l", "globals_defs_l.html", null ],
     [ "m", "globals_defs_m.html", null ],
-    [ "n", "globals_defs_n.html", null ],
     [ "o", "globals_defs_o.html", null ],
     [ "p", "globals_defs_p.html", null ],
     [ "q", "globals_defs_q.html", null ],

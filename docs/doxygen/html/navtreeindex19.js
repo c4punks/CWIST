@@ -1,5 +1,6 @@
 var NAVTREEINDEX19 =
 {
+"da/df2/livemsg_8c.html#a54009b3ae1ae950d406d1b68242848c5":[128,0,2,2,4,0,11],
 "da/df2/livemsg_8c.html#a6ed9909a1c43a3823118b0ed26a89ac6":[128,0,2,2,4,0,15],
 "da/df2/livemsg_8c.html#a9363ea86d445930167a1502f1d756d9a":[128,0,2,2,4,0,7],
 "da/df2/livemsg_8c.html#a94f410aab53959711549a76845758d9e":[128,0,2,2,4,0,9],
@@ -248,6 +249,5 @@ var NAVTREEINDEX19 =
 "db/d64/websocket_8h.html#a17d24442b19360466e84496fe8ce8ac5":[128,0,1,0,24,3],
 "db/d64/websocket_8h.html#a25531b0d899d92a6618a28ed0b5482d0":[128,0,1,0,24,10],
 "db/d64/websocket_8h.html#a7c4cc8a5486ce33aab2199a8f5ec82d0":[128,0,1,0,24,8],
-"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254":[128,0,1,0,24,4],
-"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254a275b7217a67db0ce43b2b36a40752b49":[128,0,1,0,24,4,4]
+"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254":[128,0,1,0,24,4]
 };

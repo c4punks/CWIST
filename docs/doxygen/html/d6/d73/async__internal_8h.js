@@ -28,6 +28,8 @@ var async__internal_8h =
     [ "cwist_h3_pending_release", "d6/d73/async__internal_8h.html#adca7e68f317a617762866eff17e82f5b", null ],
     [ "cwist_http_async_close_orphan", "d6/d73/async__internal_8h.html#ab5d519d4fe569356efe9a73671d8f38d", null ],
     [ "cwist_http_async_finish_stream", "d6/d73/async__internal_8h.html#a65225d39f297752d32576dacf3bfcfab", null ],
+    [ "cwist_http_coalesce_clear_broken", "d6/d73/async__internal_8h.html#ac8a2f8cd2f4880bfa09cd2b5e932986c", null ],
+    [ "cwist_http_coalesce_take_broken", "d6/d73/async__internal_8h.html#acc65b18c0ec8ce5ab49b568758eb8a3a", null ],
     [ "cwist_http_pool_submit_https_async", "d6/d73/async__internal_8h.html#a9af364c025bb4c196fc8af857a19030b", null ],
     [ "cwist_http_reactor_generation", "d6/d73/async__internal_8h.html#a4212369d5a88e570c7c231df1f26e36c", null ],
     [ "cwist_http_reactor_post_live", "d6/d73/async__internal_8h.html#af3261ed92180c369e2b52cbcfb0e174f", null ],

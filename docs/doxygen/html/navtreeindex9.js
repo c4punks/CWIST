@@ -1,6 +1,5 @@
 var NAVTREEINDEX9 =
 {
-"d5/d0e/md_docs_2api_2wasm.html":[25],
 "d5/d0e/md_docs_2api_2wasm.html#autotoc_md462":[25,0],
 "d5/d0e/md_docs_2api_2wasm.html#autotoc_md463":[25,1],
 "d5/d0e/md_docs_2api_2wasm.html#autotoc_md464":[25,2],
@@ -249,5 +248,6 @@ var NAVTREEINDEX9 =
 "d5/d9b/md_docs_2api_2graphql.html#autotoc_md167":[5,1,1],
 "d5/d9b/md_docs_2api_2graphql.html#autotoc_md168":[5,1,2],
 "d5/d9b/md_docs_2api_2graphql.html#autotoc_md169":[5,1,3],
-"d5/d9b/md_docs_2api_2graphql.html#autotoc_md170":[5,2]
+"d5/d9b/md_docs_2api_2graphql.html#autotoc_md170":[5,2],
+"d5/d9e/md_docs_2build-options.html":[28]
 };
