@@ -52,6 +52,22 @@ int main(void) {
     char buf[16] = {0};
     assert(read(fd, buf, 6) == 6 && strcmp(buf, "INSIDE") == 0);
     close(fd);
+
+    /* Issue #1923: trailing slashes on root must not break confinement checks. */
+    assert(cwist_file_path_is_inside("/var/www/index.html", "/var/www/"));
+    assert(cwist_file_path_is_inside("/var/www", "/var/www/"));
+    assert(cwist_file_path_is_inside("/var/www/index.html", "/var/www///"));
+    assert(!cwist_file_path_is_inside("/var/www2/index.html", "/var/www/"));
+    assert(cwist_file_path_is_inside("/etc/hosts", "/"));
+    assert(cwist_file_path_is_inside("/etc/hosts", "///"));
+    assert(!cwist_file_path_is_inside("relative/path", "/"));
+    char root_slash[PATH_MAX + 2];
+    int n = snprintf(root_slash, sizeof(root_slash), "%s/", canonical_root);
+    assert(n > 0 && (size_t)n < sizeof(root_slash));
+    fd = cwist_file_open_confined(root_slash, inside_path);
+    assert(fd >= 0);
+    assert(cwist_file_fd_is_inside(fd, root_slash));
+    close(fd);
     assert(symlink(secret_path, link_path) == 0);
     assert(cwist_file_open_confined(canonical_root, link_path) == -1);
     fd = open(secret_path, O_RDONLY);

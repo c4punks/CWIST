@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(__FreeBSD__)
+#include <sys/user.h>
+#endif
 #include <unistd.h>
 
 #ifndef PATH_MAX
@@ -17,7 +20,8 @@
 static inline bool cwist_file_path_is_inside(const char *path, const char *root) {
     if (!path || !root || root[0] == '\0') return false;
     size_t root_len = strlen(root);
-    if (root_len == 1 && root[0] == '/') return true;
+    while (root_len > 1 && root[root_len - 1] == '/') root_len--;
+    if (root_len == 1 && root[0] == '/') return path[0] == '/';
     return strncmp(path, root, root_len) == 0 &&
            (path[root_len] == '\0' || path[root_len] == '/');
 }
@@ -30,12 +34,24 @@ static inline bool cwist_file_fd_is_inside(int fd, const char *root) {
     ssize_t n = readlink(proc_path, actual, sizeof(actual) - 1);
     if (n < 0 || (size_t)n >= sizeof(actual) - 1) return false;
     actual[n] = '\0';
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || (defined(__NetBSD__) && defined(F_GETPATH))
     if (fcntl(fd, F_GETPATH, actual) != 0) return false;
-#elif defined(__FreeBSD__) || defined(__NetBSD__)
-    char dev_path[64];
-    snprintf(dev_path, sizeof(dev_path), "/dev/fd/%d", fd);
-    if (!realpath(dev_path, actual)) return false;
+#elif defined(__FreeBSD__)
+#if defined(F_KINFO)
+    struct kinfo_file kif;
+    memset(&kif, 0, sizeof(kif));
+    kif.kf_structsize = sizeof(kif);
+    if (fcntl(fd, F_KINFO, &kif) != 0) return false;
+    const char *nul = (const char *)memchr(kif.kf_path, '\0', sizeof(kif.kf_path));
+    if (!nul || nul == kif.kf_path) return false;
+    size_t len = (size_t)(nul - kif.kf_path);
+    if (len >= sizeof(actual)) return false;
+    memcpy(actual, kif.kf_path, len + 1);
+#elif defined(F_GETPATH)
+    if (fcntl(fd, F_GETPATH, actual) != 0) return false;
+#else
+    return false;
+#endif
 #else
     return false;
 #endif

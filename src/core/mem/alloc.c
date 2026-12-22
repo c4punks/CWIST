@@ -326,22 +326,30 @@ void *cwist_realloc(void *ptr, size_t new_size) {
     if (!g_owner_enabled) {
         void *res = realloc(ptr, actual);
         if (!res) {
-            if (was_registered) cwist_reg_ptr_sized(reg_owner, ptr, reg_size);
-            if (was_tracked) cwist_gc_scope_track(ptr);
+            if (was_registered)
+                cwist_reg_ptr_sized(reg_owner, ptr, reg_size);
+            else if (was_tracked)
+                cwist_gc_scope_track(ptr);
             return NULL;
         }
-        if (was_registered) cwist_reg_ptr_sized(reg_owner, res, actual);
-        if (was_tracked) cwist_gc_scope_track(res);
+        if (was_registered)
+            cwist_reg_ptr_sized(reg_owner, res, actual);
+        else if (was_tracked)
+            cwist_gc_scope_track(res);
         return res;
     }
     cwist_owner_realloc_args_t args = {.ptr = ptr, .size = actual, .result = NULL};
     if (!cwist_owner_call(CWIST_OWNER_REALLOC_FUNC, &args) || !args.result) {
-        if (was_registered) cwist_reg_ptr_sized(reg_owner, ptr, reg_size);
-        if (was_tracked) cwist_gc_scope_track(ptr);
+        if (was_registered)
+            cwist_reg_ptr_sized(reg_owner, ptr, reg_size);
+        else if (was_tracked)
+            cwist_gc_scope_track(ptr);
         return NULL;
     }
-    if (was_registered) cwist_reg_ptr_sized(reg_owner, args.result, actual);
-    if (was_tracked) cwist_gc_scope_track(args.result);
+    if (was_registered)
+        cwist_reg_ptr_sized(reg_owner, args.result, actual);
+    else if (was_tracked)
+        cwist_gc_scope_track(args.result);
     return args.result;
 }
 

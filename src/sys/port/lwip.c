@@ -130,6 +130,7 @@ struct cwist_lwip_conn {
     bool close_after_tx; /* Connection: close, error reply, or peer FIN */
     bool peer_closed;
     bool continue_sent;
+    bool continue_pending;
     bool in_use;
     uint16_t slot_index;
     u32_t last_active_ms;
@@ -435,6 +436,7 @@ static err_t conn_send(cwist_lwip_conn *c, const char *buf, size_t len, bool clo
 /* Serialize a bodyless-by-default error reply and close after it is sent. */
 static err_t conn_send_error(cwist_lwip_conn *c, int status) {
     c->rx_len = 0; /* the stream position is unknown past a framing error */
+    c->continue_pending = false;
     if (c->rx_pend) {
         pbuf_free(c->rx_pend);
         c->rx_pend = NULL;
@@ -515,17 +517,25 @@ static err_t conn_process(cwist_lwip_conn *c) {
         case FRAME_NEED_MORE:
             if (c->peer_closed) return conn_close(c); /* truncated request */
             if (expect_continue && !c->continue_sent) {
-                c->continue_sent = true;
 #ifdef CWIST_LWIP_TLS
                 if (c->ssl) { /* must go through the record layer, like any reply */
+                    c->continue_sent = true;
                     return conn_send(c, CWIST_LWIP_100_CONTINUE,
                                      sizeof(CWIST_LWIP_100_CONTINUE) - 1, false);
                 }
 #endif
-                if (tcp_write(c->pcb, CWIST_LWIP_100_CONTINUE, sizeof(CWIST_LWIP_100_CONTINUE) - 1,
-                              0) == ERR_OK) {
+                err_t cerr = tcp_write(c->pcb, CWIST_LWIP_100_CONTINUE,
+                                       sizeof(CWIST_LWIP_100_CONTINUE) - 1, 0);
+                if (cerr == ERR_OK) {
+                    c->continue_sent = true;
+                    c->continue_pending = false;
                     c->ack_skip += sizeof(CWIST_LWIP_100_CONTINUE) - 1;
                     tcp_output(c->pcb);
+                } else if (cerr == ERR_MEM) {
+                    c->continue_pending = true;
+                } else {
+                    conn_abort(c);
+                    return ERR_ABRT;
                 }
             }
             return ERR_OK;
@@ -536,6 +546,7 @@ static err_t conn_process(cwist_lwip_conn *c) {
     memmove(c->rx, c->rx + req_len, c->rx_len - req_len);
     c->rx_len -= req_len;
     c->continue_sent = false;
+    c->continue_pending = false;
     if (!req) return conn_send_error(c, CWIST_HTTP_BAD_REQUEST);
 
     cwist_http_response *res = cwist_http_response_create();
@@ -596,6 +607,12 @@ static err_t conn_process(cwist_lwip_conn *c) {
     if (c->stream_direct) {
         c->stream_off = 0;
         memcpy(c->tx_store, header_buf, header_len);
+#ifdef CWIST_LWIP_TLS
+        /* Under TLS, conn_send() drives tls_push() -> tls_tx_done() ->
+         * conn_stream_next() directly; do not touch plaintext ack_skip or
+         * advance the stream a second time here. */
+        if (c->ssl) return conn_send(c, c->tx_store, header_len, !keep);
+#endif
         c->ack_skip += header_len;
         err_t err = conn_send(c, c->tx_store, header_len, !keep);
         if (err != ERR_OK) return err;
@@ -769,7 +786,10 @@ static err_t on_sent(void *arg, struct tcp_pcb *pcb, u16_t len) {
     size_t skip = acked < c->ack_skip ? acked : c->ack_skip;
     c->ack_skip -= skip;
     acked -= skip;
-    if (!c->tx) return ERR_OK;
+    if (!c->tx) {
+        if (c->continue_pending) return conn_process(c);
+        return ERR_OK;
+    }
     c->tx_acked += acked;
     if (c->tx_acked < c->tx_len) {
         err_t err = conn_push(c);
@@ -877,6 +897,7 @@ static err_t on_poll(void *arg, struct tcp_pcb *pcb) {
     uint32_t timeout = c->srv->cfg.idle_timeout_ms;
     if (timeout && (u32_t)(sys_now() - c->last_active_ms) >= timeout) return conn_close(c);
     if (c->tx && c->tx_queued < c->tx_len) return conn_push(c); /* retry after ERR_MEM */
+    if (!c->tx && c->continue_pending) return conn_process(c);
 #ifdef CWIST_LWIP_TLS
     if (c->ssl) return tls_pump(c); /* refused ciphertext / a stalled handshake */
 #endif
@@ -1022,7 +1043,8 @@ cwist_lwip_server *cwist_lwip_listen(cwist_app *app, const cwist_lwip_config *cf
         tcp_close(pcb);
         goto fail;
     }
-    struct tcp_pcb *lpcb = tcp_listen_with_backlog(pcb, srv->cfg.max_conns);
+    u8_t backlog = srv->cfg.max_conns > 255u ? 255u : (u8_t)srv->cfg.max_conns;
+    struct tcp_pcb *lpcb = tcp_listen_with_backlog(pcb, backlog);
     if (!lpcb) {
         tcp_close(pcb);
         goto fail;
