@@ -22,10 +22,10 @@
 #include <unistd.h>
 
 #ifdef CWIST_TEST_WRAP
-static int fail_alloc;
+static atomic_int fail_alloc;
 void *__real_cwist_alloc(size_t size);
 void *__wrap_cwist_alloc(size_t size) {
-    if (fail_alloc) return NULL;
+    if (atomic_load_explicit(&fail_alloc, memory_order_acquire)) return NULL;
     return __real_cwist_alloc(size);
 }
 #endif
@@ -769,10 +769,10 @@ static void test_unary_allocation_failure(uint16_t port_a) {
     uint8_t *req = build_request("hi", &req_len);
     uint8_t *response = NULL;
     size_t response_len = 0;
-    fail_alloc = 1;
+    atomic_store_explicit(&fail_alloc, 1, memory_order_release);
     cwist_grpc_status_t status = cwist_grpc_channel_unary(ch, "/cwist.test.Bk/Who", req, req_len,
                                                           1000, &response, &response_len, NULL);
-    fail_alloc = 0;
+    atomic_store_explicit(&fail_alloc, 0, memory_order_release);
     assert(status == CWIST_GRPC_INTERNAL);
     assert(response == NULL && response_len == 0);
     cwist_free(req);
