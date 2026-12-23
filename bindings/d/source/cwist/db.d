@@ -37,6 +37,16 @@ private ubyte[] takeMalloc(ubyte* p, size_t n) @system
     return p[0 .. n].dup;
 }
 
+/// Converts a slice of D strings into C parameter pointers (null stays SQL NULL).
+private const(char)*[] sqlParams(scope const(string)[] params) @trusted
+{
+    enforceCwist(params.length <= cast(size_t) int.max, "too many query parameters");
+    auto out_ = new const(char)*[params.length];
+    foreach (i, p; params)
+        out_[i] = czOpt(p);
+    return out_;
+}
+
 // --- SQLite --------------------------------------------------------------------------------
 
 /**
@@ -114,6 +124,14 @@ struct Db
         check(cwist_db_exec(live(), cz(sql)), "SQL failed");
     }
 
+    /// Runs a parameterized statement (`?` placeholders) that returns no rows. Null elements bind SQL NULL.
+    void execParams(scope const(char)[] sql, scope const(string)[] params) @trusted
+    {
+        auto cparams = sqlParams(params);
+        check(cwist_db_exec_params(live(), cz(sql), cast(int) params.length,
+                cparams.length ? cparams.ptr : null), "SQL failed");
+    }
+
     /**
      * Runs a query and returns an array of row objects. Every non-NULL
      * value is a JSON string whatever its column type; NULL is JSON null.
@@ -122,6 +140,16 @@ struct Db
     {
         cJSON* rows;
         check(cwist_db_query(live(), cz(sql), &rows), "SQL query failed");
+        return takeJson(rows);
+    }
+
+    /// Runs a parameterized query (`?` placeholders) and returns an array of row objects. Null elements bind SQL NULL.
+    JSONValue queryParams(scope const(char)[] sql, scope const(string)[] params) @trusted
+    {
+        auto cparams = sqlParams(params);
+        cJSON* rows;
+        check(cwist_db_query_params(live(), cz(sql), cast(int) params.length,
+                cparams.length ? cparams.ptr : null, &rows), "SQL query failed");
         return takeJson(rows);
     }
 
@@ -283,11 +311,29 @@ struct DbPool
         check(cwist_db_pool_exec(live(), cz(sql)), "SQL failed");
     }
 
+    /// `Db.execParams` on a pooled connection.
+    void execParams(scope const(char)[] sql, scope const(string)[] params) @trusted
+    {
+        auto cparams = sqlParams(params);
+        check(cwist_db_pool_exec_params(live(), cz(sql), cast(int) params.length,
+                cparams.length ? cparams.ptr : null), "SQL failed");
+    }
+
     /// `Db.query` on a pooled connection.
     JSONValue query(scope const(char)[] sql) @trusted
     {
         cJSON* rows;
         check(cwist_db_pool_query(live(), cz(sql), &rows), "SQL query failed");
+        return takeJson(rows);
+    }
+
+    /// `Db.queryParams` on a pooled connection.
+    JSONValue queryParams(scope const(char)[] sql, scope const(string)[] params) @trusted
+    {
+        auto cparams = sqlParams(params);
+        cJSON* rows;
+        check(cwist_db_pool_query_params(live(), cz(sql), cast(int) params.length,
+                cparams.length ? cparams.ptr : null, &rows), "SQL query failed");
         return takeJson(rows);
     }
 
@@ -663,14 +709,12 @@ private mixin template SqlClient(alias isConnected, alias execFn, alias execPara
         return cstr(lastErrorFn(live())).idup;
     }
 
-    /// Disconnects. Idempotent.
+    /// Disconnects an owned handle; a borrowed pool view is only cleared. Idempotent.
     void close() @trusted
     {
-        if (raw !is null)
-        {
+        if (raw !is null && !borrowed)
             disconnect(raw);
-            raw = null;
-        }
+        raw = null;
     }
 }
 
@@ -681,6 +725,7 @@ private mixin template SqlClient(alias isConnected, alias execFn, alias execPara
 struct Postgres
 {
     private cwist_pg_t* raw;
+    private bool borrowed;
 
     /// Connects with a key/value string or a `postgresql://` URI. Throws on failure.
     static Postgres connect(scope const(char)[] conninfo) @trusted
@@ -692,8 +737,130 @@ struct Postgres
         return p;
     }
 
+    cwist_pg_t* ptr() @safe pure nothrow @nogc
+    {
+        return raw;
+    }
+
+    /// Checks server liveness (returns false when closed or unreachable).
+    bool ping() @trusted
+    {
+        return raw !is null && cwist_pg_ping(raw);
+    }
+
+    /// Sets the per-query timeout in milliseconds (<= 0 restores the 30000 ms default).
+    ref Postgres timeout(int ms) return @trusted
+    {
+        cwist_pg_set_timeout_ms(live(), ms);
+        return this;
+    }
+
     mixin SqlClient!(cwist_pg_is_connected, cwist_pg_exec, cwist_pg_exec_params, cwist_pg_begin, cwist_pg_commit,
             cwist_pg_rollback, cwist_pg_last_error, cwist_pg_disconnect, "PostgreSQL");
+}
+
+/// A PostgreSQL connection checked out of a `PostgresPool`; returns to the pool on destruction.
+struct PooledPostgres
+{
+    Postgres pg;
+    alias pg this;
+    private cwist_pg_pool_t* pool;
+
+    @disable this(this);
+
+    ~this() @trusted
+    {
+        release();
+    }
+
+    /// Returns the connection to the pool. Idempotent.
+    void release() @trusted
+    {
+        if (pg.raw !is null && pool !is null)
+            cwist_pg_pool_release(pool, pg.raw);
+        pg.raw = null;
+        pool = null;
+    }
+}
+
+/**
+ * A thread-safe pool of PostgreSQL connections. Non-copyable.
+ * Release all leased `PooledPostgres` handles before destroying the pool.
+ */
+struct PostgresPool
+{
+    private cwist_pg_pool_t* raw;
+
+    @disable this(this);
+
+    static PostgresPool create(scope const(char)[] conninfo, size_t size) @trusted
+    {
+        PostgresPool p;
+        p.raw = cwist_pg_pool_create(cz(conninfo), size);
+        if (p.raw is null)
+            throw new CwistException("cannot create PostgreSQL pool");
+        return p;
+    }
+
+    ~this() @trusted
+    {
+        close();
+    }
+
+    cwist_pg_pool_t* ptr() @safe pure nothrow @nogc
+    {
+        return raw;
+    }
+
+    bool isNull() const @safe pure nothrow @nogc
+    {
+        return raw is null;
+    }
+
+    private cwist_pg_pool_t* live() @safe
+    {
+        if (raw is null)
+            throw new CwistException("PostgreSQL pool is closed");
+        return raw;
+    }
+
+    /// Checks out a connection, blocking until one is free.
+    PooledPostgres acquire() @trusted
+    {
+        PooledPostgres l;
+        l.pg.raw = cwist_pg_pool_acquire(live());
+        if (l.pg.raw is null)
+            throw new CwistException("cannot acquire a pooled PostgreSQL connection");
+        l.pg.borrowed = true;
+        l.pool = raw;
+        return l;
+    }
+
+    /// Runs a SQL statement on a pooled connection.
+    void exec(scope const(char)[] sql) @trusted
+    {
+        check(cwist_pg_pool_exec(live(), cz(sql)), "PostgreSQL pool exec failed");
+    }
+
+    /// Runs a parameterized query on a pooled connection and returns an array of row objects.
+    JSONValue query(scope const(char)[] sql, scope const(string)[] params = null) @trusted
+    {
+        auto cparams = sqlParams(params);
+        cJSON* rows;
+        check(cwist_pg_pool_exec_params(live(), cz(sql), cast(int) params.length,
+                cparams.length ? cparams.ptr : null, &rows), "PostgreSQL pool query failed");
+        return takeJson(rows);
+    }
+
+    /// Destroys the pool after all leased connections return. Idempotent.
+    void close() @trusted
+    {
+        if (raw !is null)
+        {
+            cwist_pg_pool_destroy(raw);
+            raw = null;
+        }
+    }
 }
 
 /**
@@ -703,6 +870,7 @@ struct Postgres
 struct MySql
 {
     private cwist_mysql_t* raw;
+    private bool borrowed;
 
     /// Connects with a key/value string or a `mysql://` URI. Throws on failure.
     static MySql connect(scope const(char)[] conninfo) @trusted
@@ -714,8 +882,123 @@ struct MySql
         return m;
     }
 
+    cwist_mysql_t* ptr() @safe pure nothrow @nogc
+    {
+        return raw;
+    }
+
+    /// Checks server liveness (returns false when closed or unreachable).
+    bool ping() @trusted
+    {
+        return raw !is null && cwist_mysql_ping(raw);
+    }
+
     mixin SqlClient!(cwist_mysql_is_connected, cwist_mysql_exec, cwist_mysql_exec_params, cwist_mysql_begin,
             cwist_mysql_commit, cwist_mysql_rollback, cwist_mysql_last_error, cwist_mysql_disconnect, "MySQL");
+}
+
+/// A MySQL/MariaDB connection checked out of a `MySqlPool`; returns to the pool on destruction.
+struct PooledMySql
+{
+    MySql mysql;
+    alias mysql this;
+    private cwist_mysql_pool_t* pool;
+
+    @disable this(this);
+
+    ~this() @trusted
+    {
+        release();
+    }
+
+    /// Returns the connection to the pool. Idempotent.
+    void release() @trusted
+    {
+        if (mysql.raw !is null && pool !is null)
+            cwist_mysql_pool_release(pool, mysql.raw);
+        mysql.raw = null;
+        pool = null;
+    }
+}
+
+/**
+ * A thread-safe pool of MySQL/MariaDB connections. Non-copyable.
+ * Release all leased `PooledMySql` handles before destroying the pool.
+ */
+struct MySqlPool
+{
+    private cwist_mysql_pool_t* raw;
+
+    @disable this(this);
+
+    static MySqlPool create(scope const(char)[] conninfo, size_t size) @trusted
+    {
+        MySqlPool p;
+        p.raw = cwist_mysql_pool_create(cz(conninfo), size);
+        if (p.raw is null)
+            throw new CwistException("cannot create MySQL pool");
+        return p;
+    }
+
+    ~this() @trusted
+    {
+        close();
+    }
+
+    cwist_mysql_pool_t* ptr() @safe pure nothrow @nogc
+    {
+        return raw;
+    }
+
+    bool isNull() const @safe pure nothrow @nogc
+    {
+        return raw is null;
+    }
+
+    private cwist_mysql_pool_t* live() @safe
+    {
+        if (raw is null)
+            throw new CwistException("MySQL pool is closed");
+        return raw;
+    }
+
+    /// Checks out a connection, blocking until one is free.
+    PooledMySql acquire() @trusted
+    {
+        PooledMySql l;
+        l.mysql.raw = cwist_mysql_pool_acquire(live());
+        if (l.mysql.raw is null)
+            throw new CwistException("cannot acquire a pooled MySQL connection");
+        l.mysql.borrowed = true;
+        l.pool = raw;
+        return l;
+    }
+
+    /// Runs a SQL statement on a pooled connection.
+    void exec(scope const(char)[] sql) @trusted
+    {
+        check(cwist_mysql_pool_exec(live(), cz(sql)), "MySQL pool exec failed");
+    }
+
+    /// Runs a parameterized query on a pooled connection and returns an array of row objects.
+    JSONValue query(scope const(char)[] sql, scope const(string)[] params = null) @trusted
+    {
+        auto cparams = sqlParams(params);
+        cJSON* rows;
+        check(cwist_mysql_pool_exec_params(live(), cz(sql), cast(int) params.length,
+                cparams.length ? cparams.ptr : null, &rows), "MySQL pool query failed");
+        return takeJson(rows);
+    }
+
+    /// Destroys the pool after all leased connections return. Idempotent.
+    void close() @trusted
+    {
+        if (raw !is null)
+        {
+            cwist_mysql_pool_destroy(raw);
+            raw = null;
+        }
+    }
 }
 
 /// A database server detected by its wire protocol.
@@ -1109,6 +1392,10 @@ unittest
     auto d = Db.open(":memory:");
     d.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, note TEXT)");
     d.exec("INSERT INTO t(name) VALUES ('a'), ('b')");
+    d.execParams("INSERT INTO t(name, note) VALUES (?, ?)", ["param's", null]);
+    auto paramRows = d.queryParams("SELECT name, note FROM t WHERE name = ?", ["param's"]);
+    assert(paramRows.array.length == 1 && paramRows[0]["name"].str == "param's" && paramRows[0]["note"].isNull);
+    d.execParams("DELETE FROM t WHERE name = ?", ["param's"]);
     auto rows = d.query("SELECT id, name, note FROM t ORDER BY id");
     assert(rows.array.length == 2 && rows[0]["id"].str == "1" && rows[1]["name"].str == "b" && rows[0]["note"].isNull);
     assert(throws({ d.exec("NOT SQL"); }));
@@ -1168,7 +1455,9 @@ unittest
     auto pool = DbPool.create(buildPath(dir, "pool.db"), 2);
     pool.exec("CREATE TABLE p(v TEXT)");
     pool.exec("INSERT INTO p VALUES ('x')");
+    pool.execParams("INSERT INTO p VALUES (?)", ["y"]);
     assert(pool.query("SELECT v FROM p")[0]["v"].str == "x");
+    assert(pool.queryParams("SELECT v FROM p WHERE v = ?", ["y"])[0]["v"].str == "y");
     {
         auto a = pool.acquire();
         auto b = pool.acquire();
@@ -1218,11 +1507,26 @@ unittest
     assert(throws({ auto pg = Postgres.connect("host=127.0.0.1 port=1 dbname=x connect_timeout=1"); }));
     assert(throws({ auto my = MySql.connect("host=127.0.0.1 port=1 user=root dbname=x connect_timeout=1"); }));
     Postgres none;
-    assert(!none.connected && none.isNull);
+    assert(!none.connected && none.isNull && !none.ping);
     assert(throws({ none.exec("SELECT 1"); }));
+    assert(throws({ none.timeout(1000); }));
+    assert(throws({ auto pgp = PostgresPool.create("host=127.0.0.1 port=1 dbname=x connect_timeout=1", 0); }));
+    PostgresPool noPgPool;
+    assert(noPgPool.isNull);
+    assert(throws({ noPgPool.acquire(); }));
+    assert(throws({ noPgPool.exec("SELECT 1"); }));
+    assert(throws({ noPgPool.query("SELECT $1", ["1"]); }));
+    noPgPool.close();
     MySql none2;
-    assert(!none2.connected);
+    assert(!none2.connected && !none2.ping);
     assert(throws({ none2.query("SELECT ?", ["1"]); }));
+    assert(throws({ auto myp = MySqlPool.create("host=127.0.0.1 port=1 user=root dbname=x connect_timeout=1", 0); }));
+    MySqlPool noMyPool;
+    assert(noMyPool.isNull);
+    assert(throws({ noMyPool.acquire(); }));
+    assert(throws({ noMyPool.exec("SELECT 1"); }));
+    assert(throws({ noMyPool.query("SELECT ?", ["1"]); }));
+    noMyPool.close();
 }
 
 unittest

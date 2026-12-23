@@ -75,6 +75,19 @@ struct JwtClaims
     {
         return get(key);
     }
+
+    /**
+     * Validates standard registered claims ("iss", "aud", "sub"). Any
+     * parameter passed as null skips validation for that claim. Throws on
+     * a failed verification result or after `close`.
+     */
+    bool checkClaims(scope const(char)[] expectedIss = null, scope const(char)[] expectedAud = null,
+            scope const(char)[] expectedSub = null) @trusted
+    {
+        if (raw is null)
+            throw new CwistException("no JWT claims (verification failed or closed)");
+        return cwist_jwt_claims_check(raw, czOpt(expectedIss), czOpt(expectedAud), czOpt(expectedSub));
+    }
 }
 
 private JwtClaims claims(cwist_jwt_claims* p) @safe
@@ -139,9 +152,16 @@ string jwtSignEs256(scope const(char)[] payloadJson, scope const(char)[] pemPriv
 }
 
 /// Verifies an ES256 token against a PEM EC P-256 public (or private) key.
-JwtClaims jwtVerifyEs256(scope const(char)[] token, scope const(char)[] pemKey) @trusted
+/// `leewaySeconds` tolerates exp/nbf clock skew.
+JwtClaims jwtVerifyEs256(scope const(char)[] token, scope const(char)[] pemKey, long leewaySeconds = 0) @trusted
 {
-    return claims(cwist_jwt_verify_es256(cz(token), cz(pemKey)));
+    import core.stdc.config : c_long;
+
+    auto t = cz(token);
+    auto k = cz(pemKey);
+    if (leewaySeconds == 0)
+        return claims(cwist_jwt_verify_es256(t, k));
+    return claims(cwist_jwt_verify_es256_with_leeway(t, k, cast(c_long) seconds(leewaySeconds, "leeway")));
 }
 
 /// Signs with EdDSA; `pemPrivateKey` is a PEM Ed25519 private key.
@@ -157,9 +177,33 @@ string jwtSignEd25519(scope const(char)[] payloadJson, scope const(char)[] pemPr
 }
 
 /// Verifies an EdDSA token against a PEM Ed25519 public (or private) key.
-JwtClaims jwtVerifyEd25519(scope const(char)[] token, scope const(char)[] pemKey) @trusted
+/// `leewaySeconds` tolerates exp/nbf clock skew.
+JwtClaims jwtVerifyEd25519(scope const(char)[] token, scope const(char)[] pemKey, long leewaySeconds = 0) @trusted
 {
-    return claims(cwist_jwt_verify_ed25519(cz(token), cz(pemKey)));
+    import core.stdc.config : c_long;
+
+    auto t = cz(token);
+    auto k = cz(pemKey);
+    if (leewaySeconds == 0)
+        return claims(cwist_jwt_verify_ed25519(t, k));
+    return claims(cwist_jwt_verify_ed25519_with_leeway(t, k, cast(c_long) seconds(leewaySeconds, "leeway")));
+}
+
+/// Signs with RS256 (RSASSA-PKCS1-v1_5 using SHA-256); `pemPrivateKey` is a PEM RSA private key.
+string jwtSignRs256(scope const(char)[] payloadJson, scope const(char)[] pemPrivateKey, long expSeconds = 0) @trusted
+{
+    import core.stdc.config : c_long;
+
+    auto p = cwist_jwt_sign_rs256(cz(payloadJson), cz(pemPrivateKey), cast(c_long) seconds(expSeconds, "expiry"));
+    if (p is null)
+        throw new CwistException("cwist_jwt_sign_rs256 failed");
+    return takeCString(p);
+}
+
+/// Verifies an RS256 token against a PEM RSA public (or private) key.
+JwtClaims jwtVerifyRs256(scope const(char)[] token, scope const(char)[] pemKey) @trusted
+{
+    return claims(cwist_jwt_verify_rs256(cz(token), cz(pemKey)));
 }
 
 /**
@@ -245,11 +289,16 @@ unittest
     import std.algorithm.searching : count;
 
     enum secret = "0123456789abcdef0123456789abcdef";
-    const token = jwtSign(`{"sub":"42","role":"admin","n":7}`, secret, 60);
+    const token = jwtSign(`{"iss":"cwist","aud":"api","sub":"42","role":"admin","n":7}`, secret, 60);
     assert(token.count('.') == 2);
     {
         auto c = jwtVerify(token, secret);
         assert(c.valid && !c.isNull && c["sub"] == "42" && c.get("role") == "admin" && c["missing"] is null);
+        assert(c.checkClaims("cwist", "api", "42"));
+        assert(c.checkClaims(null, null, "42"));
+        assert(!c.checkClaims("other", null, null));
+        assert(!c.checkClaims(null, "other", null));
+        assert(!c.checkClaims(null, null, "other"));
         assert(c["exp"] is null && c["n"] is null); // get reads string claims only
         auto all = c.json;
         assert(all["sub"].str == "42" && all["n"].integer == 7 && all["exp"].integer > all["iat"].integer);
@@ -301,13 +350,15 @@ unittest
     scope (exit)
         rmdirRecurse(dir);
     const ec = buildPath(dir, "ec.pem"), ecPub = buildPath(dir, "ec.pub"), ed = buildPath(dir, "ed.pem"),
-        edPub = buildPath(dir, "ed.pub");
+        edPub = buildPath(dir, "ed.pub"), rsa = buildPath(dir, "rsa.pem"), rsaPub = buildPath(dir, "rsa.pub");
     bool made;
     try
         made = execute(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", ec]).status == 0
             && execute(["openssl", "ec", "-in", ec, "-pubout", "-out", ecPub]).status == 0
             && execute(["openssl", "genpkey", "-algorithm", "ed25519", "-out", ed]).status == 0
-            && execute(["openssl", "pkey", "-in", ed, "-pubout", "-out", edPub]).status == 0;
+            && execute(["openssl", "pkey", "-in", ed, "-pubout", "-out", edPub]).status == 0
+            && execute(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", rsa]).status == 0
+            && execute(["openssl", "pkey", "-in", rsa, "-pubout", "-out", rsaPub]).status == 0;
     catch (Exception)
         made = false;
     if (!made)
@@ -315,18 +366,26 @@ unittest
         // Without keys only the failure paths can run.
         assert(throws({ jwtSignEs256(`{"a":1}`, "not a key"); }));
         assert(throws({ jwtSignEd25519(`{"a":1}`, "not a key"); }));
+        assert(throws({ jwtSignRs256(`{"a":1}`, "not a key"); }));
         return;
     }
     const es = jwtSignEs256(`{"sub":"es"}`, readText(ec), "key-1", 60);
     auto c1 = jwtVerifyEs256(es, readText(ecPub));
     assert(c1.valid && c1["sub"] == "es");
+    assert(jwtVerifyEs256(es, readText(ecPub), 30).valid);
     assert(!jwtVerifyEs256(es, readText(edPub)).valid);
     assert(!jwtVerify(es, readText(ecPub)).valid); // no algorithm confusion
     const eddsa = jwtSignEd25519(`{"sub":"ed"}`, readText(ed), null, 60);
     auto c2 = jwtVerifyEd25519(eddsa, readText(edPub));
     assert(c2.valid && c2["sub"] == "ed");
+    assert(jwtVerifyEd25519(eddsa, readText(edPub), 30).valid);
     assert(!jwtVerifyEd25519(es, readText(edPub)).valid);
     assert(!jwtVerifyEs256(eddsa, readText(ecPub)).valid);
+    const rs = jwtSignRs256(`{"sub":"rs"}`, readText(rsa), 60);
+    auto c3 = jwtVerifyRs256(rs, readText(rsaPub));
+    assert(c3.valid && c3["sub"] == "rs");
+    assert(!jwtVerifyRs256(es, readText(rsaPub)).valid);
     assert(throws({ jwtSignEs256(`{"a":1}`, readText(ed)); }));
     assert(throws({ jwtSignEd25519(`{"a":1}`, "not a key"); }));
+    assert(throws({ jwtSignRs256(`{"a":1}`, "not a key"); }));
 }
