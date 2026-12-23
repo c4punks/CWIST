@@ -199,7 +199,9 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   `metrics::inc`, `add`, `set`, `observe`, `load`, `reset`,
   `render_prometheus`.
 * The health registry owns a probe closure and drops it when the probe is
-  unregistered or replaced, after a running evaluation has finished.
+  unregistered or replaced, after any active evaluation finishes.
+  For a plain function, `register_fn` copies the name. If the name is a
+  static UTF-8 C string, `register_static_fn` can borrow it without allocation.
 
 ### Realtime
 
