@@ -14,12 +14,15 @@
 #include <openssl/hpke.h>
 #endif
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
 
@@ -41,32 +44,49 @@ static bool cwist_ech_path_is_safe(const char *path) {
     return true;
 }
 
-static bool cwist_ech_read_file(const char *path, uint8_t **out_buf, size_t *out_len) {
+static bool cwist_ech_read_fd(int fd, uint8_t **out_buf, size_t *out_len) {
     *out_buf = NULL;
     *out_len = 0;
-    struct stat st;
-    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
-    if (st.st_size <= 0 || (uint64_t)st.st_size > CWIST_ECH_MAX_FILE_BYTES) return false;
+    if (fd < 0) return false;
 
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return false;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    if (st.st_size <= 0 || (uint64_t)st.st_size > CWIST_ECH_MAX_FILE_BYTES) return false;
 
     size_t sz = (size_t)st.st_size;
     uint8_t *buf = (uint8_t *)cwist_alloc(sz);
-    if (!buf) {
-        fclose(fp);
-        return false;
+    if (!buf) return false;
+
+    size_t total = 0;
+    while (total < sz) {
+        ssize_t n = read(fd, buf + total, sz - total);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            OPENSSL_cleanse(buf, sz);
+            cwist_free(buf);
+            return false;
+        }
+        if (n == 0) {
+            OPENSSL_cleanse(buf, sz);
+            cwist_free(buf);
+            return false;
+        }
+        total += (size_t)n;
     }
-    size_t got = fread(buf, 1, sz, fp);
-    fclose(fp);
-    if (got != sz) {
-        OPENSSL_cleanse(buf, sz);
-        cwist_free(buf);
-        return false;
-    }
+
     *out_buf = buf;
     *out_len = sz;
     return true;
+}
+
+static bool cwist_ech_read_file(const char *path, uint8_t **out_buf, size_t *out_len) {
+    *out_buf = NULL;
+    *out_len = 0;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    bool ok = cwist_ech_read_fd(fd, out_buf, out_len);
+    close(fd);
+    return ok;
 }
 
 static const EVP_HPKE_KEM *cwist_ech_kem_for_config(const uint8_t *cfg, size_t cfg_len) {
@@ -165,37 +185,51 @@ cwist_error_t cwist_app_use_ech(cwist_app *app, const char *ech_key, const char 
         return err;
     }
 
-    struct stat st;
     size_t loaded = 0;
-    if (stat(ech_dir, &st) == 0 && S_ISREG(st.st_mode)) {
-        uint8_t *cfg_buf = NULL;
-        size_t cfg_len = 0;
-        if (cwist_ech_read_file(ech_dir, &cfg_buf, &cfg_len)) {
-            if (cwist_ech_add_config_blob(keys, cfg_buf, cfg_len, priv_buf, priv_len)) {
-                loaded++;
-            }
-            cwist_free(cfg_buf);
-        }
-    } else if (stat(ech_dir, &st) == 0 && S_ISDIR(st.st_mode)) {
-        DIR *dir = opendir(ech_dir);
-        if (dir) {
-            struct dirent *ent;
-            while ((ent = readdir(dir)) != NULL) {
-                if (ent->d_name[0] == '.') continue;
-                if (!cwist_ech_has_config_ext(ent->d_name)) continue;
-                char full_path[PATH_MAX];
-                int n = snprintf(full_path, sizeof(full_path), "%s/%s", ech_dir, ent->d_name);
-                if (n <= 0 || (size_t)n >= sizeof(full_path)) continue;
+    int target_fd = open(ech_dir, O_RDONLY | O_CLOEXEC);
+    if (target_fd >= 0) {
+        struct stat st;
+        if (fstat(target_fd, &st) == 0) {
+            if (S_ISREG(st.st_mode)) {
                 uint8_t *cfg_buf = NULL;
                 size_t cfg_len = 0;
-                if (cwist_ech_read_file(full_path, &cfg_buf, &cfg_len)) {
+                if (cwist_ech_read_fd(target_fd, &cfg_buf, &cfg_len)) {
                     if (cwist_ech_add_config_blob(keys, cfg_buf, cfg_len, priv_buf, priv_len)) {
                         loaded++;
                     }
                     cwist_free(cfg_buf);
                 }
+                close(target_fd);
+            } else if (S_ISDIR(st.st_mode)) {
+                DIR *dir = fdopendir(target_fd);
+                if (!dir) {
+                    close(target_fd);
+                } else {
+                    int dfd = dirfd(dir);
+                    struct dirent *ent;
+                    while ((ent = readdir(dir)) != NULL) {
+                        if (ent->d_name[0] == '.') continue;
+                        if (!cwist_ech_has_config_ext(ent->d_name)) continue;
+                        int ent_fd = openat(dfd, ent->d_name, O_RDONLY | O_CLOEXEC);
+                        if (ent_fd < 0) continue;
+                        uint8_t *cfg_buf = NULL;
+                        size_t cfg_len = 0;
+                        if (cwist_ech_read_fd(ent_fd, &cfg_buf, &cfg_len)) {
+                            if (cwist_ech_add_config_blob(keys, cfg_buf, cfg_len, priv_buf,
+                                                          priv_len)) {
+                                loaded++;
+                            }
+                            cwist_free(cfg_buf);
+                        }
+                        close(ent_fd);
+                    }
+                    closedir(dir);
+                }
+            } else {
+                close(target_fd);
             }
-            closedir(dir);
+        } else {
+            close(target_fd);
         }
     }
 
