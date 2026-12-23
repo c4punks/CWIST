@@ -19,12 +19,23 @@
 
 #define CWIST_SSE_SEND_TIMEOUT_MS 5000
 
+typedef enum {
+    SSE_TRANSPORT_H1 = 0,
+    SSE_TRANSPORT_H2 = 1,
+    SSE_TRANSPORT_H3 = 2,
+} sse_transport_t;
+
 struct cwist_sse_stream {
-    atomic_int fd; /* Owned by the stream (closed when refs drops to 0); -1 for HEAD. */
+    sse_transport_t transport;
+    atomic_int fd; /* Owned by the stream (closed when refs drops to 0); -1 for HEAD / H2 / H3. */
     cwist_https_connection
         *https_conn; /* Owned TLS connection when live over HTTPS; NULL for cleartext. */
     bool owns_https_conn; /* True: close via cwist_https_close_connection(); false: detached shell.
                            */
+    struct cwist_h2_sse_handle *h2_handle;
+#ifdef CWIST_HTTP3
+    struct cwist_h3_sse_handle *h3_handle;
+#endif
     atomic_int closed;
     atomic_int closing;
     atomic_int refs;
@@ -293,6 +304,14 @@ static bool sse_req_is_h1(const cwist_http_request *req) {
 /* Caller holds stream->mutex. */
 static int sse_stream_write_locked(cwist_sse_stream_t *stream, const char *data, size_t len) {
     if (atomic_load_explicit(&stream->closed, memory_order_acquire)) return -1;
+    if (stream->transport == SSE_TRANSPORT_H2) {
+        return cwist_h2_sse_send(stream->h2_handle, data, len);
+    }
+#ifdef CWIST_HTTP3
+    if (stream->transport == SSE_TRANSPORT_H3) {
+        return cwist_h3_sse_send(stream->h3_handle, data, len);
+    }
+#endif
     if (stream->https_conn) {
         return cwist_https_write_raw(stream->https_conn, data, len) == 0 ? 0 : -1;
     }
@@ -333,8 +352,59 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
      * actual connection lifetime (#1867). */
     static const char headers[] =
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n";
-    if (!req || req->upgraded || !sse_req_is_h1(req)) return NULL;
+    if (!req || req->upgraded) return NULL;
     const bool head_only = req->method == CWIST_HTTP_HEAD;
+
+    /* Live SSE over HTTP/2: queue response HEADERS (END_STREAM = head_only)
+     * and stream DATA frames on the HTTP/2 connection thread without HTTP/1.1
+     * hop-by-hop headers. */
+    if (req->h2_queue && req->stream_id != 0) {
+        cwist_sse_stream_t *stream = cwist_alloc(sizeof(*stream));
+        if (!stream) return NULL;
+        memset(stream, 0, sizeof(*stream));
+        struct cwist_h2_sse_handle *h2h = cwist_h2_sse_open(req, head_only);
+        if (!h2h) {
+            cwist_free(stream);
+            return NULL;
+        }
+        stream->transport = SSE_TRANSPORT_H2;
+        stream->h2_handle = h2h;
+        atomic_init(&stream->fd, -1);
+        atomic_init(&stream->closed, head_only ? 1 : 0);
+        atomic_init(&stream->closing, 0);
+        atomic_init(&stream->refs, 1);
+        pthread_mutex_init(&stream->mutex, NULL);
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(stream);
+        req->upgraded = true;
+        return stream;
+    }
+
+#ifdef CWIST_HTTP3
+    /* Live SSE over HTTP/3: bind a stream-backed chunk pusher to the active
+     * HTTP/3 stream and emit response headers without hop-by-hop fields. */
+    if (cwist_h3_sse_is_active_req(req)) {
+        cwist_sse_stream_t *stream = cwist_alloc(sizeof(*stream));
+        if (!stream) return NULL;
+        memset(stream, 0, sizeof(*stream));
+        struct cwist_h3_sse_handle *h3h = cwist_h3_sse_open(req, head_only);
+        if (!h3h) {
+            cwist_free(stream);
+            return NULL;
+        }
+        stream->transport = SSE_TRANSPORT_H3;
+        stream->h3_handle = h3h;
+        atomic_init(&stream->fd, -1);
+        atomic_init(&stream->closed, head_only ? 1 : 0);
+        atomic_init(&stream->closing, 0);
+        atomic_init(&stream->refs, 1);
+        pthread_mutex_init(&stream->mutex, NULL);
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(stream);
+        req->upgraded = true;
+        return stream;
+    }
+#endif
+
+    if (!sse_req_is_h1(req)) return NULL;
     cwist_https_connection *https = (cwist_https_connection *)req->https_conn;
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     /* Allocate first: once the head is on the wire the request must be
@@ -541,6 +611,26 @@ void cwist_sse_stream_close(cwist_sse_stream_t *stream) {
     if (!stream) return;
     if (atomic_exchange_explicit(&stream->closing, 1, memory_order_acq_rel)) return;
     atomic_store_explicit(&stream->closed, 1, memory_order_release);
+    if (stream->transport == SSE_TRANSPORT_H2) {
+        pthread_mutex_lock(&stream->mutex);
+        struct cwist_h2_sse_handle *h2h = stream->h2_handle;
+        stream->h2_handle = NULL;
+        pthread_mutex_unlock(&stream->mutex);
+        cwist_h2_sse_close(h2h);
+        sse_stream_release(stream);
+        return;
+    }
+#ifdef CWIST_HTTP3
+    if (stream->transport == SSE_TRANSPORT_H3) {
+        pthread_mutex_lock(&stream->mutex);
+        struct cwist_h3_sse_handle *h3h = stream->h3_handle;
+        stream->h3_handle = NULL;
+        pthread_mutex_unlock(&stream->mutex);
+        cwist_h3_sse_close(h3h);
+        sse_stream_release(stream);
+        return;
+    }
+#endif
     int fd = atomic_load_explicit(&stream->fd, memory_order_acquire);
     if (stream->https_conn) {
         /* When no sender holds the mutex, let SSL_shutdown() emit close_notify
