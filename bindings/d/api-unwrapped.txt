@@ -179,8 +179,10 @@ cwist_db_query_params: new v4.7 API; wrapper pending
 cwist_graphql_ws_set_auth_cb: new v4.7 API; wrapper pending
 cwist_healthz_add_probe_ex: new v4.7 API; wrapper pending
 cwist_healthz_check_kind: new v4.7 API; wrapper pending
+cwist_http_client_get_pool_size: new v4.7 API; wrapper pending
 cwist_http_client_set_client_cert: new v4.7 API; wrapper pending
 cwist_http_client_set_connect_timeout_ms: new v4.7 API; wrapper pending
+cwist_http_client_set_pool_size: new v4.7 API; wrapper pending
 cwist_http_client_set_proxy: new v4.7 API; wrapper pending
 cwist_job_queue_enqueue_delayed: new v4.7 API; wrapper pending
 cwist_job_queue_extend_lease: new v4.7 API; wrapper pending
@@ -214,6 +216,7 @@ cwist_pg_pool_exec: new v4.7 API; wrapper pending
 cwist_pg_pool_exec_params: new v4.7 API; wrapper pending
 cwist_pg_pool_release: new v4.7 API; wrapper pending
 cwist_pg_set_timeout_ms: new v4.7 API; wrapper pending
+cwist_proxy_route_add_upstream: new v4.7 API; wrapper pending
 cwist_query_map_get_all: new v4.7 API; wrapper pending
 cwist_redis_pool_set_auth: new v4.7 API; wrapper pending
 cwist_redis_pool_set_db: new v4.7 API; wrapper pending

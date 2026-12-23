@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (947) ==
+== functions (950) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -393,6 +393,7 @@ cwist_http_async_send_response
 cwist_http_client_create
 cwist_http_client_destroy
 cwist_http_client_enable_altsvc
+cwist_http_client_get_pool_size
 cwist_http_client_request
 cwist_http_client_set_altsvc_db
 cwist_http_client_set_ca_bundle
@@ -400,6 +401,7 @@ cwist_http_client_set_client_cert
 cwist_http_client_set_connect_timeout_ms
 cwist_http_client_set_file_root
 cwist_http_client_set_follow_redirects
+cwist_http_client_set_pool_size
 cwist_http_client_set_proxy
 cwist_http_client_set_timeout_ms
 cwist_http_coalesce_append
@@ -751,6 +753,7 @@ cwist_proxy_listen
 cwist_proxy_port_forward
 cwist_proxy_reset
 cwist_proxy_route
+cwist_proxy_route_add_upstream
 cwist_proxy_tcp_forward
 cwist_proxy_udp_forward
 cwist_query_map_clear
@@ -953,7 +956,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (948) ==
+== function signatures (951) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1343,6 +1346,7 @@ cwist_http_async_send_response: void (int, cwist_http_response *, cwist_reactor_
 cwist_http_client_create: cwist_http_client * (void)
 cwist_http_client_destroy: void (cwist_http_client *)
 cwist_http_client_enable_altsvc: void (cwist_http_client *, int)
+cwist_http_client_get_pool_size: size_t (cwist_http_client *)
 cwist_http_client_request: cwist_error_t (cwist_http_client *, const char *, cwist_http_method_t, cwist_http_header_node *, const char *, size_t, cwist_http_response **)
 cwist_http_client_set_altsvc_db: void (cwist_http_client *, const char *)
 cwist_http_client_set_ca_bundle: void (cwist_http_client *, const char *)
@@ -1350,6 +1354,7 @@ cwist_http_client_set_client_cert: cwist_error_t (cwist_http_client *, const cha
 cwist_http_client_set_connect_timeout_ms: void (cwist_http_client *, long)
 cwist_http_client_set_file_root: int (cwist_http_client *, const char *)
 cwist_http_client_set_follow_redirects: void (cwist_http_client *, int)
+cwist_http_client_set_pool_size: int (cwist_http_client *, size_t)
 cwist_http_client_set_proxy: cwist_error_t (cwist_http_client *, const char *)
 cwist_http_client_set_timeout_ms: void (cwist_http_client *, int)
 cwist_http_coalesce_append: int (cwist_http_async_conn_t *, const void *, size_t)
@@ -1701,6 +1706,7 @@ cwist_proxy_listen: int (void)
 cwist_proxy_port_forward: cwist_error_t (unsigned short, unsigned short)
 cwist_proxy_reset: void (void)
 cwist_proxy_route: cwist_error_t (const char *, const char *, const char *, const char *)
+cwist_proxy_route_add_upstream: cwist_error_t (const char *, const char *, const char *, const char *, unsigned int)
 cwist_proxy_tcp_forward: cwist_error_t (unsigned short, const char *, unsigned short)
 cwist_proxy_udp_forward: cwist_error_t (unsigned short, const char *, unsigned short)
 cwist_query_map_clear: void (cwist_query_map *)
@@ -1927,7 +1933,7 @@ cwist_wasm_component_dispose: void (void *)
 cwist_wasm_dispatch_memory: const char * (cwist_app *, const char *, size_t, size_t *)
 cwist_wasm_free: void (void *)
 
-== types (struct/union/enum names) (167) ==
+== types (struct/union/enum names) (168) ==
 __natsConnection
 bdr_blob_t
 bdr_entry_t
@@ -2053,6 +2059,7 @@ cwist_pb_writer
 cwist_pg
 cwist_pg_pool
 cwist_proxy_config
+cwist_proxy_upstream_http
 cwist_query_bucket
 cwist_query_map
 cwist_rdbms_provider
@@ -2096,7 +2103,7 @@ prim__cwist_error_t
 quic_conn_fc
 quic_stream_fc
 
-== typedefs (232) ==
+== typedefs (233) ==
 bdr_blob_t
 bdr_entry_t
 custom
@@ -2259,6 +2266,7 @@ cwist_pb_writer
 cwist_pg_pool_t
 cwist_pg_t
 cwist_proxy_config
+cwist_proxy_upstream_http_t
 cwist_query_bucket
 cwist_query_map
 cwist_query_map_iter_func
@@ -2330,7 +2338,7 @@ quic_conn_fc_t
 quic_net_quality_t
 quic_stream_fc_t
 
-== enum constants (251) ==
+== enum constants (254) ==
 CWIST_ASYNC_CLOSE
 CWIST_ASYNC_DEFER
 CWIST_ASYNC_DETACH
@@ -2554,6 +2562,9 @@ CWIST_PB_32BIT
 CWIST_PB_64BIT
 CWIST_PB_LEN
 CWIST_PB_VARINT
+CWIST_PROXY_UPSTREAM_HTTP1_1
+CWIST_PROXY_UPSTREAM_HTTP2_PRIOR
+CWIST_PROXY_UPSTREAM_HTTP_AUTO
 CWIST_RDBMS_MARIADB
 CWIST_RDBMS_MSSQL
 CWIST_RDBMS_MYSQL
