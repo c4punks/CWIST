@@ -2490,6 +2490,17 @@ cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *k
     return cwist_http_header_add_ex(head, NULL, key, value);
 }
 
+cwist_error_t cwist_http_header_add_pseudo(cwist_http_header_node **head, const char *key,
+                                           const char *value) {
+    if (!head || !key || key[0] != ':' || !cwist_http_header_name_is_safe(key + 1) ||
+        !cwist_http_header_value_is_safe(value)) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
+    return cwist_http_header_add_ex(head, NULL, key, value);
+}
+
 cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, const char *key,
                                                       const char *value) {
     if (!res || !key || !value || !cwist_http_header_name_is_safe(key) ||

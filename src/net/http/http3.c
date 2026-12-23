@@ -197,6 +197,7 @@ typedef struct h3_stream_ctx {
     struct cwist_wt_handle *wt_stream;  /* stream is a peer-opened WT bidi */
 #endif
     struct cwist_h3_pending *pending; /* set while the handler's response is deferred */
+    struct cwist_h3_sse_handle *sse_handle; /* set while live SSE owns this stream */
     struct h3_conn_ctx *conn_ctx;     /* owning connection; outlives the stream */
     size_t body_charged;              /* body_cap charged to conn_ctx->body_bytes */
 } h3_stream_ctx_t;
@@ -752,6 +753,37 @@ struct cwist_h3_pending {
     h3_stream_ctx_t *st;
 };
 
+/* Cap per-stream buffered live SSE bytes waiting for QUIC flow control. */
+#define CWIST_HTTP3_SSE_MAX_BUF ((size_t)4 * 1024 * 1024)
+
+struct cwist_h3_sse_handle {
+    _Atomic int refs;
+    _Atomic int dead;
+    struct cwist_h3_async_queue *q;
+    h3_stream_ctx_t *st; /* engine-thread only; cleared in cwist_h3_on_close */
+    pthread_mutex_t mu;
+    char *buf;
+    size_t buf_len;
+    size_t buf_cap;
+    size_t buf_sent;
+    bool eof;
+    bool head_only;
+};
+
+static struct cwist_h3_sse_handle *cwist_h3_sse_handle_acquire(struct cwist_h3_sse_handle *h) {
+    if (h) atomic_fetch_add_explicit(&h->refs, 1, memory_order_relaxed);
+    return h;
+}
+
+static void cwist_h3_sse_handle_release(struct cwist_h3_sse_handle *h) {
+    if (!h) return;
+    if (atomic_fetch_sub_explicit(&h->refs, 1, memory_order_acq_rel) != 1) return;
+    if (h->q) cwist_h3_async_queue_release(h->q);
+    cwist_free(h->buf);
+    pthread_mutex_destroy(&h->mu);
+    cwist_free(h);
+}
+
 typedef struct h3_async_node {
     struct cwist_h3_pending *p;
     cwist_http_request *req;
@@ -759,6 +791,8 @@ typedef struct h3_async_node {
     cwist_http_response *res;  /* handler's response */
     bool send_owned;           /* send came from respond_with */
     lsquic_conn_t *dgram_conn; /* datagram kick (no p/req/res): see h3_dgram_kick() */
+    struct cwist_h3_sse_handle *sse_kick; /* live SSE write/close wake */
+    bool sse_node;             /* allocated via cwist_alloc (free with cwist_free) */
     struct h3_async_node *next;
 } h3_async_node;
 
@@ -800,10 +834,15 @@ void cwist_h3_pending_release(struct cwist_h3_pending *p) {
 }
 
 static void h3_async_node_discard(h3_async_node *n) {
+    if (n->sse_kick) cwist_h3_sse_handle_release(n->sse_kick);
     if (n->send_owned && n->send && n->send != n->res) cwist_http_response_destroy(n->send);
     if (n->res) cwist_http_response_destroy(n->res);
     if (n->req) cwist_http_request_destroy(n->req);
     cwist_h3_pending_release(n->p);
+    if (n->sse_node) {
+        cwist_free(n);
+        return;
+    }
     free(n);
 }
 
@@ -929,6 +968,12 @@ static void h3_async_drain(struct cwist_h3_async_queue *q) {
     while (list) {
         h3_async_node *n = list;
         list = n->next;
+        if (n->sse_kick) {
+            h3_stream_ctx_t *sst = n->sse_kick->st;
+            if (sst && sst->stream) lsquic_stream_wantwrite(sst->stream, 1);
+            h3_async_node_discard(n);
+            continue;
+        }
         if (n->dgram_conn) {
             /* Datagrams queued off this thread: arm lsquic, if the
              * connection is still alive. Only this thread frees it. */
@@ -3528,6 +3573,17 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                     t_h3_handler_stream = outer_stream;
                     bool deferred = cwist_async_h3_end();
                     cwist_tls_info_h3_clear();
+                    if (st->sse_handle) {
+                        /* Live SSE took over the response stream; release the
+                         * unused defer token and let on_write emit headers and
+                         * stream SSE chunks. */
+                        cwist_h3_pending_release(pending);
+                        st->response_ready = 1;
+                        lsquic_stream_wantread(stream, 0);
+                        lsquic_stream_shutdown(stream, 0);
+                        lsquic_stream_wantwrite(stream, 1);
+                        return;
+                    }
                     if (deferred) {
                         /* req/res now belong to the cwist_async; the drain
                          * reattaches the finished pair. Keep reading off. */
@@ -3981,9 +4037,82 @@ fail:
  * Unusable body sources (NULL pointer body / bad fd with non-zero length)
  * reset the stream rather than announce bytes that can never be delivered.
  */
+static void h3_sse_on_write(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    struct cwist_h3_sse_handle *h = st->sse_handle;
+    if (!h) {
+        lsquic_stream_close(stream);
+        return;
+    }
+    if (st->write_state == 0) {
+        struct lsxpack_header hdr_arr[4];
+        char hbuf[256];
+        h3_hdr_out hdrs = {.arr = hdr_arr, .max = 4, .buf = hbuf, .cap = sizeof(hbuf)};
+        h3_hdr_out_add_str(&hdrs, ":status", "200");
+        h3_hdr_out_add_str(&hdrs, "content-type", "text/event-stream; charset=utf-8");
+        h3_hdr_out_add_str(&hdrs, "cache-control", "no-cache");
+        h3_hdr_out_add_str(&hdrs, "x-accel-buffering", "no");
+        lsquic_http_headers_t headers = {.count = (int)hdrs.count, .headers = hdr_arr};
+        int sent = lsquic_stream_send_headers(stream, &headers, h->head_only ? 1 : 0);
+        if (sent != 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                lsquic_stream_wantwrite(stream, 1);
+                return;
+            }
+            atomic_store_explicit(&h->dead, 1, memory_order_release);
+            lsquic_stream_close(stream);
+            return;
+        }
+        lsquic_stream_flush(stream);
+        if (h->head_only) {
+            atomic_store_explicit(&h->dead, 1, memory_order_release);
+            st->write_state = 2;
+            lsquic_stream_shutdown(stream, 1);
+            lsquic_stream_wantwrite(stream, 0);
+            return;
+        }
+        st->write_state = 1;
+    }
+
+    if (st->write_state == 1) {
+        pthread_mutex_lock(&h->mu);
+        while (h->buf_sent < h->buf_len) {
+            ssize_t nw = lsquic_stream_write(stream, h->buf + h->buf_sent, h->buf_len - h->buf_sent);
+            if (nw > 0) {
+                h->buf_sent += (size_t)nw;
+                lsquic_stream_flush(stream);
+                continue;
+            }
+            if (nw == 0 || (nw < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))) {
+                pthread_mutex_unlock(&h->mu);
+                lsquic_stream_wantwrite(stream, 1);
+                return;
+            }
+            atomic_store_explicit(&h->dead, 1, memory_order_release);
+            pthread_mutex_unlock(&h->mu);
+            lsquic_stream_close(stream);
+            return;
+        }
+        h->buf_len = 0;
+        h->buf_sent = 0;
+        bool done = h->eof;
+        pthread_mutex_unlock(&h->mu);
+        if (done) {
+            st->write_state = 2;
+            lsquic_stream_shutdown(stream, 1);
+            lsquic_stream_wantwrite(stream, 0);
+        } else {
+            lsquic_stream_wantwrite(stream, 0);
+        }
+    }
+}
+
 static void cwist_h3_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     h3_stream_ctx_t *st = (h3_stream_ctx_t *)st_h;
     if (!st || !st->response_ready) return;
+    if (st->sse_handle) {
+        h3_sse_on_write(stream, st);
+        return;
+    }
     if (!st->res) {
         /* Response allocation failed upstream; reset instead of dereferencing
          * NULL (which used to take down every stream on the connection). */
@@ -4154,6 +4283,12 @@ static void cwist_h3_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
         }
         cwist_wt_handle_free(st->wt_stream);
 #endif
+        if (st->sse_handle) {
+            atomic_store_explicit(&st->sse_handle->dead, 1, memory_order_release);
+            st->sse_handle->st = NULL;
+            cwist_h3_sse_handle_release(st->sse_handle);
+            st->sse_handle = NULL;
+        }
         if (st->pending) {
             /* A completion still in flight finds the stream gone. */
             st->pending->st = NULL;
@@ -6420,3 +6555,106 @@ int cwist_webtransport_close_session(void *session, uint64_t code, const char *r
 }
 
 #endif /* CWIST_WEBTRANSPORT_SERVER */
+
+/* --- Live SSE over HTTP/3 (internal; called by src/net/http/sse.c) ------- */
+
+static int h3_sse_kick_push(struct cwist_h3_sse_handle *h) {
+    if (!h || !h->q) return -1;
+    h3_async_node *n = (h3_async_node *)cwist_alloc(sizeof(*n));
+    if (!n) return -1;
+    memset(n, 0, sizeof(*n));
+    n->sse_kick = cwist_h3_sse_handle_acquire(h);
+    n->sse_node = true;
+    cwist_gc_scope_disown(n);
+    return h3_async_queue_push(h->q, n);
+}
+
+bool cwist_h3_sse_is_active_req(const cwist_http_request *req) {
+    return h3_handler_stream(req) != NULL;
+}
+
+struct cwist_h3_sse_handle *cwist_h3_sse_open(cwist_http_request *req, bool head_only) {
+    lsquic_stream_t *stream = h3_handler_stream(req);
+    if (!stream) return NULL;
+    h3_stream_ctx_t *st = (h3_stream_ctx_t *)lsquic_stream_get_ctx(stream);
+    if (!st || st->sse_handle) return NULL;
+    cwist_http3_context *h3_ctx = h3_shared_ctx(lsquic_stream_conn(stream));
+    struct cwist_h3_async_queue *aq =
+        h3_ctx ? (struct cwist_h3_async_queue *)h3_ctx->async_queue : NULL;
+    if (!aq) return NULL;
+
+    struct cwist_h3_sse_handle *h =
+        (struct cwist_h3_sse_handle *)cwist_alloc(sizeof(*h));
+    if (!h) return NULL;
+    memset(h, 0, sizeof(*h));
+    if (pthread_mutex_init(&h->mu, NULL) != 0) {
+        cwist_free(h);
+        return NULL;
+    }
+    atomic_init(&h->refs, 2); /* one for caller, one for st->sse_handle */
+    atomic_init(&h->dead, 0);
+    h->q = cwist_h3_async_queue_acquire(aq);
+    h->st = st;
+    h->head_only = head_only;
+    cwist_gc_scope_disown(h);
+    st->sse_handle = h;
+    return h;
+}
+
+int cwist_h3_sse_send(struct cwist_h3_sse_handle *h, const char *data, size_t len) {
+    if (!h) return -1;
+    if (atomic_load_explicit(&h->dead, memory_order_acquire)) return -1;
+    if (len > 0 && !data) return -1;
+
+    pthread_mutex_lock(&h->mu);
+    if (h->eof || atomic_load_explicit(&h->dead, memory_order_acquire)) {
+        pthread_mutex_unlock(&h->mu);
+        return -1;
+    }
+    if (len > 0) {
+        if (h->buf_sent > 0) {
+            size_t unread = h->buf_len - h->buf_sent;
+            if (unread > 0) memmove(h->buf, h->buf + h->buf_sent, unread);
+            h->buf_len = unread;
+            h->buf_sent = 0;
+        }
+        if (len > CWIST_HTTP3_SSE_MAX_BUF || h->buf_len > CWIST_HTTP3_SSE_MAX_BUF - len) {
+            pthread_mutex_unlock(&h->mu);
+            return -1;
+        }
+        size_t need = h->buf_len + len;
+        if (need > h->buf_cap) {
+            size_t new_cap = h->buf_cap ? h->buf_cap : 4096;
+            while (new_cap < need) new_cap *= 2;
+            if (new_cap > CWIST_HTTP3_SSE_MAX_BUF) new_cap = CWIST_HTTP3_SSE_MAX_BUF;
+            char *nb = (char *)cwist_realloc(h->buf, new_cap);
+            if (!nb) {
+                pthread_mutex_unlock(&h->mu);
+                return -1;
+            }
+            cwist_gc_scope_disown(nb);
+            h->buf = nb;
+            h->buf_cap = new_cap;
+        }
+        memcpy(h->buf + h->buf_len, data, len);
+        h->buf_len += len;
+    }
+    pthread_mutex_unlock(&h->mu);
+
+    if (h3_sse_kick_push(h) != 0) {
+        atomic_store_explicit(&h->dead, 1, memory_order_release);
+        return -1;
+    }
+    return 0;
+}
+
+void cwist_h3_sse_close(struct cwist_h3_sse_handle *h) {
+    if (!h) return;
+    pthread_mutex_lock(&h->mu);
+    h->eof = true;
+    pthread_mutex_unlock(&h->mu);
+    if (!atomic_load_explicit(&h->dead, memory_order_acquire)) {
+        (void)h3_sse_kick_push(h);
+    }
+    cwist_h3_sse_handle_release(h);
+}

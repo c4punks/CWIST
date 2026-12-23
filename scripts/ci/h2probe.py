@@ -161,10 +161,10 @@ def case_max_concurrent():
 
 
 def case_protocol_pseudo():
-    """RFC 8441 section 3: :protocol without SETTINGS_ENABLE_CONNECT_PROTOCOL
-    from the server is malformed."""
+    """RFC 8441 section 4: :protocol is only valid on CONNECT requests;
+    :protocol on a non-CONNECT method is malformed (PROTOCOL_ERROR)."""
     c = Conn()
-    c.headers(1, [(":method", "CONNECT"), (":protocol", "websocket"), (":scheme", "http"),
+    c.headers(1, [(":method", "GET"), (":protocol", "websocket"), (":scheme", "http"),
                   (":path", "/"), (":authority", "x")])
     r = c.response(1)
     c.close()
