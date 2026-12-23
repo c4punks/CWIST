@@ -124,8 +124,9 @@ pub use jobs::{Job, JobQueue, JobQueueOptions};
 pub use json::JsonBuilder;
 pub use jwt::{
     join_chunks as jwt_join_chunks, sign, sign_chunks as jwt_sign_chunks, sign_ed25519, sign_es256,
-    split_chunks as jwt_split_chunks, verify, verify_chunks as jwt_verify_chunks, verify_ed25519,
-    verify_es256, verify_with_leeway, Claims,
+    sign_rs256, split_chunks as jwt_split_chunks, verify, verify_chunks as jwt_verify_chunks,
+    verify_ed25519, verify_ed25519_with_leeway, verify_es256, verify_es256_with_leeway,
+    verify_rs256, verify_with_leeway, Claims,
 };
 pub use livemsg::{
     LiveCodec, LiveMessage, LiveMsg, LiveMsgBuilder, LivePeer, LiveReply, LiveSendError,
@@ -144,7 +145,7 @@ pub use scheduler::Scheduler;
 pub use server::{shutdown, ConnectionStats};
 pub use session::{OwnedSession, Session};
 pub use siphash::Key;
-pub use sqlserver::{MySql, Postgres};
+pub use sqlserver::{MySql, MySqlPool, MySqlPoolGuard, PgPool, PgPoolGuard, Postgres};
 pub use sse::{SseEvent, SseStream};
 pub use sstring::SString;
 pub use support::Borrowed;

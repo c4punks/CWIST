@@ -108,6 +108,71 @@ impl DbPool {
         json.ok_or(Error::Database)
     }
 
+    /// Runs a parameterized non-query statement on a pooled connection.
+    /// `None` binds SQL `NULL`; `Some(s)` binds `s` as UTF-8 text.
+    pub fn exec_params(&self, sql: &str, params: &[Option<&str>]) -> Result<(), Error> {
+        let sql = cstr(sql, "SQL statement")?;
+        let owned = params
+            .iter()
+            .map(|p| opt_cstr(*p, "SQL parameter"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ptrs: Vec<*const std::os::raw::c_char> = owned.iter().map(opt_ptr).collect();
+        let count = c_int::try_from(ptrs.len()).map_err(|_| Error::Database)?;
+        // SAFETY: the pool is live; sql and all parameter strings outlive the call.
+        let err = unsafe {
+            sys::cwist_db_pool_exec_params(
+                self.raw.as_ptr(),
+                sql.as_ptr(),
+                count,
+                if ptrs.is_empty() {
+                    ptr::null()
+                } else {
+                    ptrs.as_ptr()
+                },
+            )
+        };
+        if crate::http::consume(err) {
+            Ok(())
+        } else {
+            Err(Error::Database)
+        }
+    }
+
+    /// Runs a parameterized query on a pooled connection and returns the rows
+    /// as a JSON array of objects. `None` binds SQL `NULL`; `Some(s)` binds
+    /// `s` as UTF-8 text.
+    pub fn query_params(&self, sql: &str, params: &[Option<&str>]) -> Result<String, Error> {
+        let sql = cstr(sql, "SQL statement")?;
+        let owned = params
+            .iter()
+            .map(|p| opt_cstr(*p, "SQL parameter"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ptrs: Vec<*const std::os::raw::c_char> = owned.iter().map(opt_ptr).collect();
+        let count = c_int::try_from(ptrs.len()).map_err(|_| Error::Database)?;
+        let mut result = ptr::null_mut();
+        // SAFETY: the pool is live; sql and all parameter strings outlive the
+        // call; result receives a tree this call owns.
+        let err = unsafe {
+            sys::cwist_db_pool_query_params(
+                self.raw.as_ptr(),
+                sql.as_ptr(),
+                count,
+                if ptrs.is_empty() {
+                    ptr::null()
+                } else {
+                    ptrs.as_ptr()
+                },
+                &mut result,
+            )
+        };
+        // SAFETY: result is NULL or a new tree nothing else owns.
+        let json = unsafe { take_json(result) };
+        if !crate::http::consume(err) {
+            return Err(Error::Database);
+        }
+        json.ok_or(Error::Database)
+    }
+
     /// The number of connections currently taken.
     pub fn in_use(&self) -> usize {
         // SAFETY: the pool is live.

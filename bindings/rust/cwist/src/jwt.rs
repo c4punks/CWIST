@@ -173,6 +173,32 @@ impl Claims {
         // SAFETY: the claims are live.
         unsafe { claim_bool(self.raw.as_ptr(), key) }
     }
+
+    /// Validates standard registered claims (`iss`, `aud`, `sub`).
+    ///
+    /// Any parameter passed as `None` skips validation for that claim.
+    /// The `aud` claim may be either a JSON string or an array of JSON
+    /// strings. Returns `Err(Error::InteriorNul)` if any expected string
+    /// contains a NUL byte.
+    pub fn check(
+        &self,
+        expected_iss: Option<&str>,
+        expected_aud: Option<&str>,
+        expected_sub: Option<&str>,
+    ) -> Result<bool, Error> {
+        let iss = crate::support::opt_cstr(expected_iss, "expected iss")?;
+        let aud = crate::support::opt_cstr(expected_aud, "expected aud")?;
+        let sub = crate::support::opt_cstr(expected_sub, "expected sub")?;
+        // SAFETY: the claims are live and all strings outlive the call.
+        Ok(unsafe {
+            sys::cwist_jwt_claims_check(
+                self.raw.as_ptr(),
+                crate::support::opt_ptr(&iss),
+                crate::support::opt_ptr(&aud),
+                crate::support::opt_ptr(&sub),
+            )
+        })
+    }
 }
 
 impl Drop for Claims {
@@ -259,6 +285,75 @@ pub fn sign_ed25519(
 /// (or private) key. The token header must declare exactly `alg: EdDSA`.
 pub fn verify_ed25519(token: &str, pem_key: &str) -> Result<Claims, Error> {
     verify_with(sys::cwist_jwt_verify_ed25519, token, pem_key)
+}
+
+/// Signs a JWT token with RS256 (RSASSA-PKCS1-v1_5 using SHA-256), returning
+/// the compact `header.payload.signature` form.
+///
+/// `pem_private_key` is a PEM-encoded RSA private key (PKCS#1 or PKCS#8).
+/// See [`sign`] for the `exp_seconds` contract.
+pub fn sign_rs256(
+    claims_json: &str,
+    pem_private_key: &str,
+    exp_seconds: i64,
+) -> Result<String, Error> {
+    let claims_json = nul_free(claims_json, "claims JSON")?;
+    let key = nul_free(pem_private_key, "PEM private key")?;
+    // SAFETY: both strings outlive the call; exp_seconds fits c_long on LP64.
+    let token = unsafe {
+        sys::cwist_jwt_sign_rs256(claims_json.as_ptr(), key.as_ptr(), exp_seconds as c_long)
+    };
+    take_token(token)
+}
+
+/// Verifies an RS256-signed JWT token against a PEM-encoded RSA public
+/// (or private) key. The token header must declare exactly `alg: RS256`.
+pub fn verify_rs256(token: &str, pem_key: &str) -> Result<Claims, Error> {
+    verify_with(sys::cwist_jwt_verify_rs256, token, pem_key)
+}
+
+/// As [`verify_es256`], accepting a nonnegative clock-skew leeway of
+/// `leeway_seconds` for the `exp` and `nbf` claims.
+pub fn verify_es256_with_leeway(
+    token: &str,
+    pem_key: &str,
+    leeway_seconds: i64,
+) -> Result<Claims, Error> {
+    let token = nul_free(token, "JWT token")?;
+    let key = nul_free(pem_key, "JWT key")?;
+    // SAFETY: both strings outlive the call; NULL means verification failed.
+    let raw = unsafe {
+        sys::cwist_jwt_verify_es256_with_leeway(
+            token.as_ptr(),
+            key.as_ptr(),
+            leeway_seconds as c_long,
+        )
+    };
+    NonNull::new(raw)
+        .map(|raw| Claims { raw })
+        .ok_or(Error::InvalidToken)
+}
+
+/// As [`verify_ed25519`], accepting a nonnegative clock-skew leeway of
+/// `leeway_seconds` for the `exp` and `nbf` claims.
+pub fn verify_ed25519_with_leeway(
+    token: &str,
+    pem_key: &str,
+    leeway_seconds: i64,
+) -> Result<Claims, Error> {
+    let token = nul_free(token, "JWT token")?;
+    let key = nul_free(pem_key, "JWT key")?;
+    // SAFETY: both strings outlive the call; NULL means verification failed.
+    let raw = unsafe {
+        sys::cwist_jwt_verify_ed25519_with_leeway(
+            token.as_ptr(),
+            key.as_ptr(),
+            leeway_seconds as c_long,
+        )
+    };
+    NonNull::new(raw)
+        .map(|raw| Claims { raw })
+        .ok_or(Error::InvalidToken)
 }
 
 /// As [`verify`], accepting a clock difference of `leeway_seconds` for
