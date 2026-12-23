@@ -12,22 +12,23 @@ extern "C" {
 #endif
 
 /**
- * @brief Ask for Encrypted Client Hello (ECH) on the application's TLS context.
+ * @brief Enable Encrypted Client Hello (ECH) on the application's TLS context.
  *
- * ECH is not available in the TLS libraries CWIST builds against (the
- * vendored BoringSSL build and the mbedTLS backend define no
- * SSL_OP_ENABLE_ECH), so on those builds this call enables nothing and
- * returns CWIST_FAILURE. On a TLS library that defines the option, the call
- * sets it on the context created by cwist_app_use_https(), which must have
- * been called first. No ECH key or ECHConfig is loaded on any build.
+ * On BoringSSL builds, loads the HPKE private key from @p ech_key and one or
+ * more serialized ECHConfig files from @p ech_dir (which may be a single
+ * ECHConfig/ECHConfigList file or a directory of `.ech` / `.echconfig` / `.bin`
+ * files), then installs them on the context created by cwist_app_use_https()
+ * via SSL_ECH_KEYS_add() + SSL_CTX_set1_ech_keys().
  *
- * @param app     Application to configure.
- * @param ech_key Not read.
- * @param ech_dir Not read.
- * @return cwist_error_t with err_i16 == 0 when the option was set;
- *         CWIST_ERROR_INVALID_PARAM when @p app is NULL; CWIST_FAILURE when
- *         nothing was enabled (no ECH option in the TLS library, or no TLS
- *         context yet).
+ * On builds without server-side ECH support (such as the mbedTLS backend),
+ * this call enables nothing and fails closed with CWIST_FAILURE.
+ *
+ * @param app     Application to configure (cwist_app_use_https() must have been called).
+ * @param ech_key Path to the raw HPKE private key file (32-byte X25519 or P-256 scalar).
+ * @param ech_dir Path to a serialized ECHConfig/ECHConfigList file or directory.
+ * @return cwist_error_t with err_i16 == 0 when ECH keys were installed;
+ *         CWIST_ERROR_INVALID_PARAM when @p app is NULL; CWIST_FAILURE on
+ *         missing TLS context, invalid/unreadable files, or unsupported backend.
  */
 cwist_error_t cwist_app_use_ech(cwist_app *app, const char *ech_key, const char *ech_dir);
 

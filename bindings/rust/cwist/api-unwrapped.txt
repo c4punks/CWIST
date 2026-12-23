@@ -215,3 +215,8 @@ cwist_redis_pool_set_db  # new v4.7 API; safe wrapper pending
 cwist_redis_psubscribe  # new v4.7 API; safe wrapper pending
 cwist_waf_add_rule  # new v4.7 API; safe wrapper pending
 cwist_waf_set_audit_mode  # new v4.7 API; safe wrapper pending
+cwist_https_add_sni_cert  # new v4.8 API; safe wrapper pending
+cwist_https_rotate_ticket_key  # new v4.8 API; safe wrapper pending
+cwist_https_set_client_ca  # new v4.8 API; safe wrapper pending
+cwist_https_set_ocsp_response  # new v4.8 API; safe wrapper pending
+cwist_https_set_ticket_rotation_sec  # new v4.8 API; safe wrapper pending

@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (947) ==
+== functions (952) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -480,6 +480,7 @@ cwist_http_string_to_method
 cwist_http_string_to_method_len
 cwist_http_stringify_response
 cwist_https_accept
+cwist_https_add_sni_cert
 cwist_https_close_connection
 cwist_https_conn_idle
 cwist_https_connection_protocol
@@ -493,9 +494,13 @@ cwist_https_park
 cwist_https_pending_handshakes
 cwist_https_receive_request
 cwist_https_reload_context
+cwist_https_rotate_ticket_key
 cwist_https_send_response
 cwist_https_send_response_head
 cwist_https_server_loop
+cwist_https_set_client_ca
+cwist_https_set_ocsp_response
+cwist_https_set_ticket_rotation_sec
 cwist_https_tls_ciphers_aes128_gcm_total
 cwist_https_tls_ciphers_aes256_gcm_total
 cwist_https_tls_ciphers_chacha20_total
@@ -953,7 +958,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (948) ==
+== function signatures (953) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1430,6 +1435,7 @@ cwist_http_string_to_method: cwist_http_method_t (const char *)
 cwist_http_string_to_method_len: cwist_http_method_t (const char *, size_t)
 cwist_http_stringify_response: cwist_sstring * (cwist_http_response *)
 cwist_https_accept: cwist_error_t (cwist_https_context *, int, cwist_https_connection **)
+cwist_https_add_sni_cert: cwist_error_t (cwist_https_context *, const char *, const char *, const char *)
 cwist_https_close_connection: void (cwist_https_connection *)
 cwist_https_conn_idle: bool (cwist_https_connection *)
 cwist_https_connection_protocol: cwist_https_protocol (const cwist_https_connection *)
@@ -1443,9 +1449,13 @@ cwist_https_park: bool (cwist_https_connection *, uint64_t, cwist_https_park_cla
 cwist_https_pending_handshakes: long (void)
 cwist_https_receive_request: cwist_http_request * (cwist_https_connection *)
 cwist_https_reload_context: cwist_error_t (cwist_https_context *, const char *, const char *, cwist_app *)
+cwist_https_rotate_ticket_key: cwist_error_t (cwist_https_context *)
 cwist_https_send_response: cwist_error_t (cwist_https_connection *, cwist_http_response *)
 cwist_https_send_response_head: cwist_error_t (cwist_https_connection *, cwist_http_response *)
 cwist_https_server_loop: cwist_error_t (int, cwist_https_context *, void (*)(cwist_https_connection *conn, void *), void *)
+cwist_https_set_client_ca: cwist_error_t (cwist_https_context *, const char *, bool)
+cwist_https_set_ocsp_response: cwist_error_t (cwist_https_context *, const uint8_t *, size_t)
+cwist_https_set_ticket_rotation_sec: cwist_error_t (cwist_https_context *, uint64_t)
 cwist_https_tls_ciphers_aes128_gcm_total: long (void)
 cwist_https_tls_ciphers_aes256_gcm_total: long (void)
 cwist_https_tls_ciphers_chacha20_total: long (void)
