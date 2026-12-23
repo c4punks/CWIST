@@ -215,3 +215,7 @@ cwist_redis_pool_set_db  # new v4.7 API; safe wrapper pending
 cwist_redis_psubscribe  # new v4.7 API; safe wrapper pending
 cwist_waf_add_rule  # new v4.7 API; safe wrapper pending
 cwist_waf_set_audit_mode  # new v4.7 API; safe wrapper pending
+cwist_multipart_stream_create  # streaming multipart API; safe wrapper pending
+cwist_multipart_stream_destroy  # streaming multipart API; safe wrapper pending
+cwist_multipart_stream_feed  # streaming multipart API; safe wrapper pending
+cwist_multipart_stream_finish  # streaming multipart API; safe wrapper pending
