@@ -3483,11 +3483,12 @@ static size_t proxy_health_discard_cb(void *data, size_t size, size_t nmemb, voi
 
 static void *proxy_health_thread(void *arg) {
     (void)arg;
+    const char *hpath = g_proxy_cfg.health_check_path;
+    if (!hpath || !hpath[0]) return NULL;
     CURL *curl = curl_easy_init();
     if (!curl) return NULL;
     int probe_timeout = g_proxy_cfg.connect_timeout_ms < 2000 ? g_proxy_cfg.connect_timeout_ms : 2000;
     if (probe_timeout <= 0) probe_timeout = 1000;
-    const char *hpath = g_proxy_cfg.health_check_path;
 
     for (;;) {
         for (size_t i = 0; i < g_proxy_rule_count; i++) {
@@ -3499,6 +3500,7 @@ static void *proxy_health_thread(void *arg) {
                 if (stop) goto out;
 
                 proxy_upstream *u = &r->upstreams[j];
+                if (!u->target_base) continue;
                 size_t ulen = strlen(u->target_base) + strlen(hpath) + 1;
                 char *url = (char *)cwist_alloc(ulen);
                 if (!url) continue;
