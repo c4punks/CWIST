@@ -88,10 +88,31 @@ private string takeValue(char* p) @system
 /// Called for each pub/sub message, on the subscribing thread.
 alias RedisMessageHandler = void delegate(const(char)[] channel, const(char)[] message);
 
+/// Called for each pattern pub/sub message with exact binary payload bytes.
+alias RedisBinaryMessageHandler = void delegate(const(char)[] channel, const(ubyte)[] payload);
+
 private extern (C) void messageTrampoline(const(char)* channel, const(char)* message, void* ctx) nothrow
 {
+    auto ts = ThreadScope.enter();
+    scope (exit)
+        ts.leave();
     try
         (cast(Box!RedisMessageHandler*) ctx).fn(cstr(channel), cstr(message));
+    catch (Throwable)
+    {
+        // No error path for a message: it is dropped.
+    }
+}
+
+private extern (C) void binMessageTrampoline(const(char)* channel, const(char)* payload,
+        size_t payloadLen, void* ctx) nothrow
+{
+    auto ts = ThreadScope.enter();
+    scope (exit)
+        ts.leave();
+    try
+        (cast(Box!RedisBinaryMessageHandler*) ctx).fn(cstr(channel),
+                payload is null ? null : (cast(const(ubyte)*) payload)[0 .. payloadLen]);
     catch (Throwable)
     {
         // No error path for a message: it is dropped.
@@ -245,6 +266,25 @@ struct Redis
         check(err, "Redis SUBSCRIBE failed");
     }
 
+    /**
+     * Subscribes this connection to channel `patterns` (PSUBSCRIBE) and blocks,
+     * calling `handler` with exact binary payload bytes for each message, until
+     * the connection is closed from another thread or from `handler`.
+     */
+    void psubscribe(scope const(string)[] patterns, RedisBinaryMessageHandler handler) @system
+    {
+        enforceCwist(patterns.length > 0, "at least one pattern is required");
+        auto conn = live();
+        auto list = new const(char)*[patterns.length];
+        foreach (i, p; patterns)
+            list[i] = cz(p);
+        auto box = rootBox(handler);
+        scope (exit)
+            unrootBox(box);
+        auto err = cwist_redis_psubscribe(conn, list.ptr, list.length, &binMessageTrampoline, box);
+        check(err, "Redis PSUBSCRIBE failed");
+    }
+
     /// Drops the handle without closing: for a connection another thread already closed.
     void forget() @safe pure nothrow @nogc
     {
@@ -311,6 +351,20 @@ struct RedisPool
         if (raw is null)
             throw new CwistException("Redis pool is closed");
         return raw;
+    }
+
+    /// Configures AUTH credentials automatically applied to pooled and reconnected connections.
+    ref RedisPool setAuth(scope const(char)[] password) return @trusted
+    {
+        check(cwist_redis_pool_set_auth(live(), czOpt(password)), "Redis pool setAuth failed");
+        return this;
+    }
+
+    /// Configures the logical database index (SELECT) automatically applied to pooled connections.
+    ref RedisPool setDb(int dbIndex) return @trusted
+    {
+        check(cwist_redis_pool_set_db(live(), dbIndex), "Redis pool setDb failed");
+        return this;
     }
 
     /// GET; null when the key does not exist.
@@ -436,10 +490,14 @@ unittest
     Redis none;
     assert(throws({ none.get("k"); }));
     assert(throws({ none.command("PING"); }));
+    assert(throws({ none.psubscribe(["events:*"], (const(char)[] ch, const(ubyte)[] data) {}); }));
+    assert(throws({ none.psubscribe(null, (const(char)[] ch, const(ubyte)[] data) {}); }));
     none.close();
     RedisPool nopool;
     assert(nopool.isNull);
     assert(throws({ nopool.set("k", "v"); }));
+    assert(throws({ nopool.setAuth("secret"); }));
+    assert(throws({ nopool.setDb(1); }));
     assert(throws({ redisRateLimitMiddleware(nopool, RedisRateLimit(10)); }));
     auto app = App.create();
     assert(app.redisPool.isNull);

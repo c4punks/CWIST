@@ -363,6 +363,25 @@ bool parseSubscription(scope const(char)[] query, JSONValue variables, out strin
  */
 alias GraphqlSubscriber = string[] delegate(JSONValue args, JSONValue variables);
 
+/**
+ * Authenticates a graphql-ws connection during `connection_init`.
+ * `connectionParams` is the `payload` JSON object (or JSON null). Return
+ * true to accept (`connection_ack`), false to reject (close code 4401).
+ * A throwing callback rejects the connection.
+ */
+alias GraphqlWsAuthHandler = bool delegate(JSONValue connectionParams);
+
+private extern (C) bool graphqlWsAuthTrampoline(const(cJSON)* connectionParams, void* ctx) nothrow
+{
+    auto ts = ThreadScope.enter();
+    scope (exit)
+        ts.leave();
+    try
+        return (cast(Box!GraphqlWsAuthHandler*) ctx).fn(fromCJson(connectionParams));
+    catch (Throwable)
+        return false;
+}
+
 private extern (C) cwist_graphql_event_source_t* subscribeTrampoline(cJSON* args, cJSON* variables, void* ctx) nothrow
 {
     auto ts = ThreadScope.enter();
@@ -492,6 +511,26 @@ final class GraphqlWs
     GraphqlWs maxOperations(size_t max) @trusted
     {
         cwist_graphql_ws_set_max_operations(live(), max);
+        return this;
+    }
+
+    /**
+     * Registers an authentication callback invoked on `connection_init`.
+     * Passing `null` disables custom authentication. The delegate stays rooted
+     * until this endpoint (and any attached connections) are destroyed.
+     */
+    GraphqlWs onAuth(GraphqlWsAuthHandler handler) @trusted
+    {
+        auto g = live();
+        if (handler is null)
+        {
+            cwist_graphql_ws_set_auth_cb(g, null, null);
+            return this;
+        }
+        auto box = rootBox(handler);
+        boxes.add(box);
+        retainedBoxes ~= box;
+        cwist_graphql_ws_set_auth_cb(g, &graphqlWsAuthTrampoline, box);
         return this;
     }
 
@@ -1374,7 +1413,9 @@ unittest
     assert(!parseSubscription("{ hello }", JSONValue(null), field, args));
 
     auto gws = GraphqlWs.create(schema);
-    gws.maxOperations(4).addSubscription("ticks", (JSONValue a, JSONValue v) => ["ticks"]);
+    gws.maxOperations(4).onAuth((JSONValue params) => !params.isNull && "token" in params)
+        .onAuth(null)
+        .addSubscription("ticks", (JSONValue a, JSONValue v) => ["ticks"]);
     assert(throws({ gws.addSubscription("", (JSONValue a, JSONValue v) => ["x"]); }));
     auto up = OwnedRequest.parse("GET /graphql HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             ~ "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
