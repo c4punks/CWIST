@@ -48,6 +48,22 @@ pub const HttpClient = struct {
         c.cwist_http_client_set_timeout_ms(self.raw, timeout_ms);
     }
 
+    /// TCP/TLS connect timeout in milliseconds; 0 disables it.
+    pub fn setConnectTimeoutMs(self: HttpClient, timeout_ms: u31) void {
+        c.cwist_http_client_set_connect_timeout_ms(self.raw, timeout_ms);
+    }
+
+    /// Configures a client TLS certificate and private key (mTLS) in PEM
+    /// format; pass null for both to clear.
+    pub fn setClientCert(self: HttpClient, cert_path: ?[:0]const u8, key_path: ?[:0]const u8) Error!void {
+        if (!consume(c.cwist_http_client_set_client_cert(self.raw, try zOpt(cert_path), try zOpt(key_path)))) return error.Config;
+    }
+
+    /// Sets an HTTP/HTTPS/SOCKS proxy URL; null clears the proxy.
+    pub fn setProxy(self: HttpClient, proxy_url: ?[:0]const u8) Error!void {
+        if (!consume(c.cwist_http_client_set_proxy(self.raw, try zOpt(proxy_url)))) return error.Config;
+    }
+
     /// Allows `file://` URLs below `root_dir`; null refuses them again
     /// (the default).
     pub fn setFileRoot(self: HttpClient, root_dir: ?[:0]const u8) Error!void {

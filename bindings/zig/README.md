@@ -154,7 +154,7 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `tls.stats`, `App.useEch`, `Request.pushResource` | TLS listener counters, ECH (the call fails unless the TLS library has ECH), HTTP/2 server push |
 | `Db`, `DbPool`, `data.nuke`, `data.migrate` | SQLite connection, connection pool, NukeDB and schema migrations |
 | `Orm` | ORM over a SQL socket: JSON and typed results, insert/update/delete/select helpers |
-| `Pg`, `MySql` | PostgreSQL and MySQL connections (need a CWIST built with them) |
+| `Pg`, `PgPool`, `MySql`, `MySqlPool` | PostgreSQL and MySQL connections and pools (need a CWIST built with them) |
 | `Redis`, `RedisPool`, `RedisReply` | Redis client, pool and reply trees; `middleware.rateLimitIpRedis` |
 | `Nats` | NATS publish and subscribe |
 | `JobQueue` | Durable at-least-once job queue on Redis streams or NATS JetStream |
@@ -190,11 +190,9 @@ Everything else is accessible through the raw C translation at `cwist.c`
 
 ## Raw-only functions
 
-788 of the 974 bound functions are used by the Zig layer. `api-unwrapped.txt`
-lists the other 186 with the reason; they stay reachable through `cwist.c`.
-Of those 186 entries, 136 are raw only by design and 50 are new v4.7
-additive C APIs with idiomatic wrappers pending; no entry waits for a C API
-change:
+838 of the 974 bound functions are used by the Zig layer. `api-unwrapped.txt`
+lists the other 136 with the reason; they stay reachable through `cwist.c`.
+Every entry is raw only by design; no entry waits for a C API change:
 
 * Allocator, garbage collector and malloc interception internals, reactor
   fd/timer and io_uring primitives, HTTP/2 flow control and stream takeover
