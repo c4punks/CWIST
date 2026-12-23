@@ -79,9 +79,12 @@ typedef struct cwist_mtls_method SSL_METHOD;
 /* SSL_CTX_set_verify() modes. */
 #define SSL_VERIFY_NONE 0x00
 #define SSL_VERIFY_PEER 0x01
+#define SSL_VERIFY_FAIL_IF_NO_PEER_CERT 0x02
 
-/* ALPN select-callback return codes (values match OpenSSL). */
+/* SNI servername type and callback return codes (values match OpenSSL). */
+#define TLSEXT_NAMETYPE_host_name 0
 #define SSL_TLSEXT_ERR_OK 0
+#define SSL_TLSEXT_ERR_ALERT_FATAL 2
 #define SSL_TLSEXT_ERR_NOACK 3
 
 /* SSL_select_next_proto() return code (value matches OpenSSL). */
@@ -123,7 +126,10 @@ void cwist_mtls_SSL_CTX_free(SSL_CTX *ctx);
 #define SSL_CTX_get_ex_data cwist_mtls_SSL_CTX_get_ex_data
 #define SSL_CTX_set_verify cwist_mtls_SSL_CTX_set_verify
 #define SSL_CTX_set_default_verify_paths cwist_mtls_SSL_CTX_set_default_verify_paths
+#define SSL_CTX_load_verify_locations cwist_mtls_SSL_CTX_load_verify_locations
 #define SSL_CTX_set1_groups_list cwist_mtls_SSL_CTX_set1_groups_list
+#define SSL_CTX_set_tlsext_servername_callback cwist_mtls_SSL_CTX_set_tlsext_servername_callback
+#define SSL_CTX_set_tlsext_servername_arg cwist_mtls_SSL_CTX_set_tlsext_servername_arg
 int cwist_mtls_SSL_CTX_set_min_proto_version(SSL_CTX *ctx, uint16_t version);
 long cwist_mtls_SSL_CTX_set_options(SSL_CTX *ctx, unsigned long options);
 long cwist_mtls_SSL_CTX_set_mode(SSL_CTX *ctx, long mode);
@@ -160,7 +166,13 @@ int cwist_mtls_SSL_CTX_set_ex_data(SSL_CTX *ctx, int idx, void *data);
 void *cwist_mtls_SSL_CTX_get_ex_data(const SSL_CTX *ctx, int idx);
 void cwist_mtls_SSL_CTX_set_verify(SSL_CTX *ctx, int mode, void *callback);
 int cwist_mtls_SSL_CTX_set_default_verify_paths(SSL_CTX *ctx);
+int cwist_mtls_SSL_CTX_load_verify_locations(SSL_CTX *ctx, const char *ca_file,
+                                             const char *ca_path);
 int cwist_mtls_SSL_CTX_set1_groups_list(SSL_CTX *ctx, const char *groups);
+int cwist_mtls_SSL_CTX_set_tlsext_servername_callback(SSL_CTX *ctx,
+                                                      int (*cb)(SSL *ssl, int *out_alert,
+                                                                void *arg));
+int cwist_mtls_SSL_CTX_set_tlsext_servername_arg(SSL_CTX *ctx, void *arg);
 
 /* --- Per-connection API --- */
 #define SSL_new cwist_mtls_SSL_new
@@ -174,6 +186,8 @@ int cwist_mtls_SSL_CTX_set1_groups_list(SSL_CTX *ctx, const char *groups);
 #define SSL_shutdown cwist_mtls_SSL_shutdown
 #define SSL_get_error cwist_mtls_SSL_get_error
 #define SSL_get_SSL_CTX cwist_mtls_SSL_get_SSL_CTX
+#define SSL_set_SSL_CTX cwist_mtls_SSL_set_SSL_CTX
+#define SSL_get_servername cwist_mtls_SSL_get_servername
 #define SSL_session_reused cwist_mtls_SSL_session_reused
 #define SSL_version cwist_mtls_SSL_version
 #define SSL_get_cipher_name cwist_mtls_SSL_get_cipher_name
@@ -190,6 +204,8 @@ int cwist_mtls_SSL_pending(const SSL *ssl);
 int cwist_mtls_SSL_shutdown(SSL *ssl);
 int cwist_mtls_SSL_get_error(const SSL *ssl, int ret);
 SSL_CTX *cwist_mtls_SSL_get_SSL_CTX(const SSL *ssl);
+SSL_CTX *cwist_mtls_SSL_set_SSL_CTX(SSL *ssl, SSL_CTX *ctx);
+const char *cwist_mtls_SSL_get_servername(const SSL *ssl, int type);
 int cwist_mtls_SSL_session_reused(const SSL *ssl);
 int cwist_mtls_SSL_version(const SSL *ssl);
 const char *cwist_mtls_SSL_get_cipher_name(const SSL *ssl);

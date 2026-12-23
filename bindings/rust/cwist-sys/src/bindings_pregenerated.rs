@@ -4645,6 +4645,37 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
+    pub fn cwist_https_add_sni_cert(
+        ctx: *mut cwist_https_context,
+        hostname: *const ::std::os::raw::c_char,
+        cert_path: *const ::std::os::raw::c_char,
+        key_path: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_set_client_ca(
+        ctx: *mut cwist_https_context,
+        ca_file: *const ::std::os::raw::c_char,
+        require_client_cert: bool,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_set_ocsp_response(
+        ctx: *mut cwist_https_context,
+        der: *const u8,
+        len: usize,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_set_ticket_rotation_sec(
+        ctx: *mut cwist_https_context,
+        interval_sec: u64,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_rotate_ticket_key(ctx: *mut cwist_https_context) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " Perform SSL handshake on an accepted socket.\n Returns a new cwist_https_connection wrapper."]
     pub fn cwist_https_accept(
         ctx: *mut cwist_https_context,
