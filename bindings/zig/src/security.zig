@@ -37,6 +37,20 @@ pub const jwt = struct {
         pub fn json(self: Claims) ?json_mod.Value {
             return json_mod.Value.fromC(c.cwist_jwt_claims_json(self.raw));
         }
+
+        /// Checks that optional expected `iss`, `aud` and `sub` claims
+        /// match. Pass null to skip checking a claim.
+        pub fn check(
+            self: Claims,
+            expected_iss: ?[:0]const u8,
+            expected_aud: ?[:0]const u8,
+            expected_sub: ?[:0]const u8,
+        ) bool {
+            const iss = zOpt(expected_iss) catch return false;
+            const aud = zOpt(expected_aud) catch return false;
+            const sub = zOpt(expected_sub) catch return false;
+            return c.cwist_jwt_claims_check(self.raw, iss, aud, sub);
+        }
     };
 
     /// The claims the JWT middleware verified for the current request.
@@ -52,6 +66,20 @@ pub const jwt = struct {
         /// The whole payload, as `Claims.json`; valid inside the handler.
         pub fn json(self: RequestClaims) ?json_mod.Value {
             return json_mod.Value.fromC(c.cwist_jwt_claims_json(self.raw));
+        }
+
+        /// Checks that optional expected `iss`, `aud` and `sub` claims
+        /// match. Pass null to skip checking a claim.
+        pub fn check(
+            self: RequestClaims,
+            expected_iss: ?[:0]const u8,
+            expected_aud: ?[:0]const u8,
+            expected_sub: ?[:0]const u8,
+        ) bool {
+            const iss = zOpt(expected_iss) catch return false;
+            const aud = zOpt(expected_aud) catch return false;
+            const sub = zOpt(expected_sub) catch return false;
+            return c.cwist_jwt_claims_check(self.raw, iss, aud, sub);
         }
     };
 
@@ -102,6 +130,12 @@ pub const jwt = struct {
         return takeClaims(c.cwist_jwt_verify_es256(try z(token), try z(pem_key)));
     }
 
+    /// `verifyEs256` that tolerates `leeway_seconds` of clock difference on
+    /// "exp" and "nbf".
+    pub fn verifyEs256WithLeeway(token: [:0]const u8, pem_key: [:0]const u8, leeway_seconds: u31) Error!Claims {
+        return takeClaims(c.cwist_jwt_verify_es256_with_leeway(try z(token), try z(pem_key), leeway_seconds));
+    }
+
     /// Signs with EdDSA; `pem_private_key` is an Ed25519 key in PEM.
     pub fn signEd25519(payload_json: [:0]const u8, pem_private_key: [:0]const u8, kid: ?[:0]const u8, exp_seconds: u31) Error!CwistString {
         return takeToken(c.cwist_jwt_sign_ed25519(try z(payload_json), try z(pem_private_key), try zOpt(kid), exp_seconds));
@@ -110,6 +144,23 @@ pub const jwt = struct {
     /// Verifies a token whose header says exactly EdDSA.
     pub fn verifyEd25519(token: [:0]const u8, pem_key: [:0]const u8) Error!Claims {
         return takeClaims(c.cwist_jwt_verify_ed25519(try z(token), try z(pem_key)));
+    }
+
+    /// `verifyEd25519` that tolerates `leeway_seconds` of clock difference
+    /// on "exp" and "nbf".
+    pub fn verifyEd25519WithLeeway(token: [:0]const u8, pem_key: [:0]const u8, leeway_seconds: u31) Error!Claims {
+        return takeClaims(c.cwist_jwt_verify_ed25519_with_leeway(try z(token), try z(pem_key), leeway_seconds));
+    }
+
+    /// Signs with RS256; `pem_private_key` is an RSA private key in PEM.
+    pub fn signRs256(payload_json: [:0]const u8, pem_private_key: [:0]const u8, exp_seconds: u31) Error!CwistString {
+        return takeToken(c.cwist_jwt_sign_rs256(try z(payload_json), try z(pem_private_key), exp_seconds));
+    }
+
+    /// Verifies a token whose header says RS256 against a PEM RSA public
+    /// (or private) key.
+    pub fn verifyRs256(token: [:0]const u8, pem_key: [:0]const u8) Error!Claims {
+        return takeClaims(c.cwist_jwt_verify_rs256(try z(token), try z(pem_key)));
     }
 
     /// A token cut into sequenced chunks that may travel out of order.
