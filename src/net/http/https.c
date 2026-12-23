@@ -1729,12 +1729,12 @@ static cwist_https_context_ext *cwist_https_ext(cwist_https_context *ctx) {
 
 /* --- Shared session ticket key ring (STEK with rotation) ------------------
  * cwist_app_listen() forks one worker per CPU core. We allocate a multi-key
- * STEK ring in shared anonymous memory (with a PTHREAD_PROCESS_SHARED rwlock)
- * pre-fork so every worker shares identical key material and sees rotations
- * immediately. New tickets are encrypted with keys[0] (the newest key);
- * decryption checks keys[0..count-1] in constant time (CRYPTO_memcmp) and
- * returns 2 when an older key matches so BoringSSL re-issues a fresh ticket
- * under the newest key.
+ * STEK ring via cwist_alloc() pre-fork so every worker inherits identical
+ * initial key material and callers/tests that release ctx->ticket_key via
+ * cwist_free() remain ABI-compatible. New tickets are encrypted with keys[0]
+ * (the newest key); decryption checks keys[0..count-1] in constant time
+ * (CRYPTO_memcmp) and returns 2 when an older key matches so BoringSSL
+ * re-issues a fresh ticket under the newest key.
  *
  * Automatic time-based rotation checks the monotonic clock lazily inside the
  * encrypt path (default interval: 3600s; configurable via
@@ -1761,7 +1761,6 @@ typedef struct cwist_tls_ticket_ring {
     uint64_t rotation_interval_sec;
     uint64_t last_rotated_ms;
     uint64_t generation;
-    bool is_mmap;
     pthread_rwlock_t lock;
 } cwist_tls_ticket_ring;
 
@@ -1899,37 +1898,17 @@ static void cwist_tls_setup_shared_ticket_key(SSL_CTX *ssl_ctx, void **out_key) 
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
     if (g_ticket_key_ex_data_idx < 0) return;
 
-    cwist_tls_ticket_ring *ring = NULL;
-    bool is_mmap = false;
-    void *shared = mmap(NULL, sizeof(*ring), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1,
-                        0);
-    if (shared != MAP_FAILED) {
-        ring = (cwist_tls_ticket_ring *)shared;
-        is_mmap = true;
-    } else {
-        ring = (cwist_tls_ticket_ring *)cwist_alloc(sizeof(*ring));
-        if (!ring) return;
-        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ring);
-    }
+    cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)cwist_alloc(sizeof(*ring));
+    if (!ring) return;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ring);
     memset(ring, 0, sizeof(*ring));
-    ring->is_mmap = is_mmap;
     ring->rotation_interval_sec = CWIST_STEK_DEFAULT_ROTATION_SEC;
-
-    pthread_rwlockattr_t attr;
-    pthread_rwlockattr_init(&attr);
-    if (is_mmap) {
-        (void)pthread_rwlockattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
-    }
-    pthread_rwlock_init(&ring->lock, &attr);
-    pthread_rwlockattr_destroy(&attr);
+    pthread_rwlock_init(&ring->lock, NULL);
 
     if (RAND_bytes((uint8_t *)&ring->keys[0], sizeof(ring->keys[0])) != 1) {
         pthread_rwlock_destroy(&ring->lock);
         OPENSSL_cleanse(ring, sizeof(*ring));
-        if (is_mmap)
-            munmap(ring, sizeof(*ring));
-        else
-            cwist_free(ring);
+        cwist_free(ring);
         return; /* Fall back to the library-internal (per-worker) keys. */
     }
     ring->count = 1;
@@ -1944,14 +1923,9 @@ static void cwist_tls_setup_shared_ticket_key(SSL_CTX *ssl_ctx, void **out_key) 
 static void cwist_tls_destroy_ticket_ring(void *ticket_key) {
     if (!ticket_key) return;
     cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ticket_key;
-    bool is_mmap = ring->is_mmap;
     pthread_rwlock_destroy(&ring->lock);
     OPENSSL_cleanse(ring, sizeof(*ring));
-    if (is_mmap) {
-        munmap(ring, sizeof(*ring));
-    } else {
-        cwist_free(ring);
-    }
+    cwist_free(ring);
 }
 
 /* --- SNI multi-cert callback helpers ------------------------------------- */
