@@ -138,6 +138,85 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
                                          const char *key_path, cwist_app *app);
 
 /**
+ * @brief Register a hostname-specific certificate chain and private key for
+ *        TLS SNI (Server Name Indication).
+ *
+ * Supports case-insensitive exact hostnames (e.g. "api.example.com") and
+ * single-label wildcards (e.g. "*.example.com"). Exact matches take precedence
+ * over wildcards. Re-registering an existing hostname atomically replaces its
+ * certificate and key. Safe to call from any thread.
+ *
+ * @param ctx HTTPS context created by cwist_https_init_context*().
+ * @param hostname Hostname pattern to match against the client's SNI extension.
+ * @param cert_path Path to the PEM certificate chain.
+ * @param key_path Path to the PEM private key.
+ * @return cwist_error_t with err_i16 == 0 on success.
+ */
+cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hostname,
+                                       const char *cert_path, const char *key_path);
+
+/**
+ * @brief Configure server-side mutual TLS (mTLS) client certificate verification.
+ *
+ * Loads trusted client CA certificates from @p ca_file and enables peer
+ * verification on @p ctx (and any registered SNI contexts). Preserved across
+ * cwist_https_reload_context().
+ *
+ * @param ctx HTTPS context created by cwist_https_init_context*().
+ * @param ca_file Path to a PEM file containing trusted client CA certificates.
+ * @param require_client_cert When true, reject clients that omit a certificate
+ *        (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT); when false,
+ *        request and verify if presented (SSL_VERIFY_PEER).
+ * @return cwist_error_t with err_i16 == 0 on success.
+ */
+cwist_error_t cwist_https_set_client_ca(cwist_https_context *ctx, const char *ca_file,
+                                        bool require_client_cert);
+
+/**
+ * @brief Configure a DER-encoded OCSP response for TLS OCSP stapling.
+ *
+ * Installs a copy of @p der on @p ctx via SSL_CTX_set_ocsp_response() on
+ * BoringSSL and preserves it across cwist_https_reload_context(). Pass
+ * @p der == NULL and @p len == 0 to clear any stapled response.
+ * On the mbedTLS backend (CWIST_TLS_MBEDTLS), OCSP stapling is unsupported
+ * and this function fails closed with CWIST_FAILURE.
+ *
+ * @param ctx HTTPS context created by cwist_https_init_context*().
+ * @param der DER-encoded OCSPResponse bytes, or NULL with len == 0 to clear.
+ * @param len Length of @p der in bytes.
+ * @return cwist_error_t with err_i16 == 0 on success.
+ */
+cwist_error_t cwist_https_set_ocsp_response(cwist_https_context *ctx, const uint8_t *der,
+                                            size_t len);
+
+/**
+ * @brief Configure the automatic STEK (Session Ticket Encryption Key) rotation
+ *        interval in seconds.
+ *
+ * CWIST keeps a multi-key ring (current + previous keys) so newly issued
+ * session tickets use the newest key while tickets encrypted with previous
+ * keys continue to decrypt seamlessly across rotation boundaries.
+ *
+ * @param ctx HTTPS context created by cwist_https_init_context*().
+ * @param interval_sec Rotation interval in seconds (0 disables automatic
+ *        time-based rotation; manual rotation via cwist_https_rotate_ticket_key()
+ *        still works).
+ * @return cwist_error_t with err_i16 == 0 on success.
+ */
+cwist_error_t cwist_https_set_ticket_rotation_sec(cwist_https_context *ctx, uint64_t interval_sec);
+
+/**
+ * @brief Immediately rotate the Session Ticket Encryption Key (STEK) ring.
+ *
+ * Mints a fresh random active key while keeping previous keys in the ring for
+ * decrypting in-flight tickets. Safe to call from any thread.
+ *
+ * @param ctx HTTPS context created by cwist_https_init_context*().
+ * @return cwist_error_t with err_i16 == 0 on success.
+ */
+cwist_error_t cwist_https_rotate_ticket_key(cwist_https_context *ctx);
+
+/**
  * Perform SSL handshake on an accepted socket.
  * Returns a new cwist_https_connection wrapper.
  */

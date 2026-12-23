@@ -86,7 +86,9 @@ pub const Db = data.Db;
 pub const DbPool = data.DbPool;
 pub const Orm = data.Orm;
 pub const Pg = data.Pg;
+pub const PgPool = data.PgPool;
 pub const MySql = data.MySql;
+pub const MySqlPool = data.MySqlPool;
 pub const Redis = data.Redis;
 pub const RedisPool = data.RedisPool;
 pub const RedisReply = data.RedisReply;
@@ -294,6 +296,39 @@ pub const middleware = struct {
         return .{ .func = func };
     }
 
+    /// Configuration for `middleware.corsConfig`.
+    pub const CorsConfig = struct {
+        /// Allowed origins (non-empty; at most 64). `"*"` is rejected when
+        /// `allow_credentials` is true.
+        allowed_origins: []const [:0]const u8,
+        allow_credentials: bool = false,
+        /// Optional `Access-Control-Allow-Methods` value; null uses defaults.
+        allowed_methods: ?[:0]const u8 = null,
+        /// Optional `Access-Control-Allow-Headers` value; null uses defaults.
+        allowed_headers: ?[:0]const u8 = null,
+        /// Preflight cache lifetime in seconds; null selects 86400.
+        max_age_seconds: ?u31 = null,
+    };
+
+    /// CORS middleware with an explicit origin allowlist, credentials flag,
+    /// allowed methods/headers and preflight max-age.
+    pub fn corsConfig(config: CorsConfig) Error!BuiltinMiddleware {
+        var origins: [64][*c]const u8 = undefined;
+        if (config.allowed_origins.len == 0 or config.allowed_origins.len > origins.len) return error.Middleware;
+        for (config.allowed_origins, 0..) |origin, i| origins[i] = try z(origin);
+        const max_age: c_int = if (config.max_age_seconds) |s| s else -1;
+        const func = c.cwist_mw_cors_config(
+            &origins,
+            config.allowed_origins.len,
+            config.allow_credentials,
+            try zOpt(config.allowed_methods),
+            try zOpt(config.allowed_headers),
+            max_age,
+        );
+        if (func == null) return error.Middleware;
+        return .{ .func = func };
+    }
+
     /// JWT bearer-token authentication middleware.
     ///
     /// CWIST copies the secret (since 4.5.1), so the caller's slice only
@@ -362,6 +397,13 @@ pub const middleware = struct {
         const func = c.cwist_mw_otel_trace(&cfg);
         if (func == null) return error.Middleware;
         return .{ .func = func };
+    }
+
+    /// Configures a custom HTTP header attached to OTLP/HTTP trace exports
+    /// (for example `Authorization`). Passing null for `value` removes any
+    /// previously configured header with `name`.
+    pub fn otelSetHeader(name: [:0]const u8, value: ?[:0]const u8) Error!void {
+        if (!consume(c.cwist_otel_set_header(try z(name), try zOpt(value)))) return error.Header;
     }
 
     /// Clears the process-local table of `rateLimitIp`.
@@ -569,6 +611,13 @@ pub const Request = struct {
     /// for forms and meta tags.
     pub fn csrfToken(self: Request) ?[:0]const u8 {
         return cString(c.cwist_csrf_token(self.raw));
+    }
+
+    /// Rotates the CSRF token for this request and writes the new cookie
+    /// to `res`.
+    pub fn rotateCsrfToken(self: Request, res: Response) Error!void {
+        if (res.isDeferred()) return error.Deferred;
+        if (!consume(c.cwist_csrf_rotate_token(self.raw, res.raw))) return error.Rejected;
     }
 
     /// The trace id (32 hex characters) of the span `middleware.otelTrace`
@@ -808,6 +857,21 @@ pub const Response = struct {
         if (self.isDeferred()) return error.Deferred;
         const opts = try options.toC();
         if (c.cwist_cookie_set(self.raw, try z(name), try z(value), &opts) != 0) return error.Header;
+    }
+
+    /// Adds a `Set-Cookie` header with an optional `Expires` HTTP-date and
+    /// `Partitioned` (CHIPS) attribute; the value is percent-encoded.
+    pub fn setCookieEx(
+        self: Response,
+        name: [:0]const u8,
+        value: [:0]const u8,
+        options: CookieOptions,
+        expires_http_date: ?[:0]const u8,
+        partitioned: bool,
+    ) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        const opts = try options.toC();
+        if (!consume(c.cwist_cookie_set_ex(self.raw, try z(name), try z(value), &opts, try zOpt(expires_http_date), partitioned))) return error.Header;
     }
 
     /// Adds a `Set-Cookie` header that deletes cookie `name` (default
@@ -2093,6 +2157,7 @@ test {
     _ = @import("data_test.zig");
     _ = @import("tools_test.zig");
     _ = @import("round2_test.zig");
+    _ = @import("wave2_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {

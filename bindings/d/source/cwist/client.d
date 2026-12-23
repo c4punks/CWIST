@@ -79,6 +79,31 @@ struct HttpClient
         return this;
     }
 
+    /// Connection-establishment timeout in milliseconds (0 = none).
+    ref HttpClient connectTimeout(long ms) return @trusted
+    {
+        import core.stdc.config : c_long;
+
+        enforceCwist(ms >= 0 && ms <= c_long.max, "connect timeout out of range");
+        cwist_http_client_set_connect_timeout_ms(live(), cast(c_long) ms);
+        return this;
+    }
+
+    /// Outbound HTTP/HTTPS/SOCKS proxy URL; null clears a previously configured proxy.
+    ref HttpClient proxy(scope const(char)[] proxyUrl) return @trusted
+    {
+        check(cwist_http_client_set_proxy(live(), czOpt(proxyUrl)), "invalid proxy URL");
+        return this;
+    }
+
+    /// Client TLS certificate and optional private key (mTLS); both null clears the configuration.
+    ref HttpClient clientCert(scope const(char)[] certPath, scope const(char)[] keyPath = null) return @trusted
+    {
+        check(cwist_http_client_set_client_cert(live(), czOpt(certPath), czOpt(keyPath)),
+                "invalid client certificate configuration");
+        return this;
+    }
+
     /// Allows `file://` URLs below `rootDir` only; null turns them off again (the default).
     ref HttpClient fileRoot(scope const(char)[] rootDir) return @trusted
     {
@@ -355,7 +380,11 @@ struct Http3Client
 unittest
 {
     auto c = HttpClient.create();
-    c.followRedirects(false).timeout(2000).caBundle(null).altSvc(false).altSvcDb(null).fileRoot(null);
+    c.followRedirects(false).timeout(2000).connectTimeout(1000).proxy("http://127.0.0.1:8888").proxy(null)
+        .clientCert(null, null).caBundle(null).altSvc(false).altSvcDb(null).fileRoot(null);
+    assert(throws({ c.connectTimeout(-1); }));
+    assert(throws({ c.proxy(""); }));
+    assert(throws({ c.clientCert(null, "/tmp/key.pem"); }));
     assert(throws({ c.fileRoot("/nonexistent/dir"); }));
     assert(throws({ c.get("http://127.0.0.1:1/"); }));
     assert(throws({ c.get("http://127.0.0.1/\0x"); }));

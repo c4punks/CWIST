@@ -1696,11 +1696,73 @@ static int cwist_https_alpn_select_cb(SSL *ssl, const unsigned char **out, unsig
  * key: the reloaded SSL_CTX carries the same STEK so session resumption
  * survives the swap. See docs/decisions/0002-tls-hot-reload-stek.md.
  * ------------------------------------------------------------------------- */
+/* --- Extended internal context state --------------------------------------
+ * Stored right after the public cwist_https_context header so the public
+ * struct layout (and v4.0 ABI baseline) stays completely unchanged. Every
+ * context created by cwist_https_init_context*() is actually a
+ * cwist_https_context_ext whose first member is cwist_https_context. */
+#define CWIST_HTTPS_CTX_EXT_MAGIC 0x4357544CU /* "CWTL" */
+
+typedef struct cwist_https_sni_entry {
+    char *hostname;   /* normalized lowercase hostname or "*.domain" */
+    SSL_CTX *ssl_ctx; /* dedicated SSL_CTX for this hostname */
+    struct cwist_https_sni_entry *next;
+} cwist_https_sni_entry;
+
+typedef struct cwist_https_context_ext {
+    cwist_https_context pub; /* MUST remain first member */
+    uint32_t magic;
+    cwist_https_sni_entry *sni_head;
+    char *client_ca_file;
+    bool require_client_cert;
+    bool client_verify_enabled;
+    uint8_t *ocsp_der;
+    size_t ocsp_len;
+} cwist_https_context_ext;
+
+static cwist_https_context_ext *cwist_https_ext(cwist_https_context *ctx) {
+    if (!ctx || ctx == &g_https_cleartext_ctx) return NULL;
+    cwist_https_context_ext *ext = (cwist_https_context_ext *)ctx;
+    if (ext->magic != CWIST_HTTPS_CTX_EXT_MAGIC) return NULL;
+    return ext;
+}
+
+/* --- Shared session ticket key ring (STEK with rotation) ------------------
+ * cwist_app_listen() forks one worker per CPU core. We allocate a multi-key
+ * STEK ring via cwist_alloc() pre-fork so every worker inherits identical
+ * initial key material and callers/tests that release ctx->ticket_key via
+ * cwist_free() remain ABI-compatible. New tickets are encrypted with keys[0]
+ * (the newest key); decryption checks keys[0..count-1] in constant time
+ * (CRYPTO_memcmp) and returns 2 when an older key matches so BoringSSL
+ * re-issues a fresh ticket under the newest key.
+ *
+ * Automatic time-based rotation checks the monotonic clock lazily inside the
+ * encrypt path (default interval: 3600s; configurable via
+ * cwist_https_set_ticket_rotation_sec(), or triggered immediately via
+ * cwist_https_rotate_ticket_key()).
+ *
+ * Certificate hot reload (cwist_https_reload_context()) carries the same STEK
+ * ring over so session resumption survives certificate reloads.
+ * ------------------------------------------------------------------------- */
+#define CWIST_STEK_RING_SIZE 3
+#define CWIST_STEK_DEFAULT_ROTATION_SEC 3600ULL
+
 typedef struct cwist_tls_ticket_key {
     unsigned char name[16];     /* key_name sent in the ticket */
     unsigned char aes_key[32];  /* AES-256-CBC encryption key  */
     unsigned char hmac_key[32]; /* HMAC-SHA-256 MAC key        */
 } cwist_tls_ticket_key;
+
+typedef struct cwist_tls_ticket_ring {
+    /* keys[0] is placed at offset 0 so mbedTLS's initial ex_data read sees
+     * the active key directly. */
+    cwist_tls_ticket_key keys[CWIST_STEK_RING_SIZE];
+    size_t count;
+    uint64_t rotation_interval_sec;
+    uint64_t last_rotated_ms;
+    uint64_t generation;
+    pthread_rwlock_t lock;
+} cwist_tls_ticket_ring;
 
 static int g_ticket_key_ex_data_idx = -1;
 static pthread_once_t g_ticket_key_ex_data_once = PTHREAD_ONCE_INIT;
@@ -1713,52 +1775,235 @@ static void cwist_tls_ticket_key_ex_data_init(void) {
 #endif
 }
 
+/* Rotate ring in place. Caller holds write lock on ring->lock. */
+static bool cwist_tls_ticket_ring_rotate_locked(cwist_tls_ticket_ring *ring, uint64_t now_ms) {
+    cwist_tls_ticket_key fresh;
+    if (RAND_bytes((uint8_t *)&fresh, sizeof(fresh)) != 1) {
+        OPENSSL_cleanse(&fresh, sizeof(fresh));
+        return false;
+    }
+    if (ring->count >= CWIST_STEK_RING_SIZE) {
+        /* Scrub the evicted oldest key before overwriting it. */
+        OPENSSL_cleanse(&ring->keys[CWIST_STEK_RING_SIZE - 1], sizeof(cwist_tls_ticket_key));
+    }
+    size_t keep = ring->count < CWIST_STEK_RING_SIZE ? ring->count : CWIST_STEK_RING_SIZE - 1;
+    if (keep > 0) {
+        memmove(&ring->keys[1], &ring->keys[0], keep * sizeof(cwist_tls_ticket_key));
+    }
+    ring->keys[0] = fresh;
+    OPENSSL_cleanse(&fresh, sizeof(fresh));
+    if (ring->count < CWIST_STEK_RING_SIZE) ring->count++;
+    ring->last_rotated_ms = now_ms;
+    ring->generation++;
+    return true;
+}
+
 static int cwist_tls_ticket_key_cb(SSL *ssl, uint8_t *key_name, uint8_t *iv, EVP_CIPHER_CTX *ectx,
                                    HMAC_CTX *hctx, int encrypt) {
     SSL_CTX *ssl_ctx = ssl ? SSL_get_SSL_CTX(ssl) : NULL;
-    const cwist_tls_ticket_key *key = NULL;
+    cwist_tls_ticket_ring *ring = NULL;
     if (ssl_ctx && g_ticket_key_ex_data_idx >= 0) {
-        key = (const cwist_tls_ticket_key *)SSL_CTX_get_ex_data(ssl_ctx, g_ticket_key_ex_data_idx);
+        ring = (cwist_tls_ticket_ring *)SSL_CTX_get_ex_data(ssl_ctx, g_ticket_key_ex_data_idx);
     }
-    if (!key) return 0;
+    if (!ring) return 0;
 
     if (encrypt) {
-        memcpy(key_name, key->name, sizeof(key->name));
-        if (RAND_bytes(iv, 16) != 1) return 0;
-        if (EVP_EncryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, key->aes_key, iv) != 1) return 0;
-        if (HMAC_Init_ex(hctx, key->hmac_key, sizeof(key->hmac_key), EVP_sha256(), NULL) != 1)
+        /* Fast path: check if rotation is due under read lock first. */
+        pthread_rwlock_rdlock(&ring->lock);
+        uint64_t interval_sec = ring->rotation_interval_sec;
+        uint64_t last_ms = ring->last_rotated_ms;
+        bool need_rotate = false;
+        uint64_t now_ms = 0;
+        if (interval_sec > 0) {
+            now_ms = cwist_https_now_ms();
+            if (now_ms >= last_ms && (now_ms - last_ms) >= interval_sec * 1000ULL) {
+                need_rotate = true;
+            }
+        }
+        if (need_rotate) {
+            pthread_rwlock_unlock(&ring->lock);
+            pthread_rwlock_wrlock(&ring->lock);
+            /* Re-check under write lock so only one thread/worker rotates. */
+            if (ring->rotation_interval_sec > 0) {
+                now_ms = cwist_https_now_ms();
+                if (now_ms >= ring->last_rotated_ms &&
+                    (now_ms - ring->last_rotated_ms) >= ring->rotation_interval_sec * 1000ULL) {
+                    (void)cwist_tls_ticket_ring_rotate_locked(ring, now_ms);
+                }
+            }
+            cwist_tls_ticket_key active = ring->keys[0];
+            pthread_rwlock_unlock(&ring->lock);
+
+            memcpy(key_name, active.name, sizeof(active.name));
+            int ok = (RAND_bytes(iv, 16) == 1 &&
+                      EVP_EncryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, active.aes_key, iv) == 1 &&
+                      HMAC_Init_ex(hctx, active.hmac_key, sizeof(active.hmac_key), EVP_sha256(),
+                                   NULL) == 1);
+            OPENSSL_cleanse(&active, sizeof(active));
+            return ok ? 1 : 0;
+        }
+
+        if (ring->count == 0) {
+            pthread_rwlock_unlock(&ring->lock);
             return 0;
-        return 1;
+        }
+        cwist_tls_ticket_key active = ring->keys[0];
+        pthread_rwlock_unlock(&ring->lock);
+
+        memcpy(key_name, active.name, sizeof(active.name));
+        int ok = (RAND_bytes(iv, 16) == 1 &&
+                  EVP_EncryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, active.aes_key, iv) == 1 &&
+                  HMAC_Init_ex(hctx, active.hmac_key, sizeof(active.hmac_key), EVP_sha256(),
+                               NULL) == 1);
+        OPENSSL_cleanse(&active, sizeof(active));
+        return ok ? 1 : 0;
     }
 
-    if (memcmp(key_name, key->name, sizeof(key->name)) != 0) {
+    /* Decrypt path: search current and previous keys in constant time. */
+    pthread_rwlock_rdlock(&ring->lock);
+    size_t count = ring->count;
+    if (count > CWIST_STEK_RING_SIZE) count = CWIST_STEK_RING_SIZE;
+    int matched_idx = -1;
+    cwist_tls_ticket_key matched_key;
+    memset(&matched_key, 0, sizeof(matched_key));
+    for (size_t i = 0; i < count; i++) {
+        if (CRYPTO_memcmp(key_name, ring->keys[i].name, sizeof(ring->keys[i].name)) == 0) {
+            matched_idx = (int)i;
+            matched_key = ring->keys[i];
+            break;
+        }
+    }
+    pthread_rwlock_unlock(&ring->lock);
+
+    if (matched_idx < 0) {
         return 0; /* Unknown key: decline the ticket, do a full handshake. */
     }
-    if (EVP_DecryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, key->aes_key, iv) != 1) return 0;
-    if (HMAC_Init_ex(hctx, key->hmac_key, sizeof(key->hmac_key), EVP_sha256(), NULL) != 1) return 0;
-    return 1;
+    int ok = (EVP_DecryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, matched_key.aes_key, iv) == 1 &&
+              HMAC_Init_ex(hctx, matched_key.hmac_key, sizeof(matched_key.hmac_key), EVP_sha256(),
+                           NULL) == 1);
+    OPENSSL_cleanse(&matched_key, sizeof(matched_key));
+    if (!ok) return 0;
+    /* Return 2 when decrypted with a previous key so TLS renews the ticket
+     * under keys[0]; return 1 when already using the newest key. */
+    return matched_idx == 0 ? 1 : 2;
 }
 
 /**
- * @brief Generate the shared ticket key and arm the ticket-key callback.
+ * @brief Generate the shared ticket key ring and arm the ticket-key callback.
  * @param ssl_ctx Context being configured.
- * @param out_key Receives ownership of the key material (freed by the caller).
+ * @param out_key Receives ownership of the ring (freed by the caller).
  */
 static void cwist_tls_setup_shared_ticket_key(SSL_CTX *ssl_ctx, void **out_key) {
     *out_key = NULL;
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
     if (g_ticket_key_ex_data_idx < 0) return;
 
-    cwist_tls_ticket_key *key = (cwist_tls_ticket_key *)cwist_alloc(sizeof(*key));
-    if (!key) return;
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(key);
-    if (RAND_bytes((uint8_t *)key, sizeof(*key)) != 1) {
-        cwist_free(key);
+    cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)cwist_alloc(sizeof(*ring));
+    if (!ring) return;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ring);
+    memset(ring, 0, sizeof(*ring));
+    ring->rotation_interval_sec = CWIST_STEK_DEFAULT_ROTATION_SEC;
+    pthread_rwlock_init(&ring->lock, NULL);
+
+    if (RAND_bytes((uint8_t *)&ring->keys[0], sizeof(ring->keys[0])) != 1) {
+        pthread_rwlock_destroy(&ring->lock);
+        OPENSSL_cleanse(ring, sizeof(*ring));
+        cwist_free(ring);
         return; /* Fall back to the library-internal (per-worker) keys. */
     }
-    SSL_CTX_set_ex_data(ssl_ctx, g_ticket_key_ex_data_idx, key);
+    ring->count = 1;
+    ring->last_rotated_ms = cwist_https_now_ms();
+    ring->generation = 1;
+
+    SSL_CTX_set_ex_data(ssl_ctx, g_ticket_key_ex_data_idx, ring);
     SSL_CTX_set_tlsext_ticket_key_cb(ssl_ctx, cwist_tls_ticket_key_cb);
-    *out_key = key;
+    *out_key = ring;
+}
+
+static void cwist_tls_destroy_ticket_ring(void *ticket_key) {
+    if (!ticket_key) return;
+    cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ticket_key;
+    pthread_rwlock_destroy(&ring->lock);
+    OPENSSL_cleanse(ring, sizeof(*ring));
+    cwist_free(ring);
+}
+
+/* --- SNI multi-cert callback helpers ------------------------------------- */
+
+static bool cwist_https_ascii_casecmp(const char *a, const char *b) {
+    while (*a && *b) {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb) return false;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+/* Single-label wildcard match per RFC 6125 ("*.example.com" matches
+ * "a.example.com" but not "example.com" or "a.b.example.com"). */
+static bool cwist_https_sni_wildcard_match(const char *pattern, const char *servername) {
+    if (!pattern || !servername) return false;
+    if (pattern[0] != '*' || pattern[1] != '.' || pattern[2] == '\0') return false;
+    const char *dot = strchr(servername, '.');
+    if (!dot || dot == servername) return false;
+    return cwist_https_ascii_casecmp(pattern + 1, dot);
+}
+
+static int cwist_https_sni_cb(SSL *ssl, int *out_alert, void *arg) {
+    (void)out_alert;
+    cwist_https_context_ext *ext = (cwist_https_context_ext *)arg;
+    if (!ssl || !ext) return SSL_TLSEXT_ERR_NOACK;
+    const char *servername = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+    if (!servername || !*servername) return SSL_TLSEXT_ERR_NOACK;
+
+    SSL_CTX *selected = NULL;
+    pthread_rwlock_rdlock(&ext->pub.ctx_lock);
+    /* Pass 1: exact hostname match takes precedence. */
+    for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+        if (e->hostname && e->ssl_ctx && cwist_https_ascii_casecmp(e->hostname, servername)) {
+            selected = e->ssl_ctx;
+            break;
+        }
+    }
+    /* Pass 2: single-label wildcard match fallback. */
+    if (!selected) {
+        for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+            if (e->hostname && e->ssl_ctx &&
+                cwist_https_sni_wildcard_match(e->hostname, servername)) {
+                selected = e->ssl_ctx;
+                break;
+            }
+        }
+    }
+    if (selected) {
+        SSL_set_SSL_CTX(ssl, selected);
+    }
+    pthread_rwlock_unlock(&ext->pub.ctx_lock);
+    return selected ? SSL_TLSEXT_ERR_OK : SSL_TLSEXT_ERR_NOACK;
+}
+
+static cwist_error_t cwist_https_apply_client_ca_to_ssl_ctx(SSL_CTX *ssl_ctx, const char *ca_file,
+                                                            bool require_client_cert) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!ssl_ctx || !ca_file || !*ca_file) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    if (SSL_CTX_load_verify_locations(ssl_ctx, ca_file, NULL) != 1) {
+        return make_ssl_error("Unable to load client CA certificates");
+    }
+#ifndef CWIST_TLS_MBEDTLS
+    STACK_OF(X509_NAME) *ca_list = SSL_load_client_CA_file(ca_file);
+    if (ca_list) {
+        SSL_CTX_set_client_CA_list(ssl_ctx, ca_list);
+    }
+#endif
+    int mode = SSL_VERIFY_PEER | (require_client_cert ? SSL_VERIFY_FAIL_IF_NO_PEER_CERT : 0);
+    SSL_CTX_set_verify(ssl_ctx, mode, NULL);
+    err.error.err_i16 = 0;
+    return err;
 }
 
 cwist_error_t cwist_https_init_context(cwist_https_context **ctx, const char *cert_path,
@@ -1861,25 +2106,29 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
         return err;
     }
 
-    *ctx = (cwist_https_context *)cwist_alloc(sizeof(cwist_https_context));
-    if (!*ctx) {
+    cwist_https_context_ext *ext =
+        (cwist_https_context_ext *)cwist_alloc(sizeof(cwist_https_context_ext));
+    if (!ext) {
         SSL_CTX_free(ssl_ctx);
         err.error.err_i16 = -1;
         return err;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(*ctx);
-    (*ctx)->ctx = ssl_ctx;
-    (*ctx)->http2_enabled = enable_http2;
-    (*ctx)->http3_enabled = enable_http3;
-    (*ctx)->ticket_key = NULL;
-    pthread_rwlock_init(&(*ctx)->ctx_lock, NULL);
+    memset(ext, 0, sizeof(*ext));
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ext);
+    ext->magic = CWIST_HTTPS_CTX_EXT_MAGIC;
+    ext->pub.ctx = ssl_ctx;
+    ext->pub.http2_enabled = enable_http2;
+    ext->pub.http3_enabled = enable_http3;
+    ext->pub.ticket_key = NULL;
+    pthread_rwlock_init(&ext->pub.ctx_lock, NULL);
 
-    /* Pre-fork shared ticket key so every forked worker can resume tickets
-     * issued by any other worker. Must run before workers are forked. */
-    cwist_tls_setup_shared_ticket_key(ssl_ctx, &(*ctx)->ticket_key);
+    /* Pre-fork shared ticket key ring so every forked worker can resume tickets
+     * issued by any other worker and share rotations. Must run before fork. */
+    cwist_tls_setup_shared_ticket_key(ssl_ctx, &ext->pub.ticket_key);
 
-    SSL_CTX_set_alpn_select_cb(ssl_ctx, cwist_https_alpn_select_cb, (void *)*ctx);
+    SSL_CTX_set_alpn_select_cb(ssl_ctx, cwist_https_alpn_select_cb, (void *)&ext->pub);
 
+    *ctx = &ext->pub;
     err.error.err_i16 = 0; // Success
     return err;
 }
@@ -1896,9 +2145,8 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
  * The new SSL_CTX is fully built and validated before the swap. Connections
  * established (or handshaking) on the old SSL_CTX keep it alive through
  * BoringSSL's reference counting and finish on the old certificate; new
- * handshakes use the new one. The shared session-ticket key is carried over
- * unchanged, so tickets issued before the reload still resume afterwards
- * (see docs/decisions/0002-tls-hot-reload.md).
+ * handshakes use the new one. The shared session-ticket key ring, SNI
+ * callback, mTLS client CA, and OCSP stapled response are carried over.
  */
 static pthread_mutex_t g_https_reload_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1921,7 +2169,7 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
         return err;
     }
 
-    /* Carry the shared STEK over: the wrapper owns it and outlives every
+    /* Carry the shared STEK ring over: the wrapper owns it and outlives every
      * SSL_CTX it is installed on (it is freed only by
      * cwist_https_destroy_context(), after the pool is drained). The once
      * gate runs here because the reloading thread may not be the one that
@@ -1939,6 +2187,29 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
 
     SSL_CTX_set_alpn_select_cb(new_ctx, cwist_https_alpn_select_cb, (void *)ctx);
 
+    cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    if (ext) {
+        if (ext->sni_head) {
+            SSL_CTX_set_tlsext_servername_callback(new_ctx, cwist_https_sni_cb);
+            SSL_CTX_set_tlsext_servername_arg(new_ctx, ext);
+        }
+        if (ext->client_verify_enabled && ext->client_ca_file) {
+            cwist_error_t ca_err = cwist_https_apply_client_ca_to_ssl_ctx(
+                new_ctx, ext->client_ca_file, ext->require_client_cert);
+            if (!cwist_error_is_ok(&ca_err)) {
+                pthread_rwlock_unlock(&ctx->ctx_lock);
+                pthread_mutex_unlock(&g_https_reload_lock);
+                SSL_CTX_free(new_ctx);
+                return ca_err;
+            }
+        }
+#ifndef CWIST_TLS_MBEDTLS
+        if (ext->ocsp_der && ext->ocsp_len > 0) {
+            (void)SSL_CTX_set_ocsp_response(new_ctx, ext->ocsp_der, ext->ocsp_len);
+        }
+#endif
+    }
+
     SSL_CTX *old_ctx = ctx->ctx;
     ctx->ctx = new_ctx;
     pthread_rwlock_unlock(&ctx->ctx_lock);
@@ -1952,20 +2223,290 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
     return err;
 }
 
+cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hostname,
+                                       const char *cert_path, const char *key_path) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    if (!ext || !hostname || !*hostname || !cert_path || !*cert_path || !key_path || !*key_path) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    size_t hlen = strlen(hostname);
+    if (hlen > 255) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+
+    cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
+                                   .enable_http3 = ctx->http3_enabled};
+    SSL_CTX *sni_ssl_ctx = NULL;
+    err = cwist_https_build_ssl_ctx(&sni_ssl_ctx, cert_path, key_path, &options, NULL);
+    if (!cwist_error_is_ok(&err)) {
+        return err;
+    }
+
+    char *norm_host = (char *)cwist_alloc(hlen + 1);
+    if (!norm_host) {
+        SSL_CTX_free(sni_ssl_ctx);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return err;
+    }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(norm_host);
+    for (size_t i = 0; i < hlen; i++) {
+        unsigned char c = (unsigned char)hostname[i];
+        norm_host[i] = (char)((c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c);
+    }
+    norm_host[hlen] = '\0';
+
+    pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
+
+    SSL_CTX *old_sni_ctx = NULL;
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
+
+    if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
+        SSL_CTX_set_ex_data(sni_ssl_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
+        SSL_CTX_set_tlsext_ticket_key_cb(sni_ssl_ctx, cwist_tls_ticket_key_cb);
+    }
+    SSL_CTX_set_alpn_select_cb(sni_ssl_ctx, cwist_https_alpn_select_cb, (void *)ctx);
+
+    if (ext->client_verify_enabled && ext->client_ca_file) {
+        cwist_error_t ca_err = cwist_https_apply_client_ca_to_ssl_ctx(
+            sni_ssl_ctx, ext->client_ca_file, ext->require_client_cert);
+        if (!cwist_error_is_ok(&ca_err)) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            cwist_free(norm_host);
+            SSL_CTX_free(sni_ssl_ctx);
+            return ca_err;
+        }
+    }
+
+    /* Replace existing entry if hostname already registered, else prepend. */
+    cwist_https_sni_entry *existing = NULL;
+    for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+        if (e->hostname && strcmp(e->hostname, norm_host) == 0) {
+            existing = e;
+            break;
+        }
+    }
+    if (existing) {
+        old_sni_ctx = existing->ssl_ctx;
+        existing->ssl_ctx = sni_ssl_ctx;
+        cwist_free(norm_host);
+    } else {
+        cwist_https_sni_entry *entry =
+            (cwist_https_sni_entry *)cwist_alloc(sizeof(cwist_https_sni_entry));
+        if (!entry) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            cwist_free(norm_host);
+            SSL_CTX_free(sni_ssl_ctx);
+            err.error.err_i16 = CWIST_ERROR_NOMEM;
+            return err;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
+        entry->hostname = norm_host;
+        entry->ssl_ctx = sni_ssl_ctx;
+        entry->next = ext->sni_head;
+        ext->sni_head = entry;
+    }
+
+    if (ctx->ctx) {
+        SSL_CTX_set_tlsext_servername_callback(ctx->ctx, cwist_https_sni_cb);
+        SSL_CTX_set_tlsext_servername_arg(ctx->ctx, ext);
+    }
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+
+    if (old_sni_ctx) SSL_CTX_free(old_sni_ctx);
+    err.error.err_i16 = 0;
+    return err;
+}
+
+cwist_error_t cwist_https_set_client_ca(cwist_https_context *ctx, const char *ca_file,
+                                        bool require_client_cert) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    if (!ext || !ca_file || !*ca_file) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+
+    char *ca_copy = cwist_strdup(ca_file);
+    if (!ca_copy) {
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return err;
+    }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ca_copy);
+
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
+    if (!ctx->ctx) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        cwist_free(ca_copy);
+        err.error.err_i16 = CWIST_FAILURE;
+        return err;
+    }
+    err = cwist_https_apply_client_ca_to_ssl_ctx(ctx->ctx, ca_copy, require_client_cert);
+    if (!cwist_error_is_ok(&err)) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        cwist_free(ca_copy);
+        return err;
+    }
+    for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+        if (e->ssl_ctx) {
+            cwist_error_t sni_err =
+                cwist_https_apply_client_ca_to_ssl_ctx(e->ssl_ctx, ca_copy, require_client_cert);
+            if (!cwist_error_is_ok(&sni_err)) {
+                cwist_error_dispose(&sni_err);
+            }
+        }
+    }
+    char *old_ca = ext->client_ca_file;
+    ext->client_ca_file = ca_copy;
+    ext->require_client_cert = require_client_cert;
+    ext->client_verify_enabled = true;
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+
+    cwist_free(old_ca);
+    err.error.err_i16 = 0;
+    return err;
+}
+
+cwist_error_t cwist_https_set_ocsp_response(cwist_https_context *ctx, const uint8_t *der,
+                                            size_t len) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    if (!ext || (!der && len > 0) || (der && len == 0)) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+#ifdef CWIST_TLS_MBEDTLS
+    /* mbedTLS backend does not support server-side OCSP stapling: fail closed. */
+    (void)der;
+    (void)len;
+    err.error.err_i16 = CWIST_FAILURE;
+    return err;
+#else
+    uint8_t *copy = NULL;
+    if (len > 0) {
+        copy = (uint8_t *)cwist_alloc(len);
+        if (!copy) {
+            err.error.err_i16 = CWIST_ERROR_NOMEM;
+            return err;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+        memcpy(copy, der, len);
+    }
+
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
+    if (!ctx->ctx) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        cwist_free(copy);
+        err.error.err_i16 = CWIST_FAILURE;
+        return err;
+    }
+    if (SSL_CTX_set_ocsp_response(ctx->ctx, copy, len) != 1) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        cwist_free(copy);
+        return make_ssl_error("Unable to set OCSP stapling response");
+    }
+    uint8_t *old_der = ext->ocsp_der;
+    ext->ocsp_der = copy;
+    ext->ocsp_len = len;
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+
+    cwist_free(old_der);
+    err.error.err_i16 = 0;
+    return err;
+#endif
+}
+
+cwist_error_t cwist_https_set_ticket_rotation_sec(cwist_https_context *ctx,
+                                                  uint64_t interval_sec) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!ctx || !ctx->ticket_key) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
+    pthread_rwlock_wrlock(&ring->lock);
+    ring->rotation_interval_sec = interval_sec;
+    pthread_rwlock_unlock(&ring->lock);
+    err.error.err_i16 = 0;
+    return err;
+}
+
+cwist_error_t cwist_https_rotate_ticket_key(cwist_https_context *ctx) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!ctx || !ctx->ticket_key) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
+    pthread_rwlock_wrlock(&ring->lock);
+    bool ok = cwist_tls_ticket_ring_rotate_locked(ring, cwist_https_now_ms());
+#ifdef CWIST_TLS_MBEDTLS
+    unsigned char new_name[16];
+    unsigned char new_aes[32];
+    if (ok) {
+        memcpy(new_name, ring->keys[0].name, sizeof(new_name));
+        memcpy(new_aes, ring->keys[0].aes_key, sizeof(new_aes));
+    }
+#endif
+    pthread_rwlock_unlock(&ring->lock);
+
+    if (!ok) {
+        err.error.err_i16 = CWIST_FAILURE;
+        return err;
+    }
+#ifdef CWIST_TLS_MBEDTLS
+    extern void cwist_mtls_ticket_rotate_key(SSL_CTX *ssl_ctx, const unsigned char name[16],
+                                             const unsigned char aes_key[32]);
+    pthread_rwlock_rdlock(&ctx->ctx_lock);
+    if (ctx->ctx) {
+        cwist_mtls_ticket_rotate_key(ctx->ctx, new_name, new_aes);
+    }
+    cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    if (ext) {
+        for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+            if (e->ssl_ctx) cwist_mtls_ticket_rotate_key(e->ssl_ctx, new_name, new_aes);
+        }
+    }
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+    OPENSSL_cleanse(new_name, sizeof(new_name));
+    OPENSSL_cleanse(new_aes, sizeof(new_aes));
+#endif
+    err.error.err_i16 = 0;
+    return err;
+}
+
 /**
  * @brief Free an HTTPS context and release its OpenSSL resources.
  * @param ctx Context to destroy.
  */
 void cwist_https_destroy_context(cwist_https_context *ctx) {
     if (ctx) {
+        cwist_https_context_ext *ext = cwist_https_ext(ctx);
+        if (ext) {
+            cwist_https_sni_entry *e = ext->sni_head;
+            ext->sni_head = NULL;
+            while (e) {
+                cwist_https_sni_entry *next = e->next;
+                if (e->ssl_ctx) SSL_CTX_free(e->ssl_ctx);
+                cwist_free(e->hostname);
+                cwist_free(e);
+                e = next;
+            }
+            cwist_free(ext->client_ca_file);
+            ext->client_ca_file = NULL;
+            cwist_free(ext->ocsp_der);
+            ext->ocsp_der = NULL;
+            ext->ocsp_len = 0;
+            ext->magic = 0;
+        }
         if (ctx->ctx) {
             SSL_CTX_free(ctx->ctx);
         }
         pthread_rwlock_destroy(&ctx->ctx_lock);
         if (ctx->ticket_key) {
-            /* Scrub key material before releasing it. */
-            OPENSSL_cleanse(ctx->ticket_key, sizeof(cwist_tls_ticket_key));
-            cwist_free(ctx->ticket_key);
+            cwist_tls_destroy_ticket_ring(ctx->ticket_key);
         }
         cwist_free(ctx);
         /* EVP_cleanup() intentionally not called: it is deprecated since

@@ -488,7 +488,9 @@ struct cwist_mtls_ctx {
     struct cwist_mtls_cert *retired_certs; /* kept alive until ctx destroy */
     struct cwist_mtls_pkey *pkey;          /* active private key (server) */
     struct cwist_mtls_pkey *retired_pkeys; /* kept alive until ctx destroy */
-    mbedtls_x509_crt ca_chain; /* trust store (client) */
+    mbedtls_x509_crt ca_chain; /* trust store (default verify paths) */
+    struct cwist_mtls_cert *ca_cert;          /* active CA chain (load_verify_locations) */
+    struct cwist_mtls_cert *retired_ca_certs; /* kept alive until ctx destroy */
     mbedtls_ssl_cache_context cache;
     struct cwist_mtls_ticket *ticket; /* refcounted; armed on SSL_CTX_set_tlsext_ticket_key_cb */
     int is_server;
@@ -511,6 +513,8 @@ struct cwist_mtls_ctx {
     size_t cs13_count;
     int cs_applied[32];
     int (*verify_cb)(int, void *);
+    int (*sni_cb)(SSL *, int *, void *);
+    void *sni_arg;
     _Atomic(void *) ex_data[CWIST_MTLS_EX_DATA_MAX];
     _Atomic int refs;
 };
@@ -594,6 +598,16 @@ static void cwist_mtls_ctx_destroy(SSL_CTX *ctx) {
         k = next;
     }
     mbedtls_x509_crt_free(&ctx->ca_chain);
+    if (ctx->ca_cert) {
+        mbedtls_x509_crt_free(&ctx->ca_cert->crt);
+        cwist_free(ctx->ca_cert);
+    }
+    for (struct cwist_mtls_cert *c = ctx->retired_ca_certs; c;) {
+        struct cwist_mtls_cert *next = c->next;
+        mbedtls_x509_crt_free(&c->crt);
+        cwist_free(c);
+        c = next;
+    }
     mbedtls_ssl_cache_free(&ctx->cache);
     cwist_mtls_ticket_release(ctx->ticket);
     ctx->ticket = NULL;
@@ -1051,6 +1065,23 @@ void cwist_mtls_SSL_CTX_set_tlsext_ticket_key_cb(SSL_CTX *ctx,
     cwist_mtls_ticket_release(old_ticket);
 }
 
+void cwist_mtls_ticket_rotate_key(SSL_CTX *ctx, const unsigned char name[16],
+                                  const unsigned char aes_key[32]) {
+    if (!ctx || !name || !aes_key) return;
+    pthread_mutex_lock(&ctx->lock);
+    struct cwist_mtls_ticket *t = ctx->ticket;
+    if (t) atomic_fetch_add_explicit(&t->refs, 1, memory_order_relaxed);
+    pthread_mutex_unlock(&ctx->lock);
+    if (!t) return;
+    pthread_mutex_lock(&t->lock);
+    memcpy(t->shared_name, name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES);
+    memcpy(t->shared_aes_key, aes_key, sizeof(t->shared_aes_key));
+    (void)mbedtls_ssl_ticket_rotate(&t->ctx, t->shared_name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
+                                    t->shared_aes_key, sizeof(t->shared_aes_key), t->lifetime);
+    pthread_mutex_unlock(&t->lock);
+    cwist_mtls_ticket_release(t);
+}
+
 int cwist_mtls_SSL_CTX_get_ex_new_index(long argl, void *argp, void *new_func, void *dup_func,
                                         void *free_func) {
     (void)argl;
@@ -1115,6 +1146,68 @@ int cwist_mtls_SSL_CTX_set_default_verify_paths(SSL_CTX *ctx) {
     return loaded;
 }
 
+int cwist_mtls_SSL_CTX_load_verify_locations(SSL_CTX *ctx, const char *ca_file,
+                                             const char *ca_path) {
+    if (!ctx || (!ca_file && !ca_path)) return 0;
+    struct cwist_mtls_cert *next = (struct cwist_mtls_cert *)cwist_malloc(sizeof(*next));
+    if (!next) return 0;
+    mbedtls_x509_crt_init(&next->crt);
+    next->next = NULL;
+
+    int ret = 0;
+    if (ca_file) {
+        ret = mbedtls_x509_crt_parse_file(&next->crt, ca_file);
+        if (ret != 0) {
+            mbedtls_x509_crt_free(&next->crt);
+            cwist_free(next);
+            cwist_mtls_set_err(ret < 0 ? ret : MBEDTLS_ERR_X509_CERT_VERIFY_FAILED);
+            return 0;
+        }
+    }
+    if (ca_path) {
+        ret = mbedtls_x509_crt_parse_path(&next->crt, ca_path);
+        if (ret < 0) {
+            mbedtls_x509_crt_free(&next->crt);
+            cwist_free(next);
+            cwist_mtls_set_err(ret);
+            return 0;
+        }
+    }
+    if (next->crt.raw.len == 0) {
+        mbedtls_x509_crt_free(&next->crt);
+        cwist_free(next);
+        return 0;
+    }
+
+    pthread_mutex_lock(&ctx->lock);
+    if (ctx->ca_cert) {
+        ctx->ca_cert->next = ctx->retired_ca_certs;
+        ctx->retired_ca_certs = ctx->ca_cert;
+    }
+    ctx->ca_cert = next;
+    mbedtls_ssl_conf_ca_chain(&ctx->conf, &next->crt, NULL);
+    pthread_mutex_unlock(&ctx->lock);
+    return 1;
+}
+
+int cwist_mtls_SSL_CTX_set_tlsext_servername_callback(SSL_CTX *ctx,
+                                                      int (*cb)(SSL *ssl, int *out_alert,
+                                                                void *arg)) {
+    if (!ctx) return 0;
+    pthread_mutex_lock(&ctx->lock);
+    ctx->sni_cb = cb;
+    pthread_mutex_unlock(&ctx->lock);
+    return 1;
+}
+
+int cwist_mtls_SSL_CTX_set_tlsext_servername_arg(SSL_CTX *ctx, void *arg) {
+    if (!ctx) return 0;
+    pthread_mutex_lock(&ctx->lock);
+    ctx->sni_arg = arg;
+    pthread_mutex_unlock(&ctx->lock);
+    return 1;
+}
+
 int cwist_mtls_SSL_CTX_set1_groups_list(SSL_CTX *ctx, const char *groups) {
     /* Named-group configuration is not surfaced: mbedTLS 3.6 negotiates its
      * compiled-in curves (x25519, secp256r1, ...), which covers everything
@@ -1138,8 +1231,12 @@ struct cwist_mtls_ssl {
     char alpn_names[2][16];
     mbedtls_net_context net;
     SSL_CTX *ctx; /* reference held for the connection's lifetime */
+    SSL_CTX *sni_ctx; /* optional SNI-selected context reference */
     struct cwist_mtls_ticket *ticket; /* ticket reference held for conf->p_ticket lifetime */
     int (*verify_cb)(int, void *);
+    int (*sni_cb)(SSL *, int *, void *);
+    void *sni_arg;
+    char sni_name[256];
     int last_err; /* SSL_ERROR_* from the last failing operation */
     int fd;
     /* In-progress SSL_write under OpenSSL's all-or-error contract: mbedTLS
@@ -1185,6 +1282,22 @@ static int cwist_mtls_verify_cb(void *p_vrfy, mbedtls_x509_crt *crt, int depth, 
     return MBEDTLS_ERR_X509_CERT_VERIFY_FAILED;
 }
 
+static int cwist_mtls_sni_trampoline(void *p_info, mbedtls_ssl_context *mssl,
+                                     const unsigned char *name, size_t name_len) {
+    (void)mssl;
+    SSL *s = (SSL *)p_info;
+    if (!s || !s->sni_cb) return 0;
+    size_t copy_len = name_len < sizeof(s->sni_name) - 1 ? name_len : sizeof(s->sni_name) - 1;
+    if (name && copy_len > 0) {
+        memcpy(s->sni_name, name, copy_len);
+    }
+    s->sni_name[copy_len] = '\0';
+    int ad = 0;
+    int rc = s->sni_cb(s, &ad, s->sni_arg);
+    if (rc == SSL_TLSEXT_ERR_ALERT_FATAL) return -1;
+    return 0;
+}
+
 SSL *cwist_mtls_SSL_new(SSL_CTX *ctx) {
     if (!ctx) return NULL;
     SSL *s = (SSL *)cwist_malloc(sizeof(*s));
@@ -1211,6 +1324,13 @@ SSL *cwist_mtls_SSL_new(SSL_CTX *ctx) {
         mbedtls_ssl_conf_verify(&s->conf, cwist_mtls_verify_cb, s);
     } else {
         mbedtls_ssl_conf_verify(&s->conf, NULL, NULL);
+    }
+    s->sni_cb = ctx->sni_cb;
+    s->sni_arg = ctx->sni_arg;
+    if (s->sni_cb) {
+        mbedtls_ssl_conf_sni(&s->conf, cwist_mtls_sni_trampoline, s);
+    } else {
+        mbedtls_ssl_conf_sni(&s->conf, NULL, NULL);
     }
     if (ctx->alpn_count > 0) {
         int n = ctx->alpn_count;
@@ -1259,6 +1379,7 @@ SSL *cwist_mtls_SSL_new(SSL_CTX *ctx) {
 void cwist_mtls_SSL_free(SSL *ssl) {
     if (!ssl) return;
     SSL_CTX *ctx = ssl->ctx;
+    SSL_CTX *sni_ctx = ssl->sni_ctx;
     struct cwist_mtls_ticket *ticket = ssl->ticket;
     mbedtls_ssl_free(&ssl->ssl);
     (void)mbedtls_ssl_conf_own_cert(&ssl->conf, NULL, NULL);
@@ -1267,6 +1388,7 @@ void cwist_mtls_SSL_free(SSL *ssl) {
      * do not call mbedtls_net_free(), which would close(fd) before the caller. */
     ssl->net.fd = -1;
     cwist_free(ssl);
+    if (sni_ctx) cwist_mtls_SSL_CTX_free(sni_ctx);
     if (ctx) cwist_mtls_SSL_CTX_free(ctx);
 }
 
@@ -1452,7 +1574,33 @@ int cwist_mtls_SSL_get_error(const SSL *ssl, int ret) {
 }
 
 SSL_CTX *cwist_mtls_SSL_get_SSL_CTX(const SSL *ssl) {
-    return ssl ? ssl->ctx : NULL;
+    if (!ssl) return NULL;
+    return ssl->sni_ctx ? ssl->sni_ctx : ssl->ctx;
+}
+
+SSL_CTX *cwist_mtls_SSL_set_SSL_CTX(SSL *ssl, SSL_CTX *ctx) {
+    if (!ssl || !ctx) return NULL;
+    pthread_mutex_lock(&ctx->lock);
+    if (!ctx->cert || !ctx->pkey) {
+        pthread_mutex_unlock(&ctx->lock);
+        return NULL;
+    }
+    int ret = mbedtls_ssl_set_hs_own_cert(&ssl->ssl, &ctx->cert->crt, &ctx->pkey->pk);
+    if (ret != 0) {
+        pthread_mutex_unlock(&ctx->lock);
+        cwist_mtls_set_err(ret);
+        return NULL;
+    }
+    atomic_fetch_add_explicit(&ctx->refs, 1, memory_order_relaxed);
+    pthread_mutex_unlock(&ctx->lock);
+    if (ssl->sni_ctx) cwist_mtls_SSL_CTX_free(ssl->sni_ctx);
+    ssl->sni_ctx = ctx;
+    return ctx;
+}
+
+const char *cwist_mtls_SSL_get_servername(const SSL *ssl, int type) {
+    if (!ssl || type != TLSEXT_NAMETYPE_host_name) return NULL;
+    return ssl->sni_name[0] ? ssl->sni_name : NULL;
 }
 
 int cwist_mtls_SSL_session_reused(const SSL *ssl) {

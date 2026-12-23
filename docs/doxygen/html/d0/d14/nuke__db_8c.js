@@ -2,6 +2,7 @@ var nuke__db_8c =
 [
     [ "_DEFAULT_SOURCE", "d0/d14/nuke__db_8c.html#a8fb447618db946a9e2a596d9ea18763f", null ],
     [ "_POSIX_C_SOURCE", "d0/d14/nuke__db_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
+    [ "CWIST_NUKE_LSAN_ROOT", "d0/d14/nuke__db_8c.html#ab7243ec2e4da7a3369eee5f3cb913ca3", null ],
     [ "cwist_nuke_close", "d0/d14/nuke__db_8c.html#a82add313e1aabb27f1cc9c64579debb4", null ],
     [ "cwist_nuke_deserialize", "d0/d14/nuke__db_8c.html#a0d51fe7c2f1edae3b320ba9fd8601602", null ],
     [ "cwist_nuke_force_disk_mode", "d0/d14/nuke__db_8c.html#aac40c64453ec3dc134626772b228c321", null ],

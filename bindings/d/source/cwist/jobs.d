@@ -288,6 +288,32 @@ struct JobQueue
         check(cwist_job_queue_enqueue(live(), payload.ptr, payload.length, czOpt(type)), "cannot enqueue the job");
     }
 
+    /**
+     * Persists a job scheduled to become claimable after `delayMs` milliseconds.
+     * Returns the scheduled job identifier (or empty string if none was returned).
+     */
+    string enqueueDelayed(scope const(void)[] payload, ulong delayMs, scope const(char)[] type = null) @trusted
+    {
+        char[256] idBuf = 0;
+        check(cwist_job_queue_enqueue_delayed(live(), czOpt(type), payload.ptr, payload.length,
+                delayMs, idBuf.ptr, idBuf.length), "cannot enqueue delayed job");
+        return cstr(idBuf.ptr).idup;
+    }
+
+    /// Refreshes the visibility lease of an in-flight claimed job by `extraMs` milliseconds.
+    void extendLease(ref Job job, ulong extraMs) @trusted
+    {
+        check(cwist_job_queue_extend_lease(live(), job.live(), extraMs), "cannot extend job lease");
+    }
+
+    /// Moves up to `maxCount` dead-lettered jobs back onto the ready queue; returns how many were replayed.
+    size_t replayDead(size_t maxCount) @trusted
+    {
+        size_t replayed;
+        check(cwist_job_queue_replay_dead(live(), maxCount, &replayed), "cannot replay dead-letter jobs");
+        return replayed;
+    }
+
     /// Claims one job, waiting up to `timeoutMs` (0: one poll). False when none appeared.
     bool claim(ulong timeoutMs, out Job job) @trusted
     {
@@ -397,9 +423,12 @@ unittest
     assert(throws({ auto q = JobQueue.overNats(noNats, JobQueueOptions("q")); }));
     JobQueue none;
     assert(throws({ none.enqueue("x"); }));
+    assert(throws({ none.enqueueDelayed("x", 1000); }));
+    assert(throws({ none.replayDead(10); }));
     Job job;
     assert(job.isNull);
     assert(throws({ job.payload; }));
     assert(throws({ none.ack(job); }));
+    assert(throws({ none.extendLease(job, 1000); }));
     job.release();
 }
