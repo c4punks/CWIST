@@ -209,4 +209,18 @@ cwist_async_send_status_t cwist_http_send_raw_async(int client_fd, cwist_http_as
 void cwist_http_coalesce_clear_broken(const cwist_http_async_conn_t *conn);
 bool cwist_http_coalesce_take_broken(const cwist_http_async_conn_t *conn);
 
+/* --- Live SSE over HTTP/2 and HTTP/3 (internal; used by sse.c) ----------- */
+struct cwist_h2_sse_handle;
+struct cwist_h2_sse_handle *cwist_h2_sse_open(cwist_http_request *req, bool head_only);
+int cwist_h2_sse_send(struct cwist_h2_sse_handle *h, const char *data, size_t len);
+void cwist_h2_sse_close(struct cwist_h2_sse_handle *h);
+
+#ifdef CWIST_HTTP3
+struct cwist_h3_sse_handle;
+bool cwist_h3_sse_is_active_req(const cwist_http_request *req);
+struct cwist_h3_sse_handle *cwist_h3_sse_open(cwist_http_request *req, bool head_only);
+int cwist_h3_sse_send(struct cwist_h3_sse_handle *h, const char *data, size_t len);
+void cwist_h3_sse_close(struct cwist_h3_sse_handle *h);
+#endif
+
 #endif

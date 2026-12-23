@@ -1,5 +1,9 @@
 #include <cwist/net/http/sse.h>
 #include <cwist/net/http/https.h>
+#ifdef CWIST_HTTP3
+#include <cwist/net/http/http3.h>
+#include <cwist/net/http/http3_client.h>
+#endif
 #include <cwist/sys/app/app.h>
 #include <cwist/core/sstring/sstring.h>
 #include <openssl/ssl.h>
@@ -307,6 +311,114 @@ static void test_live_sse_over_https(void) {
     rmdir(dir);
 }
 
+#ifdef CWIST_HTTP3
+static void *h3_sse_sender(void *arg) {
+    cwist_sse_stream_t *stream = (cwist_sse_stream_t *)arg;
+    struct timespec delay = {.tv_nsec = 40 * 1000000L};
+    nanosleep(&delay, NULL);
+    assert(cwist_sse_stream_send(stream, "h3-ev", "11", 300, "hello-h3").error.err_i16 == 0);
+    assert(cwist_sse_stream_comment(stream, "h3-ping").error.err_i16 == 0);
+    cwist_sse_stream_close(stream);
+    return NULL;
+}
+
+static void h3_sse_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    cwist_sse_stream_t *stream = cwist_sse_stream_open(req);
+    assert(stream != NULL && req->upgraded);
+    if (req->method == CWIST_HTTP_HEAD) {
+        assert(cwist_sse_stream_send(stream, "head", NULL, -1, "nope").error.err_i16 != 0);
+        cwist_sse_stream_close(stream);
+        return;
+    }
+    pthread_t pt;
+    assert(pthread_create(&pt, NULL, h3_sse_sender, stream) == 0);
+    pthread_detach(pt);
+}
+
+static void test_live_sse_over_http3(void) {
+    const int h3_port = SSE_TEST_PORT + 2;
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        setenv("CWIST_WORKERS", "1", 1);
+        cwist_app *app = cwist_app_create();
+        if (!app) _exit(1);
+        cwist_app_use_http3(app, true);
+        cwist_app_get(app, "/events", h3_sse_handler);
+        int rc = cwist_app_listen(app, h3_port);
+        cwist_app_destroy(app);
+        _exit(rc == 0 ? 0 : 1);
+    }
+
+    cwist_http_response *res = NULL;
+    for (int attempt = 0; attempt < 50; attempt++) {
+        cwist_http3_client *client = cwist_http3_client_create();
+        assert(client != NULL);
+        cwist_http3_client_set_insecure(client, 1);
+        cwist_http3_client_set_server(client, "127.0.0.1", (uint16_t)h3_port);
+        cwist_http3_client_set_timeout_ms(client, 3000);
+        cwist_http3_client_set_conn_timeout_ms(client, 3000);
+        cwist_error_t err =
+            cwist_http3_client_request(client, "/events", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+        cwist_http3_client_destroy(client);
+        if (cwist_error_is_ok(&err) && res) break;
+        cwist_error_dispose(&err);
+        if (res) {
+            cwist_http_response_destroy(res);
+            res = NULL;
+        }
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    assert(res != NULL);
+    assert(res->status_code == CWIST_HTTP_OK);
+    const char *ct = cwist_http_header_get(res->headers, "content-type");
+    const char *cc = cwist_http_header_get(res->headers, "cache-control");
+    assert(ct != NULL && strstr(ct, "text/event-stream") != NULL);
+    assert(cc != NULL && strcmp(cc, "no-cache") == 0);
+    assert(cwist_http_header_get(res->headers, "connection") == NULL);
+    assert(cwist_http_header_get(res->headers, "transfer-encoding") == NULL);
+    assert(res->body && res->body->data &&
+           strcmp(res->body->data,
+                  "id: 11\nevent: h3-ev\nretry: 300\ndata: hello-h3\n\n: h3-ping\n\n") == 0);
+    cwist_http_response_destroy(res);
+
+    /* HEAD over HTTP/3 SSE: 200 text/event-stream headers, empty body. */
+    cwist_http3_client *client = cwist_http3_client_create();
+    assert(client != NULL);
+    cwist_http3_client_set_insecure(client, 1);
+    cwist_http3_client_set_server(client, "127.0.0.1", (uint16_t)h3_port);
+    cwist_http3_client_set_timeout_ms(client, 3000);
+    cwist_http3_client_set_conn_timeout_ms(client, 3000);
+    res = NULL;
+    cwist_error_t herr =
+        cwist_http3_client_request(client, "/events", CWIST_HTTP_HEAD, NULL, NULL, 0, &res);
+    cwist_http3_client_destroy(client);
+    assert(cwist_error_is_ok(&herr) && res != NULL);
+    assert(res->status_code == CWIST_HTTP_OK);
+    assert(cwist_http_header_get(res->headers, "content-type") != NULL);
+    assert(!res->body || res->body->size == 0);
+    cwist_http_response_destroy(res);
+
+    kill(pid, SIGTERM);
+    int status = 0;
+    bool reaped = false;
+    for (int i = 0; i < 50; i++) {
+        if (waitpid(pid, &status, WNOHANG) == pid) {
+            reaped = true;
+            break;
+        }
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    if (!reaped) {
+        kill(pid, SIGKILL);
+        waitpid(pid, &status, 0);
+    }
+}
+#endif
+
 int main(void) {
     cwist_http_response *res = cwist_http_response_create();
     assert(res != NULL);
@@ -425,6 +537,9 @@ int main(void) {
 
     test_live_stream_server();
     test_live_sse_over_https();
+#ifdef CWIST_HTTP3
+    test_live_sse_over_http3();
+#endif
     puts("All SSE tests passed.");
     return 0;
 }

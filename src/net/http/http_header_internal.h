@@ -44,6 +44,14 @@ cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, 
 cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, const char *value);
 
 /**
+ * @brief Store a validated HTTP/2 or HTTP/3 pseudo-header (e.g. ":protocol")
+ *        on a request's header list so handlers/hooks can inspect it via
+ *        cwist_http_request_header() / cwist_http_header_get().
+ */
+cwist_error_t cwist_http_header_add_pseudo(cwist_http_header_node **head, const char *key,
+                                           const char *value);
+
+/**
  * @brief Serialize a response header block of any size (#1585).
  *
  * Writes into @p buf when the block fits; otherwise builds it in a heap
