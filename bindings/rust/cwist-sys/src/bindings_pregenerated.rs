@@ -7833,6 +7833,65 @@ extern "C" {
         content_type: *const ::std::os::raw::c_char,
     ) -> *mut ::std::os::raw::c_char;
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_multipart_part_meta {
+    pub name: *const ::std::os::raw::c_char,
+    pub filename: *const ::std::os::raw::c_char,
+    pub content_type: *const ::std::os::raw::c_char,
+}
+pub type cwist_multipart_part_meta_t = cwist_multipart_part_meta;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_multipart_stream_callbacks {
+    pub on_part_begin: ::std::option::Option<
+        unsafe extern "C" fn(
+            meta: *const cwist_multipart_part_meta_t,
+            user_ctx: *mut ::std::os::raw::c_void,
+        ) -> ::std::os::raw::c_int,
+    >,
+    pub on_part_data: ::std::option::Option<
+        unsafe extern "C" fn(
+            data: *const ::std::os::raw::c_char,
+            len: usize,
+            user_ctx: *mut ::std::os::raw::c_void,
+        ) -> ::std::os::raw::c_int,
+    >,
+    pub on_part_end: ::std::option::Option<
+        unsafe extern "C" fn(user_ctx: *mut ::std::os::raw::c_void) -> ::std::os::raw::c_int,
+    >,
+}
+pub type cwist_multipart_stream_callbacks_t = cwist_multipart_stream_callbacks;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_multipart_stream {
+    _unused: [u8; 0],
+}
+pub type cwist_multipart_stream_t = cwist_multipart_stream;
+extern "C" {
+    pub fn cwist_multipart_stream_create(
+        content_type: *const ::std::os::raw::c_char,
+        cbs: *const cwist_multipart_stream_callbacks_t,
+        user_ctx: *mut ::std::os::raw::c_void,
+        max_part_headers_bytes: usize,
+        max_parts: usize,
+    ) -> *mut cwist_multipart_stream_t;
+}
+extern "C" {
+    pub fn cwist_multipart_stream_feed(
+        s: *mut cwist_multipart_stream_t,
+        chunk: *const ::std::os::raw::c_char,
+        len: usize,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    pub fn cwist_multipart_stream_finish(
+        s: *mut cwist_multipart_stream_t,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    pub fn cwist_multipart_stream_destroy(s: *mut cwist_multipart_stream_t);
+}
 #[doc = " --- Mux Router ---"]
 pub type cwist_http_handler_func = ::std::option::Option<
     unsafe extern "C" fn(req: *mut cwist_http_request, res: *mut cwist_http_response),

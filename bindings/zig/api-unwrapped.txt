@@ -143,3 +143,9 @@ cwist_webtransport_read: raw only by design: WebTransport is not bound (project 
 cwist_webtransport_send_datagram: raw only by design: WebTransport is not bound (project decision, issue #17)
 cwist_webtransport_set_new_stream_handler: raw only by design: WebTransport is not bound (project decision, issue #17)
 cwist_webtransport_write: raw only by design: WebTransport is not bound (project decision, issue #17)
+
+# New v4.8 additive APIs (safe wrappers pending)
+cwist_multipart_stream_create: new v4.8 API; safe wrapper pending
+cwist_multipart_stream_destroy: new v4.8 API; safe wrapper pending
+cwist_multipart_stream_feed: new v4.8 API; safe wrapper pending
+cwist_multipart_stream_finish: new v4.8 API; safe wrapper pending
