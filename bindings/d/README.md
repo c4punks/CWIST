@@ -1,7 +1,9 @@
-# CWIST for D (experimental)
+# CWIST for D
 
-D bindings for CWIST. The binding ships with CWIST v4.5.1 and is
-experimental: its API may still change between releases.
+D bindings for CWIST. The binding ships with CWIST and is supported alongside
+the Rust and Zig bindings (809/974 reachable baseline C functions wrapped in
+the idiomatic layer; 165 raw-only internals/twins documented in
+`api-unwrapped.txt`; 10 bare-metal lwIP symbols in `api-unbound.txt`).
 
 It has two layers:
 
@@ -67,36 +69,36 @@ void main()
 | Area | API |
 |---|---|
 | App and routes | `App.create`, `get`/`post`/`put`/`delete_`/`patch`, `route` (method, endpoint options, route name), `routeRaw` (plain C handlers, `_opt` and `_named` forms), `urlFor`, `dispatch` (raw bytes or request/response objects), `dispatchStream`, `StreamRequest`, `listen` (default, explicit workers/mode), `listenEnv`, `listenMultiport`/`portApp`, `shutdown()`, `shutdownReset`, `drainTimeout`, `applyProfile`; `requestApp(req)`, `StreamRequest.close` |
-| Request | `method`, `path`, `query`, `httpVersion`, `body`, `header`, `headers` (foreach), `queryParam`, `pathParam` |
-| Response | `status`, `body`, `header`, `send` |
-| Middleware | `use` with a delegate and `Next`, or with a C middleware. Factories in `cwist.middleware`: `requestIdMiddleware`, `accessLogMiddleware`, `rateLimitMiddleware`, `metricsMiddleware`, `corsMiddleware`, `jwtAuthMiddleware`, `compressMiddleware`/`useCompression`, `wafMiddleware`, `csrfMiddleware`, `sessionMiddleware`, `otelMiddleware`; `registerCompression`, `wafIsSafe`, `sanitizeHtml`, `csrfToken`, `otelTraceId` |
+| Request | `method`, `path`, `query`, `httpVersion`, `body`, `header`, `headers` (foreach), `queryParam`, `queryParamAll`, `pathParam` |
+| Response | `status`, `body`, `header`, `send`, `setCookie`, `setCookieEx`, `deleteCookie` |
+| Middleware | `use` with a delegate and `Next`, or with a C middleware. Factories in `cwist.middleware`: `requestIdMiddleware`, `accessLogMiddleware`, `rateLimitMiddleware`, `metricsMiddleware`, `corsMiddleware` (including `CorsConfig`), `jwtAuthMiddleware`, `compressMiddleware`/`useCompression`, `wafMiddleware`, `csrfMiddleware`, `sessionMiddleware`, `otelMiddleware`; `registerCompression`, `wafIsSafe`, `wafAddRule`, `wafSetAuditMode`, `sanitizeHtml`, `csrfToken`, `csrfRotateToken`, `otelTraceId`, `otelSetHeader` |
 | Sessions and flash | `useSession`, `sessionName`, `sessionMaxAge`, `req.session` (`get`/`set`/`remove`/`invalidate`/`commit`), `startSession`, `flash`, `flashTake`, `flashPeek`, `flashTakeAllJson`, `detachSession` with `OwnedSession` |
 | Error handlers | `onError(handler)`, `onError(status, handler)`, `onErrorRaw` |
 | WebSocket (`cwist.websocket`) | blocking: `ws`, `wsRaw`, `wsAllowOrigins`, `wsDeflate`, `WebSocket.receive`/`send`/`sendText`/`sendBinary`/`sendFragments`/`sendSequenced`/`receiveSequenced`/`request`/`close`; non-blocking: `wsAsync` with `AsyncWebSocket` (`send`, `close`, `request`); stand-alone: `wsUpgradeResponse`, `OwnedWebSocket.upgrade` |
-| Realtime (`cwist.realtime`) | `GraphqlSchema` (`addQuery`, `addMutation`, `execute`, `serve`), `GraphqlWs` (`addSubscription`, `upgradeResponse`, `upgrade`, `attach`), `graphqlPublish`, `parseSubscription`, `LiveMsg` with `LiveConfig`/`LivePeer`/`LiveReply`, `WebRtc` with `RtcConn`/`RtcConnRef`, `Reactor` (`run`, `stop`, `post`); `app.graphqlWs` (graphql-ws as an app route), `Reactor.ignoreGlobalShutdown` |
-| HTTP clients (`cwist.client`) | `HttpClient` (`get`, `post`, `request`, `followRedirects`, `timeout`, `fileRoot`, `caBundle`, `altSvc`, `altSvcDb`), `Http3Client` (`request`, `get`, `insecure`, `caBundle`, `timeout`, `connectTimeout`, `zeroRtt`, `retries`, `datagrams`, `datagramChannel`, `sendDatagram`, `recvDatagram`, `poll`, `datagramStats`) |
+| Realtime (`cwist.realtime`) | `GraphqlSchema` (`addQuery`, `addMutation`, `execute`, `serve`), `GraphqlWs` (`addSubscription`, `onAuth`, `upgradeResponse`, `upgrade`, `attach`), `graphqlPublish`, `parseSubscription`, `LiveMsg` with `LiveConfig`/`LivePeer`/`LiveReply`, `WebRtc` with `RtcConn`/`RtcConnRef`, `Reactor` (`run`, `stop`, `post`); `app.graphqlWs` (graphql-ws as an app route), `Reactor.ignoreGlobalShutdown` |
+| HTTP clients (`cwist.client`) | `HttpClient` (`get`, `post`, `request`, `followRedirects`, `timeout`, `connectTimeout`, `proxy`, `clientCert`, `fileRoot`, `caBundle`, `altSvc`, `altSvcDb`), `Http3Client` (`request`, `get`, `insecure`, `caBundle`, `timeout`, `connectTimeout`, `zeroRtt`, `retries`, `datagrams`, `datagramChannel`, `sendDatagram`, `recvDatagram`, `poll`, `datagramStats`) |
 | Stand-alone TLS and HTTP/3 (`cwist.tls`) | `HttpsContext` (`create`, `reload`), `HttpsConnection` (`accept`, `receive`, `send`, `sendHead`, `serveHttp2`, `protocol`), `Http3Server` (`serve`, `stop`, `onDatagram`, timeouts, `reload`, `lastCloseError`), `Http3Peer.send`, `pushHttp2`, `pushHttp3`, `tlsStats`; on an `App`: `http3Datagrams`, `http3OnDatagram`, `http3Push`, `http3EarlyData`, `http3EarlyDataGuard`, the `http3...Timeout` setters, `http3LastCloseError`; in a handler: `http3Peer(req)`, `pushHttp3` |
 | gRPC (`cwist.grpc`) | server: `app.grpcUnary`, `grpcStream` with `GrpcStream`, `grpcUnregister`, `grpcHealth`, `grpcHealthStatus`, `grpcReflection`, `grpcMetadata`; clients: `GrpcClient` with `GrpcCall`, `GrpcChannel` with `GrpcChannelCall` (load balancing, retry policy, service config); framing: `grpcEncode`, `grpcDecode`, `GrpcDecoder`; protobuf: `PbWriter`, `PbReader` |
 | Reverse proxy (`cwist.proxy`) | `proxyConfigure`, `proxyRoute`, `proxyPortForward`, `proxyTcpForward`, `proxyUdpForward`, `proxyListen`, `proxyReset` |
-| Databases (`cwist.db`) | SQLite: `Db` (`open`, `openMemory`, `exec`, `query`, `queryStrict`, `insertHealed`, `serialize`), `DbPool` with `PooledDb` leases, `app.useDb`/`db`/`useDbPool`/`dbPool`/`useNukeDb`, NukeDB (`nukeInit`, `nukeSync`, `nukeSerialize`, `nukeDeserialize`, `nukeClose`), `migrateUp`/`migrateDown`/`migrateVersion`, sealed snapshots (`dbSeal`, `dbOpen`, `dbSyncServe`, `dbSyncPull`); servers: `Postgres`, `MySql`, `rdbmsProbePort`, `app.autoRdbms`; `Orm` (`insert`, `insertReturning`, `update`, `remove`, `select`, `selectOne`, `query`, `queryTyped` with `OrmResult`); `requestDb(req)` |
-| Redis (`cwist.redis`) | `Redis` (commands, binary-safe arguments, `reply` trees, `subscribe`), `RedisPool`, `app.useRedis`/`redisPool`, `redisRateLimitMiddleware` |
-| NATS (`cwist.nats`) | `Nats` (`connect`, `subscribe`, `publish`, `dispatch`) |
-| Jobs (`cwist.jobs`) | `Scheduler` (`submit`, `schedule`, `cancelPending`), `app.useScheduler`/`scheduler`, durable `JobQueue` over Redis or NATS with `Job` (`claim`, `ack`, `nack`, `deadCount`) |
+| Databases (`cwist.db`) | SQLite: `Db` (`open`, `openMemory`, `exec`, `execParams`, `query`, `queryParams`, `queryStrict`, `insertHealed`, `serialize`), `DbPool` (`exec`, `execParams`, `query`, `queryParams`, `acquire`/`tryAcquire`) with `PooledDb` leases, `app.useDb`/`db`/`useDbPool`/`dbPool`/`useNukeDb`, NukeDB (`nukeInit`, `nukeSync`, `nukeSerialize`, `nukeDeserialize`, `nukeClose`), `migrateUp`/`migrateDown`/`migrateVersion`, sealed snapshots (`dbSeal`, `dbOpen`, `dbSyncServe`, `dbSyncPull`); servers: `Postgres` (`ping`, `timeout`), `PostgresPool`/`PooledPostgres`, `MySql` (`ping`), `MySqlPool`/`PooledMySql`, `rdbmsProbePort`, `app.autoRdbms`; `Orm` (`insert`, `insertReturning`, `update`, `remove`, `select`, `selectOne`, `query`, `queryTyped` with `OrmResult`); `requestDb(req)` |
+| Redis (`cwist.redis`) | `Redis` (commands, binary-safe arguments, `reply` trees, `subscribe`, `psubscribe`), `RedisPool` (`setAuth`, `setDb`), `app.useRedis`/`redisPool`, `redisRateLimitMiddleware` |
+| NATS (`cwist.nats`) | `Nats` (`connect`, `subscribe`, `unsubscribe`, `publish`, `publishBytes`, `flush`, `dispatch`) |
+| Jobs (`cwist.jobs`) | `Scheduler` (`submit`, `schedule`, `cancelPending`), `app.useScheduler`/`scheduler`, durable `JobQueue` over Redis or NATS with `Job` (`enqueue`, `enqueueDelayed`, `claim`, `extendLease`, `ack`, `nack`, `deadCount`, `replayDead`) |
 | HTML (`cwist.html`) | `Element` (`create`, `attr`, `id`, `addClass`, `text`, `add`, `render`), `Component` (`create` with a render delegate, `instantiate`), `Response.setHtml`/`setView`/`addOob` taking elements and a layout component, colours (`hexToRgb`, `rgbToHex`, `rgbToHsl`, `hslToRgb`), `cssConfig`, `cssVariables`, `cssUtilityClasses`, `cssStylesheet`, `cssMinify`, `cssBundle`, `CssScope`, `renderTemplate`, `renderTemplateFile` (`TemplateException` carries the diagnostic) |
 | Validation (`cwist.validate`) | `req.bindJson`/`bindForm`/`bindQuery`/`bindJsonOr400`/`bindQueryOr400` into a D struct with `@Required`, `@MinLen`, `@MaxLen`, `@Min`, `@Max`, `@Pattern`, `@Email`, `@Check!pred`, `@Key`; `Schema` with `zodValidate`/`zodParse`; `jsonHeal` with `HealOptions`, `schemaAlign` |
-| JWT (`cwist.jwt`) | `jwtSign`/`jwtVerify` (HS256, leeway), `jwtSignEs256`/`jwtVerifyEs256`, `jwtSignEd25519`/`jwtVerifyEd25519`, `JwtClaims`, `jwtClaims(req)` behind `jwtAuthMiddleware`, `jwtSplit`/`jwtJoin`/`jwtSignChunks`/`jwtVerifyChunks`; `JwtClaims.json` for claims of any type |
+| JWT (`cwist.jwt`) | `jwtSign`/`jwtVerify` (HS256, leeway), `jwtSignEs256`/`jwtVerifyEs256` (with leeway), `jwtSignEd25519`/`jwtVerifyEd25519` (with leeway), `jwtSignRs256`/`jwtVerifyRs256`, `JwtClaims` (`get`, `json`, `checkClaims`), `jwtClaims(req)` behind `jwtAuthMiddleware`, `jwtSplit`/`jwtJoin`/`jwtSignChunks`/`jwtVerifyChunks` |
 | Sequenced payloads (`cwist.seq`) | `seqSplit`, `seqParse`, `seqHeader`, `SeqAssembler` (`feed`, `missing`, `data`), `SeqAuth` (`wrap`, `unwrap`, `markComplete`), `seqAuthRandom` |
 | Utilities (`cwist.util`) | `sipHash24`, `hashSeed`, `coreLog`/`coreLogLevel`/`coreLogInit`, `availableRam`, `ramCritical`, `fullGc`/`fullGcEnabled`/`fullGcLocked`, `gcScopeFlush`, `gcPipelineTick` |
 | TLS and protocols | `useHttps`, `reloadTls`, `useHttp2`, `useHttps2`, `useHttp3`, `useHttps3`, `usePqc`, `tlsGroups`, `useEch` (fails unless the TLS library has ECH) |
 | Static files and assets | `staticDir` (with optional Cache-Control), `maxMemSpace`, `assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl` |
 | Built-in endpoints | `enableHealthz`, `enableMetrics`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, `configureBdr` |
 | Testing | `TestClient` (`get`, `post`, `postJson`, `put`, `patch`, `delete_`, `request`, `postMultipart`, cookie jar) |
-| Operations (`cwist.ops`) | `Config`, `Logger`, `logAsyncStart`/`Flush`/`Stop`, `registerHealthProbe`/`runHealthProbes`/`serveHealthz`, `Metrics`, `Bdr` |
+| Operations (`cwist.ops`) | `Config`, `Logger`, `logAsyncStart`/`Flush`/`Stop`, `registerHealthProbe`/`addHealthProbe`/`checkHealthKind`/`runHealthProbes`/`serveHealthz`, `Metrics`, `Bdr` |
 | Router (`cwist.mux`) | `Router`, `MuxGroup`, `MuxRoute`; handlers as delegates or plain C functions |
-| HTTP messages (`cwist.http`) | `Request`: `queryParams`, `pathParams`, `cookies`/`cookie`, `multipart`, `clientIp`, `wantsFragment`, `fragmentTarget`, `defer`, `sseOpen`. `Response`: `removeHeader`, `setCookie`/`deleteCookie`, `sendFile`, `bodyPinned`/`bodyBorrowed`, `streamBegin`/`streamWrite`/`streamEnd`, `sseInit`/`sseEvent`/`sseComment`, `setHtml`/`setView`/`addOob`/`htmlRedirect`, `addSecurityHeaders`, `addHsts`, `altSvc`, `serialize`, `stringify`. `OwnedRequest.parse`, `OwnedResponse`, `QueryMap`, `Multipart`, `parseCookies`, `encodeCookie`/`decodeCookie`, `statusReason`, `methodName`, `parseMethod`, `formatHttpDate`/`parseHttpDate` |
+| HTTP messages (`cwist.http`) | `Request`: `queryParams`, `queryParamAll`, `pathParams`, `cookies`/`cookie`, `multipart`, `clientIp`, `wantsFragment`, `fragmentTarget`, `defer`, `sseOpen`. `Response`: `removeHeader`, `setCookie`/`setCookieEx`/`deleteCookie`, `sendFile`, `bodyPinned`/`bodyBorrowed`, `streamBegin`/`streamWrite`/`streamEnd`, `sseInit`/`sseEvent`/`sseComment`, `setHtml`/`setView`/`addOob`/`htmlRedirect`, `addSecurityHeaders`, `addHsts`, `altSvc`, `serialize`, `stringify`. `OwnedRequest.parse`, `OwnedResponse`, `QueryMap` (`getAll`), `Multipart`, `parseCookies`, `encodeCookie`/`decodeCookie`, `statusReason`, `methodName`, `parseMethod`, `formatHttpDate`/`parseHttpDate` |
 | Deferred responses | `Request.defer` returns an `Async`: `respond`, `respondWith`, `abort`, `timeout`, `waitDispatched`, `forget` |
 | Server-Sent Events | response mode on `Response`; stream mode with `SseStream` (`send`, `comment`, `close`) |
-| JSON (`cwist.json`) | `JsonBuilder` |
+| JSON (`cwist.json`) | `JsonBuilder` (`add` for string/int/long/ulong/double/bool, `addNull`, `addRaw`) |
 | Memory and strings (`cwist.base`) | `Arena`, `SString`, `cwistAlloc`/`cwistDup`/`cwistFree`, `cz` (NUL-checked C strings) |
 
 Each wrapper type exposes `ptr()` (or `handle`) for calling the raw API.
@@ -121,15 +123,17 @@ declared at all.
 
 ### Remaining limits of the C API
 
-- GraphQL resolvers and subscriptions, WebRTC handlers and HTTP/3 datagram
-  callbacks have a context pointer but no destroy hook. Their delegates are
-  kept until the owning wrapper value (`GraphqlSchema`, `GraphqlWs`,
-  `WebRtc`, `Http3Server`) or `App` is destroyed, also when a registration
-  is replaced.
+- GraphQL resolvers, subscriptions and auth callbacks, WebRTC handlers and
+  HTTP/3 datagram callbacks have a context pointer but no destroy hook.
+  Their delegates are kept until the owning wrapper value (`GraphqlSchema`,
+  `GraphqlWs`, `WebRtc`, `Http3Server`) or `App` is destroyed, also when a
+  registration is replaced.
 - A health probe's result name and message are read by C after the probe
   returned. The wrapper keeps one copy of each distinct text for the life of
-  the process (at most 256); the probe delegate itself is released when the
-  probe is unregistered or replaced.
+  the process (at most 256); probes registered via `registerHealthProbe`
+  release their delegate when unregistered or replaced, while kind-filtered
+  probes registered via `addHealthProbe` stay rooted for the life of the
+  process because `cwist_healthz_add_probe_ex` has no destroy hook.
 - `req.session` reads the `session` field of the request struct: there is
   no accessor function for it.
 
@@ -156,14 +160,16 @@ declared at all.
 - `listen` runs one worker on the C1M reactor and returns after `shutdown()`
   (or SIGTERM/SIGINT). CWIST keeps server state per process: run one server
   at a time.
-- Owning values (`Db`, `DbPool`, `Orm`, `Redis`, `RedisPool`, `Nats`,
+- Owning values (`Db`, `DbPool`, `Postgres`, `PostgresPool`, `PooledPostgres`,
+  `MySql`, `MySqlPool`, `PooledMySql`, `Orm`, `Redis`, `RedisPool`, `Nats`,
   `Scheduler`, `JobQueue`, `HttpClient`, `Http3Client`, `GrpcClient`,
   `GrpcChannel`, `HttpsContext`, `Element`, `Component`, `CssScope`,
-  `JwtClaims`, `SeqAssembler`, `SeqAuth`, ...) are not copyable, free their C
-  object in the destructor and have an idempotent `close()`. A call after
-  `close()` throws `CwistException`. Memory CWIST allocated is released with
-  the function C documents for it (`cwist_free`, `free`, `sqlite3_free`,
-  `cJSON_Delete`); results are copied into GC memory first.
+  `JwtClaims`, `SeqAssembler`, `SeqAuth`, ...) are not copyable (`@disable this(this)`),
+  free their C object in the destructor and have an idempotent `close()` (or
+  `release()` for pool leases). A call after `close()` throws `CwistException`.
+  Memory CWIST allocated is released with the function C documents for it
+  (`cwist_free`, `free`, `sqlite3_free`, `cJSON_Delete`); results are copied
+  into GC memory first.
 - Hand-over is explicit: `Element.add`, `Response.setHtml`/`setView`/`addOob`
   and `Component.instantiate` consume the elements they are given, and the
   value is null afterwards.
