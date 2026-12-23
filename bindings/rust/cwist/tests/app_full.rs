@@ -986,10 +986,12 @@ fn static_probe() -> (HealthStatus, &'static CStr, Option<&'static CStr>) {
 #[test]
 fn function_probes_keep_their_registration_names() {
     let _global = global();
-    healthz::register_fn("rs-static", static_probe).unwrap();
+    // The registry uses the key for removal. The callback reports "rs-static".
+    let key = "rs-lookup";
+    healthz::register_fn(key, static_probe).unwrap();
     healthz::register("rs-second", || (HealthStatus::Ok, None)).unwrap();
     let (_, both) = healthz::run();
-    healthz::unregister("rs-static").unwrap();
+    healthz::unregister(key).unwrap();
     let (_, remaining) = healthz::run();
     healthz::unregister("rs-second").unwrap();
 
