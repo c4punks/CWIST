@@ -6314,9 +6314,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                         break;
                     }
                 }
-                if (flags & CWIST_HTTP2_FLAG_END_STREAM) {
+                {
                     h2_stream *s = h2_stream_find(hc, stream_id);
-                    if (s && s->req && h2_dispatch(hc, s, handler, user_ctx) != 0)
+                    bool ext_connect = s && s->req && s->req->method == CWIST_HTTP_CONNECT &&
+                                       cwist_http_request_header(s->req, ":protocol") != NULL;
+                    if (((flags & CWIST_HTTP2_FLAG_END_STREAM) || ext_connect) && s && s->req &&
+                        h2_dispatch(hc, s, handler, user_ctx) != 0)
                         connected = false;
                 }
                 break;
@@ -6373,7 +6376,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                             hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
                         break;
                     }
-                    if (hc->cont_end_stream && s && s->req &&
+                    bool ext_connect = s && s->req && s->req->method == CWIST_HTTP_CONNECT &&
+                                       cwist_http_request_header(s->req, ":protocol") != NULL;
+                    if ((hc->cont_end_stream || ext_connect) && s && s->req &&
                         h2_dispatch(hc, s, handler, user_ctx) != 0)
                         connected = false;
                 }
@@ -6444,7 +6449,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     cwist_http2_flow_control_consume(&hc->fc, len);
                     cwist_http2_stream_flow_control_consume(&s->fc, len);
                 }
-                if (s->rejected) {
+                if (s->rejected || s->dispatched) {
                     if (flags & CWIST_HTTP2_FLAG_END_STREAM) s->remote_closed = true;
                     if (h2_auto_window_update(hc, s) != 0) connected = false;
                     break;
