@@ -1,7 +1,8 @@
 /**
  * @file proxy.h
  * @brief Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to
- *        HTTP/1.1 upstreams.
+ *        HTTP/1.1 and HTTP/2 upstreams with weighted load balancing and
+ *        health checks.
  *
  * Rules are registered process-wide, then cwist_proxy_listen() builds one
  * front application per origin port and serves them:
@@ -38,7 +39,7 @@
  * cwist_proxy_config::max_response_bytes); HTTP/2 and HTTP/3 fronts assemble
  * the response on the worker before handing it to the connection thread.
  * WebSocket upgrades and CONNECT tunnels pass through as raw byte relays on
- * cleartext HTTP/1.1 fronts (and return 501 on TLS/HTTP-2/HTTP-3 fronts).
+ * HTTP/1.1 fronts (cleartext and TLS) and return 501 on HTTP/2 and HTTP/3 fronts.
  * A CONNECT target must be authority-form "host:port" matching Host
  * (RFC 9110 section 9.3.6), and a tunnel is opened only when the matching
  * rule covers the whole upstream: origin route "/" mapped to target route
@@ -61,6 +62,19 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * @brief Upstream HTTP protocol negotiation policy.
+ */
+typedef enum cwist_proxy_upstream_http {
+    /** Negotiate HTTP/2 via ALPN for https:// upstreams (falling back to
+     *  HTTP/1.1 when unsupported); use HTTP/1.1 for http:// upstreams. */
+    CWIST_PROXY_UPSTREAM_HTTP_AUTO = 0,
+    /** Force HTTP/1.1 for all upstreams. */
+    CWIST_PROXY_UPSTREAM_HTTP1_1 = 1,
+    /** Use HTTP/2 prior knowledge (h2c on http://, h2 on https://). */
+    CWIST_PROXY_UPSTREAM_HTTP2_PRIOR = 2,
+} cwist_proxy_upstream_http_t;
 
 /**
  * @brief Process-wide proxy settings, read by cwist_proxy_listen().
@@ -106,6 +120,16 @@ typedef struct cwist_proxy_config {
     bool tls_auto_promote;
     /** PEM CA bundle for verifying https:// upstreams; NULL uses the system store. */
     const char *upstream_ca_path;
+    /** Upstream HTTP version policy (default CWIST_PROXY_UPSTREAM_HTTP_AUTO). */
+    cwist_proxy_upstream_http_t upstream_http_version;
+    /** Cooldown in milliseconds before a failed upstream is retried (default 10000). */
+    int health_cooldown_ms;
+    /** Consecutive upstream transport failures before marking unhealthy (default 1). */
+    unsigned int health_fail_threshold;
+    /** Optional active health-check path (e.g. "/healthz"); NULL disables active probes. */
+    const char *health_check_path;
+    /** Active health-check interval in milliseconds when health_check_path is set (default 5000). */
+    int health_check_interval_ms;
 } cwist_proxy_config;
 
 /** @brief Settings applied by cwist_proxy_listen(). */
@@ -138,6 +162,29 @@ extern cwist_proxy_config cwist_proxy;
  */
 cwist_error_t cwist_proxy_route(const char *origin, const char *origin_route, const char *target,
                                 const char *target_route);
+
+/**
+ * @brief Register an upstream target (or add another weighted peer) for an
+ *        origin route.
+ *
+ * Unlike cwist_proxy_route(), calling this multiple times for the same
+ * (origin, origin_route) appends another upstream backend to the route's
+ * load-balancer pool instead of failing with a duplicate-rule error.
+ * Requests are distributed across healthy upstreams using weighted
+ * round-robin; failed upstreams are marked unhealthy for
+ * cwist_proxy.health_cooldown_ms and requests fail over to healthy peers.
+ *
+ * @param origin       Origin URL (same rules as cwist_proxy_route()).
+ * @param origin_route Origin path prefix.
+ * @param target       Upstream authority ("http://host:port", "https://host:port", or "host:port").
+ * @param target_route Target path prefix.
+ * @param weight       Relative selection weight (>= 1; 0 defaults to 1; max 10000).
+ * @return err_i16 0 on success; -1 on invalid arguments, scheme mismatch on
+ *         the port, allocation failure, or after cwist_proxy_listen() has started.
+ */
+cwist_error_t cwist_proxy_route_add_upstream(const char *origin, const char *origin_route,
+                                             const char *target, const char *target_route,
+                                             unsigned int weight);
 
 /**
  * @brief Forward every Host and path on @p origin_port to 127.0.0.1:@p target_port.

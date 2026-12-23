@@ -827,6 +827,158 @@ static void test_connect_timeout_proxy_and_client_cert(cwist_http_client *client
     report(f0, "connect timeout, proxy, and client cert configuration");
 }
 
+typedef struct {
+    int conn_fd;
+    int delay_ms;
+} slow_conn_arg_t;
+
+static void *slow_conn_worker(void *arg) {
+    slow_conn_arg_t *a = (slow_conn_arg_t *)arg;
+    char buf[1024];
+    (void)recv(a->conn_fd, buf, sizeof(buf), 0);
+    struct timespec ts = {.tv_sec = a->delay_ms / 1000,
+                          .tv_nsec = (long)(a->delay_ms % 1000) * 1000000L};
+    nanosleep(&ts, NULL);
+    static const char reply[] =
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+    (void)send(a->conn_fd, reply, sizeof(reply) - 1, MSG_NOSIGNAL);
+    close(a->conn_fd);
+    free(a);
+    return NULL;
+}
+
+typedef struct {
+    int listen_fd;
+    int expected_conns;
+    int delay_ms;
+} slow_server_arg_t;
+
+static void *slow_server_thread(void *arg) {
+    slow_server_arg_t *sa = (slow_server_arg_t *)arg;
+    pthread_t workers[8];
+    int spawned = 0;
+    for (int i = 0; i < sa->expected_conns && spawned < 8; i++) {
+        int cfd = accept(sa->listen_fd, NULL, NULL);
+        if (cfd < 0) break;
+        slow_conn_arg_t *ca = malloc(sizeof(*ca));
+        if (!ca) {
+            close(cfd);
+            break;
+        }
+        ca->conn_fd = cfd;
+        ca->delay_ms = sa->delay_ms;
+        if (pthread_create(&workers[spawned], NULL, slow_conn_worker, ca) == 0) {
+            spawned++;
+        } else {
+            close(cfd);
+            free(ca);
+        }
+    }
+    for (int i = 0; i < spawned; i++) pthread_join(workers[i], NULL);
+    close(sa->listen_fd);
+    return NULL;
+}
+
+typedef struct {
+    cwist_http_client *client;
+    const char *url;
+    int iterations;
+    int failures;
+} pool_worker_arg_t;
+
+static void *pool_worker_thread(void *arg) {
+    pool_worker_arg_t *wa = (pool_worker_arg_t *)arg;
+    for (int i = 0; i < wa->iterations; i++) {
+        cwist_http_response *res = NULL;
+        cwist_error_t err =
+            cwist_http_client_request(wa->client, wa->url, CWIST_HTTP_GET, NULL, NULL, 0, &res);
+        bool ok = cwist_error_is_ok(&err) && res &&
+                  (res->status_code == CWIST_HTTP_OK || res->status_code == CWIST_HTTP_ACCEPTED);
+        cwist_error_dispose(&err);
+        if (!ok) wa->failures++;
+        if (res) cwist_http_response_destroy(res);
+    }
+    return NULL;
+}
+
+static void test_pooled_client(const char *base) {
+    int f0 = g_failures;
+
+    CHECK(cwist_http_client_get_pool_size(NULL) == 0, "NULL client pool size is 0");
+    CHECK(cwist_http_client_set_pool_size(NULL, 4) == -1, "NULL client rejected by set_pool_size");
+
+    cwist_http_client *pool = cwist_http_client_create();
+    CHECK(pool != NULL, "pooled client create failed");
+    if (!pool) return;
+
+    CHECK(cwist_http_client_get_pool_size(pool) == 1, "default pool size is 1");
+    CHECK(cwist_http_client_set_pool_size(pool, 0) == -1, "pool size 0 rejected");
+    CHECK(cwist_http_client_set_pool_size(pool, CWIST_HTTP_CLIENT_MAX_POOL_SIZE + 1) == -1,
+          "pool size above max rejected");
+    CHECK(cwist_http_client_set_pool_size(pool, 4) == 0, "set pool size to 4");
+    CHECK(cwist_http_client_get_pool_size(pool) == 4, "pool size reads back as 4");
+    cwist_http_client_set_timeout_ms(pool, 5000);
+
+    /* Prove true concurrency: 4 simultaneous 120ms requests finish in parallel
+     * (< 420 ms) rather than serialized (>= 480 ms). */
+    int lfd = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(lfd >= 0, "slow server socket");
+    int opt = 1;
+    setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    struct sockaddr_in addr = {.sin_family = AF_INET,
+                               .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
+                               .sin_port = 0};
+    socklen_t alen = sizeof(addr);
+    CHECK(bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) == 0 && listen(lfd, 8) == 0 &&
+              getsockname(lfd, (struct sockaddr *)&addr, &alen) == 0,
+          "slow server bind/listen");
+    int slow_port = ntohs(addr.sin_port);
+
+    slow_server_arg_t sa = {.listen_fd = lfd, .expected_conns = 4, .delay_ms = 120};
+    pthread_t srv_tid;
+    CHECK(pthread_create(&srv_tid, NULL, slow_server_thread, &sa) == 0, "spawn slow server");
+
+    char slow_url[128];
+    snprintf(slow_url, sizeof(slow_url), "http://127.0.0.1:%d/slow", slow_port);
+    pool_worker_arg_t pargs[4];
+    pthread_t ptids[4];
+    long t0 = now_ms();
+    for (int i = 0; i < 4; i++) {
+        pargs[i] = (pool_worker_arg_t){
+            .client = pool, .url = slow_url, .iterations = 1, .failures = 0};
+        CHECK(pthread_create(&ptids[i], NULL, pool_worker_thread, &pargs[i]) == 0,
+              "spawn pool thread");
+    }
+    for (int i = 0; i < 4; i++) {
+        pthread_join(ptids[i], NULL);
+        CHECK(pargs[i].failures == 0, "concurrent pooled request %d failed", i);
+    }
+    long elapsed = now_ms() - t0;
+    pthread_join(srv_tid, NULL);
+    CHECK(elapsed < 420, "4 parallel 120ms requests took %ld ms (expected < 420 ms)", elapsed);
+
+    /* Shrink pool to 2 and drive 6 threads x 3 requests against the loopback server. */
+    CHECK(cwist_http_client_set_pool_size(pool, 2) == 0, "shrink pool size to 2");
+    CHECK(cwist_http_client_get_pool_size(pool) == 2, "pool size reads back as 2");
+    char hello_url[128];
+    snprintf(hello_url, sizeof(hello_url), "%s/hello", base);
+    pool_worker_arg_t cargs[6];
+    pthread_t ctids[6];
+    for (int i = 0; i < 6; i++) {
+        cargs[i] = (pool_worker_arg_t){
+            .client = pool, .url = hello_url, .iterations = 3, .failures = 0};
+        CHECK(pthread_create(&ctids[i], NULL, pool_worker_thread, &cargs[i]) == 0,
+              "spawn contention thread");
+    }
+    for (int i = 0; i < 6; i++) {
+        pthread_join(ctids[i], NULL);
+        CHECK(cargs[i].failures == 0, "pooled contention worker %d had failures", i);
+    }
+
+    cwist_http_client_destroy(pool);
+    report(f0, "concurrent pooled HTTP client");
+}
+
 int main(void) {
     printf("Testing cwist_http_client against a loopback CWIST server...\n");
     test_status_line_is_length_delimited();
@@ -882,6 +1034,7 @@ int main(void) {
 #endif
         test_file_head_content_length(client);
         test_connect_timeout_proxy_and_client_cert(client, base);
+        test_pooled_client(base);
     }
 
     g_failures += stop_server(pid);

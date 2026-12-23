@@ -199,14 +199,23 @@ static size_t header_callback(char *ptr, size_t size, size_t nmemb, void *userp)
 }
 
 /* ------------------------------------------------------------------ */
-/* Client handle                                                      */
+/* Client handle & connection pool                                    */
 /* ------------------------------------------------------------------ */
 
 struct cwist_http_client {
-    CURL *curl;
-    /* Serializes requests: one libcurl easy handle must never be used by two
-     * threads at once (#997). */
+    /* Guards configuration updates and pool checkout/checkin. Released before
+     * curl_easy_perform() so pooled handles run concurrently across threads. */
     pthread_mutex_t lock;
+    pthread_cond_t pool_cond;
+    size_t pool_max;
+    size_t pool_in_use;
+    CURL **idle_handles;
+    size_t idle_count;
+    size_t idle_cap;
+    CURLSH *share;
+    pthread_mutex_t share_locks[CURL_LOCK_DATA_LAST];
+    bool share_locks_init;
+    bool destroying;
     int follow_redirects;
     int timeout_ms;
     long connect_timeout_ms;
@@ -219,12 +228,59 @@ struct cwist_http_client {
     char *client_key_path;
 };
 
+static void hc_share_lock_cb(CURL *handle, curl_lock_data data, curl_lock_access access,
+                             void *userptr) {
+    (void)handle;
+    (void)access;
+    cwist_http_client *client = (cwist_http_client *)userptr;
+    if (!client || (int)data < 0 || data >= CURL_LOCK_DATA_LAST) return;
+    pthread_mutex_lock(&client->share_locks[data]);
+}
+
+static void hc_share_unlock_cb(CURL *handle, curl_lock_data data, void *userptr) {
+    (void)handle;
+    cwist_http_client *client = (cwist_http_client *)userptr;
+    if (!client || (int)data < 0 || data >= CURL_LOCK_DATA_LAST) return;
+    pthread_mutex_unlock(&client->share_locks[data]);
+}
+
+static bool hc_init_share_locked(cwist_http_client *client) {
+    if (client->share) return true;
+    if (!client->share_locks_init) {
+        for (int i = 0; i < (int)CURL_LOCK_DATA_LAST; i++) {
+            if (pthread_mutex_init(&client->share_locks[i], NULL) != 0) {
+                for (int j = 0; j < i; j++) pthread_mutex_destroy(&client->share_locks[j]);
+                return false;
+            }
+        }
+        client->share_locks_init = true;
+    }
+    CURLSH *sh = curl_share_init();
+    if (!sh) return false;
+    curl_share_setopt(sh, CURLSHOPT_LOCKFUNC, hc_share_lock_cb);
+    curl_share_setopt(sh, CURLSHOPT_UNLOCKFUNC, hc_share_unlock_cb);
+    curl_share_setopt(sh, CURLSHOPT_USERDATA, client);
+    curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+    curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+    curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+    client->share = sh;
+    return true;
+}
+
+static void hc_cleanup_easy(CURL *curl, bool detach_share) {
+    if (!curl) return;
+    if (detach_share) {
+        curl_easy_setopt(curl, CURLOPT_SHARE, NULL);
+    }
+    curl_easy_cleanup(curl);
+}
+
 /**
  * @brief Create a new HTTP client handle with default settings.
  *
- * Acquires the shared curl global state, then initializes an easy handle
- * with defaults: redirect following (max 10 hops), 30 s timeout, TCP
- * keepalive, automatic content decoding, and a CWIST user agent.
+ * Acquires the shared curl global state, then initializes a handle pool
+ * (default capacity 1) with defaults: redirect following (max 10 hops), 30 s
+ * timeout, TCP keepalive, automatic content decoding, and a CWIST user agent.
  *
  * @return new client handle, or NULL on allocation/curl init failure (the
  *         curl global reference is released in that case).
@@ -237,56 +293,96 @@ cwist_http_client *cwist_http_client_create(void) {
         cwist_curl_global_release();
         return NULL;
     }
+    memset(client, 0, sizeof(*client));
 
-    client->curl = curl_easy_init();
-    if (!client->curl) {
+    CURL *curl = curl_easy_init();
+    if (!curl) {
+        cwist_free(client);
+        cwist_curl_global_release();
+        return NULL;
+    }
+    CURL **handles = cwist_alloc(sizeof(CURL *));
+    if (!handles) {
+        curl_easy_cleanup(curl);
         cwist_free(client);
         cwist_curl_global_release();
         return NULL;
     }
     if (pthread_mutex_init(&client->lock, NULL) != 0) {
-        curl_easy_cleanup(client->curl);
+        cwist_free(handles);
+        curl_easy_cleanup(curl);
+        cwist_free(client);
+        cwist_curl_global_release();
+        return NULL;
+    }
+    if (pthread_cond_init(&client->pool_cond, NULL) != 0) {
+        pthread_mutex_destroy(&client->lock);
+        cwist_free(handles);
+        curl_easy_cleanup(curl);
         cwist_free(client);
         cwist_curl_global_release();
         return NULL;
     }
 
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-HTTP-Client/1.0");
+
+    handles[0] = curl;
+    client->idle_handles = handles;
+    client->idle_count = 1;
+    client->idle_cap = 1;
+    client->pool_max = 1;
+    client->pool_in_use = 0;
+
     client->follow_redirects = 1;
     client->timeout_ms = 30000;
     client->connect_timeout_ms = 0;
-    client->ca_bundle = NULL;
-    client->altsvc_enabled = 0;
-    client->altsvc_db = NULL;
-    client->file_root = NULL;
-    client->proxy_url = NULL;
-    client->client_cert_path = NULL;
-    client->client_key_path = NULL;
 
-    curl_easy_setopt(client->curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(client->curl, CURLOPT_MAXREDIRS, 10L);
-    curl_easy_setopt(client->curl, CURLOPT_TIMEOUT_MS, 30000L);
-    curl_easy_setopt(client->curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(client->curl, CURLOPT_TCP_KEEPALIVE, 1L);
-    curl_easy_setopt(client->curl, CURLOPT_ACCEPT_ENCODING, "");
-    curl_easy_setopt(client->curl, CURLOPT_USERAGENT, "CWIST-HTTP-Client/1.0");
-
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(client);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(client);
+        cwist_gc_scope_disown(client->idle_handles);
+    }
     return client;
 }
 
 /**
  * @brief Destroy a client handle and release all associated resources.
  *
- * Cleans up the curl easy handle, frees configuration paths, frees the
- * handle, and releases the shared curl global reference. Safe to
- * call with NULL.
+ * Cleans up all pooled curl easy handles and the shared CURLSH cache, frees
+ * configuration paths, frees the handle, and releases the shared curl global
+ * reference. Safe to call with NULL.
  *
  * @param client client handle to destroy, or NULL.
  */
 void cwist_http_client_destroy(cwist_http_client *client) {
     if (!client) return;
-    if (client->curl) {
-        curl_easy_cleanup(client->curl);
+    pthread_mutex_lock(&client->lock);
+    client->destroying = true;
+    pthread_cond_broadcast(&client->pool_cond);
+    while (client->pool_in_use > 0) {
+        pthread_cond_wait(&client->pool_cond, &client->lock);
+    }
+    bool had_share = client->share != NULL;
+    for (size_t i = 0; i < client->idle_count; i++) {
+        hc_cleanup_easy(client->idle_handles[i], had_share);
+    }
+    client->idle_count = 0;
+    cwist_free(client->idle_handles);
+    client->idle_handles = NULL;
+    if (client->share) {
+        curl_share_cleanup(client->share);
+        client->share = NULL;
+    }
+    if (client->share_locks_init) {
+        for (int i = 0; i < (int)CURL_LOCK_DATA_LAST; i++) {
+            pthread_mutex_destroy(&client->share_locks[i]);
+        }
+        client->share_locks_init = false;
     }
     cwist_free(client->ca_bundle);
     cwist_free(client->altsvc_db);
@@ -294,9 +390,52 @@ void cwist_http_client_destroy(cwist_http_client *client) {
     cwist_free(client->proxy_url);
     cwist_free(client->client_cert_path);
     cwist_free(client->client_key_path);
+    pthread_mutex_unlock(&client->lock);
+
+    pthread_cond_destroy(&client->pool_cond);
     pthread_mutex_destroy(&client->lock);
     cwist_free(client);
     cwist_curl_global_release();
+}
+
+int cwist_http_client_set_pool_size(cwist_http_client *client, size_t max_conns) {
+    if (!client || max_conns == 0 || max_conns > CWIST_HTTP_CLIENT_MAX_POOL_SIZE) return -1;
+    pthread_mutex_lock(&client->lock);
+    if (client->destroying) {
+        pthread_mutex_unlock(&client->lock);
+        return -1;
+    }
+    if (max_conns > 1 && !hc_init_share_locked(client)) {
+        pthread_mutex_unlock(&client->lock);
+        return -1;
+    }
+    if (max_conns > client->idle_cap) {
+        CURL **grown = cwist_realloc(client->idle_handles, max_conns * sizeof(CURL *));
+        if (!grown) {
+            pthread_mutex_unlock(&client->lock);
+            return -1;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(grown);
+        client->idle_handles = grown;
+        client->idle_cap = max_conns;
+    }
+    client->pool_max = max_conns;
+    bool had_share = client->share != NULL;
+    while (client->idle_count > 0 && client->idle_count + client->pool_in_use > client->pool_max) {
+        CURL *extra = client->idle_handles[--client->idle_count];
+        hc_cleanup_easy(extra, had_share);
+    }
+    pthread_cond_broadcast(&client->pool_cond);
+    pthread_mutex_unlock(&client->lock);
+    return 0;
+}
+
+size_t cwist_http_client_get_pool_size(cwist_http_client *client) {
+    if (!client) return 0;
+    pthread_mutex_lock(&client->lock);
+    size_t sz = client->pool_max;
+    pthread_mutex_unlock(&client->lock);
+    return sz;
 }
 
 /**
@@ -305,16 +444,10 @@ void cwist_http_client_destroy(cwist_http_client *client) {
  * @param client client handle.
  * @param follow non-zero to follow redirects, 0 to disable.
  */
-static void cwist_http_client_set_follow_redirects_locked(cwist_http_client *client, int follow) {
-    if (!client) return;
-    client->follow_redirects = follow;
-    curl_easy_setopt(client->curl, CURLOPT_FOLLOWLOCATION, follow ? 1L : 0L);
-}
-
 void cwist_http_client_set_follow_redirects(cwist_http_client *client, int follow) {
     if (!client) return;
     pthread_mutex_lock(&client->lock);
-    cwist_http_client_set_follow_redirects_locked(client, follow);
+    client->follow_redirects = follow;
     pthread_mutex_unlock(&client->lock);
 }
 
@@ -324,16 +457,10 @@ void cwist_http_client_set_follow_redirects(cwist_http_client *client, int follo
  * @param client     client handle.
  * @param timeout_ms timeout in milliseconds (applied to the whole transfer).
  */
-static void cwist_http_client_set_timeout_ms_locked(cwist_http_client *client, int timeout_ms) {
-    if (!client || timeout_ms < 0) return;
-    client->timeout_ms = timeout_ms;
-    curl_easy_setopt(client->curl, CURLOPT_TIMEOUT_MS, (long)timeout_ms);
-}
-
 void cwist_http_client_set_timeout_ms(cwist_http_client *client, int timeout_ms) {
-    if (!client) return;
+    if (!client || timeout_ms < 0) return;
     pthread_mutex_lock(&client->lock);
-    cwist_http_client_set_timeout_ms_locked(client, timeout_ms);
+    client->timeout_ms = timeout_ms;
     pthread_mutex_unlock(&client->lock);
 }
 
@@ -355,7 +482,6 @@ void cwist_http_client_set_connect_timeout_ms(cwist_http_client *client, long ti
     if (!client || timeout_ms < 0) return;
     pthread_mutex_lock(&client->lock);
     client->connect_timeout_ms = timeout_ms;
-    curl_easy_setopt(client->curl, CURLOPT_CONNECTTIMEOUT_MS, timeout_ms);
     pthread_mutex_unlock(&client->lock);
 }
 
@@ -365,7 +491,6 @@ cwist_error_t cwist_http_client_set_proxy(cwist_http_client *client, const char 
         pthread_mutex_lock(&client->lock);
         cwist_free(client->proxy_url);
         client->proxy_url = NULL;
-        curl_easy_setopt(client->curl, CURLOPT_PROXY, NULL);
         pthread_mutex_unlock(&client->lock);
         return hc_result(0);
     }
@@ -377,7 +502,6 @@ cwist_error_t cwist_http_client_set_proxy(cwist_http_client *client, const char 
     pthread_mutex_lock(&client->lock);
     cwist_free(client->proxy_url);
     client->proxy_url = copy;
-    curl_easy_setopt(client->curl, CURLOPT_PROXY, client->proxy_url);
     pthread_mutex_unlock(&client->lock);
     return hc_result(0);
 }
@@ -391,8 +515,6 @@ cwist_error_t cwist_http_client_set_client_cert(cwist_http_client *client, const
         cwist_free(client->client_key_path);
         client->client_cert_path = NULL;
         client->client_key_path = NULL;
-        curl_easy_setopt(client->curl, CURLOPT_SSLCERT, NULL);
-        curl_easy_setopt(client->curl, CURLOPT_SSLKEY, NULL);
         pthread_mutex_unlock(&client->lock);
         return hc_result(0);
     }
@@ -416,8 +538,6 @@ cwist_error_t cwist_http_client_set_client_cert(cwist_http_client *client, const
     cwist_free(client->client_key_path);
     client->client_cert_path = cert_copy;
     client->client_key_path = key_copy;
-    curl_easy_setopt(client->curl, CURLOPT_SSLCERT, client->client_cert_path);
-    curl_easy_setopt(client->curl, CURLOPT_SSLKEY, client->client_key_path);
     pthread_mutex_unlock(&client->lock);
     return hc_result(0);
 }
@@ -438,6 +558,7 @@ static int cwist_http_client_set_file_root_locked(cwist_http_client *client, con
         return -1;
     char *copy = cwist_strdup(canonical);
     if (!copy) return -1;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     cwist_free(client->file_root);
     client->file_root = copy;
     return 0;
@@ -461,19 +582,14 @@ int cwist_http_client_set_file_root(cwist_http_client *client, const char *root_
  * @param client client handle.
  * @param path   filesystem path to the CA bundle, or NULL.
  */
-static void cwist_http_client_set_ca_bundle_locked(cwist_http_client *client, const char *path) {
+void cwist_http_client_set_ca_bundle(cwist_http_client *client, const char *path) {
     if (!client) return;
     char *copy = path ? cwist_strdup(path) : NULL;
     if (path && !copy) return;
+    if (copy && cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+    pthread_mutex_lock(&client->lock);
     cwist_free(client->ca_bundle);
     client->ca_bundle = copy;
-    curl_easy_setopt(client->curl, CURLOPT_CAINFO, client->ca_bundle);
-}
-
-void cwist_http_client_set_ca_bundle(cwist_http_client *client, const char *path) {
-    if (!client) return;
-    pthread_mutex_lock(&client->lock);
-    cwist_http_client_set_ca_bundle_locked(client, path);
     pthread_mutex_unlock(&client->lock);
 }
 
@@ -491,8 +607,6 @@ void cwist_http_client_enable_altsvc(cwist_http_client *client, int enabled) {
     if (!client) return;
     pthread_mutex_lock(&client->lock);
     client->altsvc_enabled = enabled;
-    curl_easy_setopt(client->curl, CURLOPT_ALTSVC_CTRL,
-                     enabled ? (long)(CURLALTSVC_H1 | CURLALTSVC_H2 | CURLALTSVC_H3) : 0L);
     pthread_mutex_unlock(&client->lock);
 }
 
@@ -504,19 +618,14 @@ void cwist_http_client_enable_altsvc(cwist_http_client *client, int enabled) {
  * @param client client handle.
  * @param path   path to the alt-svc cache file, or NULL.
  */
-static void cwist_http_client_set_altsvc_db_locked(cwist_http_client *client, const char *path) {
+void cwist_http_client_set_altsvc_db(cwist_http_client *client, const char *path) {
     if (!client) return;
     char *copy = path ? cwist_strdup(path) : NULL;
     if (path && !copy) return;
+    if (copy && cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+    pthread_mutex_lock(&client->lock);
     cwist_free(client->altsvc_db);
     client->altsvc_db = copy;
-    curl_easy_setopt(client->curl, CURLOPT_ALTSVC, client->altsvc_db);
-}
-
-void cwist_http_client_set_altsvc_db(cwist_http_client *client, const char *path) {
-    if (!client) return;
-    pthread_mutex_lock(&client->lock);
-    cwist_http_client_set_altsvc_db_locked(client, path);
     pthread_mutex_unlock(&client->lock);
 }
 
@@ -524,49 +633,126 @@ void cwist_http_client_set_altsvc_db(cwist_http_client *client, const char *path
 /* Request execution                                                  */
 /* ------------------------------------------------------------------ */
 
-/**
- * @brief Execute a single HTTP request.
- *
- * The handle is reset and re-configured from the client settings before
- * each call, so a client may be reused for multiple requests. The response
- * body is capped at CWIST_HTTP_MAX_BODY_SIZE and headers at 200 entries;
- * exceeding either cap fails the transfer. HTTP/2 is preferred with
- * downgrade to HTTP/1.1. On success a cwist_http_response is allocated and
- * stored in *out_response (caller must free it with
- * cwist_http_response_free); *out_response is always set to NULL before
- * the transfer starts. Requests on one client are serialized (the client
- * owns a single libcurl easy handle), so a client may be shared by threads;
- * use one client per thread for parallel transfers.
- *
- * @param client       client handle.
- * @param url          request URL.
- * @param method       HTTP method.
- * @param headers      linked list of request headers, or NULL.
- * @param body         request body, or NULL for no body.
- * @param body_len     length of body in bytes.
- * @param out_response output for the allocated response object.
- * @return cwist_error_t with err_i16 set to 0 on success, -1 on failure
- *         (invalid arguments, curl transfer error, or allocation failure).
- */
-static cwist_error_t http_client_request_locked(cwist_http_client *client, const char *url,
-                                                cwist_http_method_t method,
-                                                cwist_http_header_node *headers, const char *body,
-                                                size_t body_len,
-                                                cwist_http_response **out_response);
+typedef struct {
+    int follow_redirects;
+    int timeout_ms;
+    long connect_timeout_ms;
+    int altsvc_enabled;
+    char *ca_bundle;
+    char *altsvc_db;
+    char *file_root;
+    char *proxy_url;
+    char *client_cert_path;
+    char *client_key_path;
+} hc_request_cfg_t;
+
+static void hc_request_cfg_free(hc_request_cfg_t *cfg) {
+    cwist_free(cfg->ca_bundle);
+    cwist_free(cfg->altsvc_db);
+    cwist_free(cfg->file_root);
+    cwist_free(cfg->proxy_url);
+    cwist_free(cfg->client_cert_path);
+    cwist_free(cfg->client_key_path);
+    memset(cfg, 0, sizeof(*cfg));
+}
+
+static bool hc_request_cfg_snapshot_locked(const cwist_http_client *client, hc_request_cfg_t *cfg) {
+    memset(cfg, 0, sizeof(*cfg));
+    cfg->follow_redirects = client->follow_redirects;
+    cfg->timeout_ms = client->timeout_ms;
+    cfg->connect_timeout_ms = client->connect_timeout_ms;
+    cfg->altsvc_enabled = client->altsvc_enabled;
+    if (client->ca_bundle && !(cfg->ca_bundle = cwist_strdup(client->ca_bundle))) goto oom;
+    if (client->altsvc_db && !(cfg->altsvc_db = cwist_strdup(client->altsvc_db))) goto oom;
+    if (client->file_root && !(cfg->file_root = cwist_strdup(client->file_root))) goto oom;
+    if (client->proxy_url && !(cfg->proxy_url = cwist_strdup(client->proxy_url))) goto oom;
+    if (client->client_cert_path &&
+        !(cfg->client_cert_path = cwist_strdup(client->client_cert_path)))
+        goto oom;
+    if (client->client_key_path &&
+        !(cfg->client_key_path = cwist_strdup(client->client_key_path)))
+        goto oom;
+    return true;
+oom:
+    hc_request_cfg_free(cfg);
+    return false;
+}
+
+static cwist_error_t http_client_perform_request(CURL *curl, CURLSH *share,
+                                                 const hc_request_cfg_t *cfg, const char *url,
+                                                 cwist_http_method_t method,
+                                                 cwist_http_header_node *headers, const char *body,
+                                                 size_t body_len,
+                                                 cwist_http_response **out_response);
 
 cwist_error_t cwist_http_client_request(cwist_http_client *client, const char *url,
                                         cwist_http_method_t method, cwist_http_header_node *headers,
                                         const char *body, size_t body_len,
                                         cwist_http_response **out_response) {
-    if (!client) {
-        cwist_error_t err = make_error(CWIST_ERR_INT16);
-        err.error.err_i16 = -1;
-        return err;
+    if (!client || !url || !out_response) {
+        return hc_result(-1);
     }
+    *out_response = NULL;
+
+    hc_request_cfg_t cfg;
     pthread_mutex_lock(&client->lock);
-    cwist_error_t err =
-        http_client_request_locked(client, url, method, headers, body, body_len, out_response);
+    if (client->destroying || !hc_request_cfg_snapshot_locked(client, &cfg)) {
+        pthread_mutex_unlock(&client->lock);
+        return hc_result(-1);
+    }
+
+    if (strncasecmp(url, "file://", 7) == 0) {
+        pthread_mutex_unlock(&client->lock);
+        cwist_error_t ferr = make_error(CWIST_ERR_INT16);
+        ferr.error.err_i16 = cwist_http_client_file_request(url, method, cfg.timeout_ms,
+                                                            cfg.file_root, out_response);
+        hc_request_cfg_free(&cfg);
+        return ferr;
+    }
+
+    while (!client->destroying && client->idle_count == 0 &&
+           client->pool_in_use >= client->pool_max) {
+        pthread_cond_wait(&client->pool_cond, &client->lock);
+    }
+    if (client->destroying) {
+        pthread_mutex_unlock(&client->lock);
+        hc_request_cfg_free(&cfg);
+        return hc_result(-1);
+    }
+
+    CURL *curl = NULL;
+    if (client->idle_count > 0) {
+        curl = client->idle_handles[--client->idle_count];
+    } else {
+        curl = curl_easy_init();
+        if (!curl) {
+            pthread_mutex_unlock(&client->lock);
+            hc_request_cfg_free(&cfg);
+            return hc_result(-1);
+        }
+    }
+    client->pool_in_use++;
+    CURLSH *share = client->share;
     pthread_mutex_unlock(&client->lock);
+
+    cwist_error_t err = http_client_perform_request(curl, share, &cfg, url, method, headers, body,
+                                                    body_len, out_response);
+
+    pthread_mutex_lock(&client->lock);
+    client->pool_in_use--;
+    if (!client->destroying && client->idle_count < client->pool_max &&
+        client->idle_count < client->idle_cap) {
+        client->idle_handles[client->idle_count++] = curl;
+        curl = NULL;
+    }
+    bool had_share = client->share != NULL || share != NULL;
+    pthread_cond_signal(&client->pool_cond);
+    pthread_mutex_unlock(&client->lock);
+
+    if (curl) {
+        hc_cleanup_easy(curl, had_share);
+    }
+    hc_request_cfg_free(&cfg);
     return err;
 }
 
@@ -658,32 +844,30 @@ static int hc_upload_seek_cb(void *userdata, curl_off_t offset, int origin) {
     return CURL_SEEKFUNC_OK;
 }
 
-static cwist_error_t http_client_request_locked(cwist_http_client *client, const char *url,
-                                                cwist_http_method_t method,
-                                                cwist_http_header_node *headers, const char *body,
-                                                size_t body_len,
-                                                cwist_http_response **out_response) {
+static cwist_error_t http_client_perform_request(CURL *curl, CURLSH *share,
+                                                 const hc_request_cfg_t *cfg, const char *url,
+                                                 cwist_http_method_t method,
+                                                 cwist_http_header_node *headers, const char *body,
+                                                 size_t body_len,
+                                                 cwist_http_response **out_response) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!client || !client->curl || !url || !out_response) {
+    if (!curl || !cfg || !url || !out_response) {
         err.error.err_i16 = -1;
         return err;
     }
 
     *out_response = NULL;
 
-    if (strncasecmp(url, "file://", 7) == 0) {
-        err.error.err_i16 = cwist_http_client_file_request(url, method, client->timeout_ms,
-                                                           client->file_root, out_response);
-        return err;
-    }
-
-    CURL *curl = client->curl;
-
     /* Reset handle for reuse */
     curl_easy_reset(curl);
 
+    /* Attach shared DNS/connection/TLS-session cache if pooled */
+    if (share) {
+        curl_easy_setopt(curl, CURLOPT_SHARE, share);
+    }
+
     /* Re-apply persistent settings after reset */
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, client->follow_redirects ? 1L : 0L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, cfg->follow_redirects ? 1L : 0L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
 #if LIBCURL_VERSION_NUM >= 0x075500 /* CURLOPT_PROTOCOLS_STR is an enum, not a macro */
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
@@ -692,30 +876,30 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
 #endif
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)client->timeout_ms);
-    if (client->connect_timeout_ms > 0) {
-        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, client->connect_timeout_ms);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)cfg->timeout_ms);
+    if (cfg->connect_timeout_ms > 0) {
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, cfg->connect_timeout_ms);
     }
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-HTTP-Client/1.0");
-    if (client->ca_bundle) {
-        curl_easy_setopt(curl, CURLOPT_CAINFO, client->ca_bundle);
+    if (cfg->ca_bundle) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, cfg->ca_bundle);
     }
-    if (client->proxy_url) {
-        curl_easy_setopt(curl, CURLOPT_PROXY, client->proxy_url);
+    if (cfg->proxy_url) {
+        curl_easy_setopt(curl, CURLOPT_PROXY, cfg->proxy_url);
     }
-    if (client->client_cert_path) {
-        curl_easy_setopt(curl, CURLOPT_SSLCERT, client->client_cert_path);
+    if (cfg->client_cert_path) {
+        curl_easy_setopt(curl, CURLOPT_SSLCERT, cfg->client_cert_path);
     }
-    if (client->client_key_path) {
-        curl_easy_setopt(curl, CURLOPT_SSLKEY, client->client_key_path);
+    if (cfg->client_key_path) {
+        curl_easy_setopt(curl, CURLOPT_SSLKEY, cfg->client_key_path);
     }
-    if (client->altsvc_enabled) {
+    if (cfg->altsvc_enabled) {
         curl_easy_setopt(curl, CURLOPT_ALTSVC_CTRL,
                          (long)(CURLALTSVC_H1 | CURLALTSVC_H2 | CURLALTSVC_H3));
-        curl_easy_setopt(curl, CURLOPT_ALTSVC, client->altsvc_db);
+        curl_easy_setopt(curl, CURLOPT_ALTSVC, cfg->altsvc_db);
     }
 
     /* URL */

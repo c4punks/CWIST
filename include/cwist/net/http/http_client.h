@@ -22,12 +22,15 @@ extern "C" {
 /**
  * @brief Opaque HTTP client handle.
  *
- * Internally holds one libcurl easy handle, reused across requests for
- * connection and TLS session reuse. Requests on one client are serialized,
- * so a client may be shared between threads; create one client per thread
- * for parallel transfers.
+ * Internally manages a pool of libcurl easy handles (default size 1,
+ * configurable via cwist_http_client_set_pool_size()) backed by a shared
+ * libcurl DNS, connection, and TLS session cache when pooled. Thread-safe:
+ * a single client may be shared across threads for concurrent transfers.
  */
 typedef struct cwist_http_client cwist_http_client;
+
+/** @brief Maximum number of concurrent easy handles in a single client pool. */
+#define CWIST_HTTP_CLIENT_MAX_POOL_SIZE 256
 
 /** @name Lifecycle */
 /** @{ */
@@ -138,6 +141,25 @@ void cwist_http_client_enable_altsvc(cwist_http_client *client, int enabled);
  * @param path Filesystem path, or NULL for in-memory only.
  */
 void cwist_http_client_set_altsvc_db(cwist_http_client *client, const char *path);
+
+/**
+ * @brief Configure the maximum number of concurrent pooled libcurl handles.
+ *
+ * By default a client uses a pool size of 1 (serialized requests). Increasing
+ * @p max_conns enables parallel requests across threads using a bounded pool
+ * of reusable libcurl easy handles backed by a shared CURLSH DNS, connection,
+ * and TLS session cache.
+ *
+ * @param client    Client handle.
+ * @param max_conns Maximum concurrent handles (1..CWIST_HTTP_CLIENT_MAX_POOL_SIZE).
+ * @return 0 on success, -1 on invalid arguments or allocation failure.
+ */
+int cwist_http_client_set_pool_size(cwist_http_client *client, size_t max_conns);
+
+/**
+ * @brief Return the configured maximum pool size for @p client, or 0 if NULL.
+ */
+size_t cwist_http_client_get_pool_size(cwist_http_client *client);
 
 /** @} */
 
