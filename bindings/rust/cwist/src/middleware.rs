@@ -148,6 +148,51 @@ pub fn cors_allow_origin(origin: &str) -> Result<BuiltinMiddleware, Error> {
         .ok_or(Error::Middleware)
 }
 
+/// Configuration for [`cors_config`].
+#[derive(Debug, Clone, Default)]
+pub struct CorsConfig<'a> {
+    /// Allowed `Origin` values (exact strings or `"*"`).
+    pub allowed_origins: &'a [&'a str],
+    /// Whether `Access-Control-Allow-Credentials: true` is emitted.
+    pub allow_credentials: bool,
+    /// Optional `Access-Control-Allow-Methods` header value.
+    pub allowed_methods: Option<&'a str>,
+    /// Optional `Access-Control-Allow-Headers` header value.
+    pub allowed_headers: Option<&'a str>,
+    /// Preflight cache lifetime in seconds (`None` uses CWIST's default of 86400).
+    pub max_age_seconds: Option<i32>,
+}
+
+/// Configurable CORS middleware supporting multiple allowed origins,
+/// credentials, custom methods/headers and preflight `Max-Age`.
+///
+/// CWIST copies the strings and keeps a bounded number of configurations per
+/// process; invalid configurations or exhausted slots return
+/// [`Error::Middleware`].
+pub fn cors_config(config: &CorsConfig<'_>) -> Result<BuiltinMiddleware, Error> {
+    let origins = crate::support::CStrArray::new(config.allowed_origins, "CORS origin")?;
+    let methods = crate::support::opt_cstr(config.allowed_methods, "CORS allowed methods")?;
+    let headers = crate::support::opt_cstr(config.allowed_headers, "CORS allowed headers")?;
+    let max_age = config.max_age_seconds.unwrap_or(-1);
+    // SAFETY: all strings and the origin array are live for the call and
+    // copied by CWIST; the factory returns a static function pointer or NULL.
+    BuiltinMiddleware::from_factory(unsafe {
+        sys::cwist_mw_cors_config(
+            if origins.len() == 0 {
+                std::ptr::null()
+            } else {
+                origins.as_ptr()
+            },
+            origins.len(),
+            config.allow_credentials,
+            crate::support::opt_ptr(&methods),
+            crate::support::opt_ptr(&headers),
+            max_age,
+        )
+    })
+    .ok_or(Error::Middleware)
+}
+
 /// JWT bearer-token authentication middleware.
 ///
 /// CWIST keeps at most eight distinct secrets per process. Past that this
@@ -223,6 +268,20 @@ pub fn otel_trace(
         .ok_or(Error::Middleware)
 }
 
+/// Sets or removes a custom HTTP header sent on OTLP/HTTP trace exports.
+///
+/// Pass `Some(value)` to set `name: value` (both must not contain CR/LF or
+/// NUL bytes) or `None` to remove `name`.
+pub fn otel_set_header(name: &str, value: Option<&str>) -> Result<(), Error> {
+    let name = CString::new(name).map_err(|_| Error::InteriorNul("OTLP header name"))?;
+    let value = crate::support::opt_cstr(value, "OTLP header value")?;
+    // SAFETY: both strings are valid for the call and copied by CWIST.
+    crate::support::check(
+        unsafe { sys::cwist_otel_set_header(name.as_ptr(), crate::support::opt_ptr(&value)) },
+        "cwist_otel_set_header",
+    )
+}
+
 /// CSRF protection with the double-submit cookie pattern.
 ///
 /// Safe requests (`GET`, `HEAD`, `OPTIONS`) get a `csrf_token` cookie when
@@ -260,6 +319,26 @@ pub fn waf_lite() -> BuiltinMiddleware {
 pub fn waf_is_safe(input: &[u8]) -> bool {
     // SAFETY: input is read for its length only.
     unsafe { sys::cwist_waf_is_safe(input.as_ptr().cast(), input.len()) }
+}
+
+/// Appends a custom ASCII attack signature rule to the process-wide WAF-lite
+/// screen. Fails on an empty pattern, interior NUL, or rule-table exhaustion.
+pub fn waf_add_rule(pattern: &str) -> Result<(), Error> {
+    let pattern = CString::new(pattern).map_err(|_| Error::InteriorNul("WAF rule pattern"))?;
+    // SAFETY: pattern is a valid C string and copied by CWIST.
+    crate::support::rc(
+        unsafe { sys::cwist_waf_add_rule(pattern.as_ptr()) },
+        "cwist_waf_add_rule",
+    )
+}
+
+/// Toggles WAF-lite audit (detect-only) mode.
+///
+/// When `audit_only` is `true`, flagged requests are logged and marked with
+/// `X-WAF-Audit: flagged` instead of being blocked with `400`.
+pub fn waf_set_audit_mode(audit_only: bool) {
+    // SAFETY: process-wide atomic/locked flag in CWIST.
+    unsafe { sys::cwist_waf_set_audit_mode(audit_only) };
 }
 
 /// Escapes `input` for safe inclusion in HTML text and attribute values.

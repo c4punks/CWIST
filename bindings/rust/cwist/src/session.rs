@@ -2,7 +2,7 @@
 //! cookie sessions, flash messages, the CSRF token and JWT claims.
 
 use crate::http::c_str;
-use crate::support::{cstr, opt_cstr, opt_ptr, rc, take_cwist_str};
+use crate::support::{check, cstr, opt_cstr, opt_ptr, rc, take_cwist_str};
 use crate::{App, Error, Request, Response};
 use cwist_sys as sys;
 use std::marker::PhantomData;
@@ -255,6 +255,21 @@ impl Request<'_> {
     pub fn csrf_token(&self) -> Option<&str> {
         // SAFETY: the request is live and owns the token.
         unsafe { c_str(sys::cwist_csrf_token(self.raw().as_ptr())) }
+    }
+
+    /// Generates a fresh signed CSRF token, updates this request so
+    /// [`Request::csrf_token`] returns the new value, and sets the
+    /// `Set-Cookie` header on `res`.
+    ///
+    /// Takes `&mut self` so no `&str` borrowed from an earlier
+    /// [`Request::csrf_token`] call can remain live across the rotation.
+    pub fn rotate_csrf_token(&mut self, res: &mut Response<'_>) -> Result<(), Error> {
+        let res = res.live()?;
+        // SAFETY: request and response are live and exclusively borrowed.
+        check(
+            unsafe { sys::cwist_csrf_rotate_token(self.raw().as_ptr(), res) },
+            "cwist_csrf_rotate_token",
+        )
     }
 
     /// The whole payload of the JWT that

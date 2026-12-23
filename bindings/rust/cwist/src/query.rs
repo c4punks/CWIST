@@ -42,6 +42,33 @@ impl<'a> QueryMapRef<'a> {
         unsafe { c_str(sys::cwist_query_map_get(self.raw.as_ptr(), key.as_ptr())) }
     }
 
+    /// All values stored for `key` in parse order (skipping entries that are
+    /// not valid UTF-8). Values borrow the map.
+    pub fn get_all(&self, key: &str) -> Vec<&str> {
+        let Ok(key) = CString::new(key) else {
+            return Vec::new();
+        };
+        // SAFETY: the map is live; passing NULL/0 queries the total count.
+        let total = unsafe {
+            sys::cwist_query_map_get_all(self.raw.as_ptr(), key.as_ptr(), std::ptr::null_mut(), 0)
+        };
+        if total == 0 {
+            return Vec::new();
+        }
+        let mut ptrs: Vec<*const c_char> = vec![std::ptr::null(); total];
+        // SAFETY: the map is live and unmodified; `ptrs` holds `total` slots
+        // and receives borrowed pointers owned by the map.
+        let count = unsafe {
+            sys::cwist_query_map_get_all(self.raw.as_ptr(), key.as_ptr(), ptrs.as_mut_ptr(), total)
+        };
+        ptrs.into_iter()
+            .take(count.min(total))
+            // SAFETY: each non-NULL entry is a C string owned by the map,
+            // valid for the lifetime of `&self`.
+            .filter_map(|p| unsafe { c_str(p) })
+            .collect()
+    }
+
     /// Calls `visit(key, value)` for every entry, in bucket order.
     pub fn for_each(&self, mut visit: impl FnMut(&[u8], &[u8])) {
         unsafe extern "C" fn tramp(key: *const c_char, value: *const c_char, ctx: *mut c_void) {

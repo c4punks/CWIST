@@ -350,6 +350,23 @@ unsafe extern "C" fn subscribe_tramp(
     out
 }
 
+type AuthFn = dyn Fn(Option<&str>) -> bool + Send + Sync + 'static;
+
+unsafe extern "C" fn auth_tramp(connection_params: *const sys::cJSON, ctx: *mut c_void) -> bool {
+    let mut accepted = false;
+    catch_leak(|| {
+        if ctx.is_null() {
+            return;
+        }
+        // SAFETY: ctx is the boxed auth closure kept alive by GraphqlWs until
+        // after cwist_graphql_ws_destroy; connection_params is NULL or a live
+        // cJSON object borrowed for this call.
+        let (auth, params) = unsafe { (&*ctx.cast::<Box<AuthFn>>(), print_json(connection_params)) };
+        accepted = auth(params.as_deref());
+    });
+    accepted
+}
+
 /// A graphql-ws endpoint: subscription fields over the
 /// `graphql-transport-ws` WebSocket subprotocol.
 ///
@@ -362,6 +379,8 @@ pub struct GraphqlWs {
     raw: NonNull<sys::cwist_graphql_ws_t>,
     #[allow(clippy::vec_box)]
     subscriptions: Vec<Box<Box<Subscribe>>>,
+    #[allow(clippy::vec_box)]
+    auth_cbs: Vec<Box<Box<AuthFn>>>,
     _schema: Arc<GraphqlSchema>,
 }
 
@@ -380,9 +399,42 @@ impl GraphqlWs {
             .map(|raw| GraphqlWs {
                 raw,
                 subscriptions: Vec::new(),
+                auth_cbs: Vec::new(),
                 _schema: schema,
             })
             .ok_or(Error::Call("cwist_graphql_ws_create"))
+    }
+
+    /// Registers an authentication callback invoked during `connection_init`.
+    ///
+    /// The callback receives the `payload` JSON object from `connection_init`
+    /// as compact JSON text (`None` when omitted) and returns `true` to
+    /// accept (`connection_ack`) or `false` to reject (close code `4401`). A
+    /// panic in the callback is caught at the C boundary and treated as
+    /// `false`.
+    pub fn set_auth_cb<F>(&mut self, auth: F)
+    where
+        F: Fn(Option<&str>) -> bool + Send + Sync + 'static,
+    {
+        let boxed: Box<Box<AuthFn>> = Box::new(Box::new(auth));
+        let ctx = (&*boxed as *const Box<AuthFn>)
+            .cast_mut()
+            .cast::<c_void>();
+        self.auth_cbs.push(boxed);
+        // SAFETY: the endpoint is live and exclusively borrowed; ctx points
+        // into a box kept alive until after cwist_graphql_ws_destroy.
+        unsafe {
+            sys::cwist_graphql_ws_set_auth_cb(self.raw.as_ptr(), Some(auth_tramp), ctx);
+        }
+    }
+
+    /// Disables any custom `connection_init` authentication callback
+    /// installed with [`GraphqlWs::set_auth_cb`].
+    pub fn clear_auth_cb(&mut self) {
+        // SAFETY: the endpoint is live and exclusively borrowed.
+        unsafe {
+            sys::cwist_graphql_ws_set_auth_cb(self.raw.as_ptr(), None, ptr::null_mut());
+        }
     }
 
     /// Limits the open subscriptions per connection (default 100; 0 removes
