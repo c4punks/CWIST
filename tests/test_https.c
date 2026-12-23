@@ -2,7 +2,12 @@
 #include <cwist/sys/app/shutdown.h>
 #include <cwist/net/http/https.h>
 #include <cwist/net/http/async.h>
+#include <cwist/security/tls/ech.h>
 #include "../src/core/utils/buffer.h"
+#ifndef CWIST_TLS_MBEDTLS
+#include <openssl/hpke.h>
+#include <openssl/x509.h>
+#endif
 #include <assert.h>
 #include <arpa/inet.h>
 #include <limits.h>
@@ -1075,6 +1080,451 @@ static void test_https_handshake_total_deadline(void) {
 }
 #endif
 
+static void test_https_sni_mtls_ocsp_stek_ech(void) {
+    printf("Testing HTTPS SNI, mTLS, OCSP stapling, STEK rotation, and ECH...\n");
+
+    /* 1. Invalid parameter checks for all new public APIs */
+    {
+        cwist_error_t e = cwist_https_add_sni_cert(NULL, "a.test", TEST_CERT, TEST_KEY);
+        assert(!cwist_error_is_ok(&e));
+        e = cwist_https_set_client_ca(NULL, TEST_CERT, true);
+        assert(!cwist_error_is_ok(&e));
+        const uint8_t dummy_ocsp[] = {0x30, 0x03, 0x0a, 0x01, 0x00};
+        e = cwist_https_set_ocsp_response(NULL, dummy_ocsp, sizeof(dummy_ocsp));
+        assert(!cwist_error_is_ok(&e));
+        e = cwist_https_set_ticket_rotation_sec(NULL, 60);
+        assert(!cwist_error_is_ok(&e));
+        e = cwist_https_rotate_ticket_key(NULL);
+        assert(!cwist_error_is_ok(&e));
+    }
+
+    cwist_https_context *ctx = NULL;
+    cwist_error_t err = cwist_https_init_context(&ctx, TEST_CERT, TEST_KEY);
+    assert(cwist_error_is_ok(&err));
+
+    /* Invalid args on valid ctx */
+    {
+        cwist_error_t e = cwist_https_add_sni_cert(ctx, "", TEST_CERT, TEST_KEY);
+        assert(!cwist_error_is_ok(&e));
+        e = cwist_https_add_sni_cert(ctx, "bad.test", "/nonexistent/cert.pem", TEST_KEY);
+        assert(!cwist_error_is_ok(&e));
+        cwist_error_dispose(&e);
+        e = cwist_https_set_client_ca(ctx, "/nonexistent/ca.pem", true);
+        assert(!cwist_error_is_ok(&e));
+        cwist_error_dispose(&e);
+        const uint8_t dummy_ocsp[] = {0x30, 0x03, 0x0a, 0x01, 0x00};
+        e = cwist_https_set_ocsp_response(ctx, NULL, 4);
+        assert(!cwist_error_is_ok(&e));
+        e = cwist_https_set_ocsp_response(ctx, dummy_ocsp, 0);
+        assert(!cwist_error_is_ok(&e));
+    }
+
+    /* 2. OCSP stapling API */
+    {
+        static const uint8_t ocsp_der[] = {0x30, 0x06, 0x0a, 0x01, 0x00, 0x04, 0x01, 0x42};
+        cwist_error_t e = cwist_https_set_ocsp_response(ctx, ocsp_der, sizeof(ocsp_der));
+#ifdef CWIST_TLS_MBEDTLS
+        assert(!cwist_error_is_ok(&e));
+        assert(e.error.err_i16 == CWIST_FAILURE);
+#else
+        assert(cwist_error_is_ok(&e));
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        alpn_server_ctx srv = {.fd = sv[0], .ctx = ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
+        pthread_t tid;
+        assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+        SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+        assert(cctx != NULL);
+        SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+        SSL *cli = SSL_new(cctx);
+        assert(cli != NULL);
+        SSL_enable_ocsp_stapling(cli);
+        assert(SSL_set_fd(cli, sv[1]) == 1);
+        assert(SSL_connect(cli) == 1);
+
+        const uint8_t *got_ocsp = NULL;
+        size_t got_len = 0;
+        SSL_get0_ocsp_response(cli, &got_ocsp, &got_len);
+        assert(got_len == sizeof(ocsp_der));
+        assert(memcmp(got_ocsp, ocsp_der, sizeof(ocsp_der)) == 0);
+
+        SSL_shutdown(cli);
+        SSL_free(cli);
+        SSL_CTX_free(cctx);
+        close(sv[1]);
+        pthread_join(tid, NULL);
+
+        /* Clear OCSP stapled response */
+        e = cwist_https_set_ocsp_response(ctx, NULL, 0);
+        assert(cwist_error_is_ok(&e));
+#endif
+    }
+
+    /* 3. STEK rotation API (interval config + immediate rotation + resumption) */
+    {
+        cwist_error_t e = cwist_https_set_ticket_rotation_sec(ctx, 1800);
+        assert(cwist_error_is_ok(&e));
+        e = cwist_https_rotate_ticket_key(ctx);
+        assert(cwist_error_is_ok(&e));
+
+#ifndef CWIST_TLS_MBEDTLS
+        /* Verify TLS 1.2 session ticket resumes across 1 rotation and expires
+         * once evicted from the 3-key ring. */
+        SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+        assert(cctx != NULL);
+        SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+        assert(SSL_CTX_set_max_proto_version(cctx, TLS1_2_VERSION) == 1);
+
+        /* Handshake 1: obtain ticket under current key */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        alpn_server_ctx srv = {.fd = sv[0], .ctx = ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
+        pthread_t tid;
+        assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+        SSL *cli = SSL_new(cctx);
+        assert(cli != NULL);
+        assert(SSL_set_fd(cli, sv[1]) == 1);
+        assert(SSL_connect(cli) == 1);
+        SSL_SESSION *sess = SSL_get1_session(cli);
+        assert(sess != NULL);
+        SSL_shutdown(cli);
+        SSL_free(cli);
+        close(sv[1]);
+        pthread_join(tid, NULL);
+
+        /* Rotate once: previous key stays in ring -> resumption must succeed */
+        e = cwist_https_rotate_ticket_key(ctx);
+        assert(cwist_error_is_ok(&e));
+
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        srv.fd = sv[0];
+        assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+        cli = SSL_new(cctx);
+        assert(cli != NULL);
+        assert(SSL_set_session(cli, sess) == 1);
+        assert(SSL_set_fd(cli, sv[1]) == 1);
+        assert(SSL_connect(cli) == 1);
+        assert(SSL_session_reused(cli) == 1);
+        SSL_shutdown(cli);
+        SSL_free(cli);
+        close(sv[1]);
+        pthread_join(tid, NULL);
+
+        /* Rotate 3 more times to evict original key -> full handshake fallback */
+        e = cwist_https_rotate_ticket_key(ctx);
+        assert(cwist_error_is_ok(&e));
+        e = cwist_https_rotate_ticket_key(ctx);
+        assert(cwist_error_is_ok(&e));
+        e = cwist_https_rotate_ticket_key(ctx);
+        assert(cwist_error_is_ok(&e));
+
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        srv.fd = sv[0];
+        assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+        cli = SSL_new(cctx);
+        assert(cli != NULL);
+        assert(SSL_set_session(cli, sess) == 1);
+        assert(SSL_set_fd(cli, sv[1]) == 1);
+        assert(SSL_connect(cli) == 1);
+        assert(SSL_session_reused(cli) == 0);
+        SSL_shutdown(cli);
+        SSL_free(cli);
+        close(sv[1]);
+        pthread_join(tid, NULL);
+
+        SSL_SESSION_free(sess);
+        SSL_CTX_free(cctx);
+#endif
+    }
+
+    cwist_https_destroy_context(ctx);
+
+    /* 4. SNI multi-cert + server-side mTLS with generated certs */
+    if (system("command -v openssl >/dev/null 2>&1") == 0) {
+        char tmpl[] = "/tmp/cwist_tls_feat_XXXXXX";
+        char *dir = mkdtemp(tmpl);
+        assert(dir != NULL);
+
+        char sni_crt[PATH_MAX], sni_key[PATH_MAX];
+        char wild_crt[PATH_MAX], wild_key[PATH_MAX];
+        char ca_crt[PATH_MAX], ca_key[PATH_MAX];
+        char cli_crt[PATH_MAX], cli_key[PATH_MAX], cli_csr[PATH_MAX];
+        snprintf(sni_crt, sizeof(sni_crt), "%s/sni.crt", dir);
+        snprintf(sni_key, sizeof(sni_key), "%s/sni.key", dir);
+        snprintf(wild_crt, sizeof(wild_crt), "%s/wild.crt", dir);
+        snprintf(wild_key, sizeof(wild_key), "%s/wild.key", dir);
+        snprintf(ca_crt, sizeof(ca_crt), "%s/ca.crt", dir);
+        snprintf(ca_key, sizeof(ca_key), "%s/ca.key", dir);
+        snprintf(cli_crt, sizeof(cli_crt), "%s/client.crt", dir);
+        snprintf(cli_key, sizeof(cli_key), "%s/client.key", dir);
+        snprintf(cli_csr, sizeof(cli_csr), "%s/client.csr", dir);
+
+        char cmd[32768];
+        snprintf(cmd, sizeof(cmd),
+                 "openssl req -x509 -newkey rsa:2048 -nodes -keyout %s -out %s -days 1 -subj /CN=sni.example.test >/dev/null 2>&1",
+                 sni_key, sni_crt);
+        assert(system(cmd) == 0);
+        snprintf(cmd, sizeof(cmd),
+                 "openssl req -x509 -newkey rsa:2048 -nodes -keyout %s -out %s -days 1 -subj /CN=wild.example.test >/dev/null 2>&1",
+                 wild_key, wild_crt);
+        assert(system(cmd) == 0);
+        snprintf(cmd, sizeof(cmd),
+                 "openssl req -x509 -newkey rsa:2048 -nodes -keyout %s -out %s -days 1 -subj /CN=CWIST-Client-CA -addext basicConstraints=critical,CA:TRUE >/dev/null 2>&1",
+                 ca_key, ca_crt);
+        assert(system(cmd) == 0);
+        snprintf(cmd, sizeof(cmd),
+                 "openssl req -newkey rsa:2048 -nodes -keyout %s -out %s -subj /CN=cwist-client >/dev/null 2>&1 && "
+                 "openssl x509 -req -in %s -CA %s -CAkey %s -CAcreateserial -out %s -days 1 >/dev/null 2>&1",
+                 cli_key, cli_csr, cli_csr, ca_crt, ca_key, cli_crt);
+        assert(system(cmd) == 0);
+
+        /* SNI test */
+        cwist_https_context *sni_ctx = NULL;
+        err = cwist_https_init_context(&sni_ctx, TEST_CERT, TEST_KEY);
+        assert(cwist_error_is_ok(&err));
+        err = cwist_https_add_sni_cert(sni_ctx, "SNI.Example.Test", sni_crt, sni_key);
+        assert(cwist_error_is_ok(&err));
+        err = cwist_https_add_sni_cert(sni_ctx, "*.wild.test", wild_crt, wild_key);
+        assert(cwist_error_is_ok(&err));
+        /* Replacing an existing SNI hostname must succeed cleanly */
+        err = cwist_https_add_sni_cert(sni_ctx, "sni.example.test", sni_crt, sni_key);
+        assert(cwist_error_is_ok(&err));
+
+        /* Exact SNI match */
+        {
+            int sv[2];
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            alpn_server_ctx srv = {.fd = sv[0], .ctx = sni_ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
+            pthread_t tid;
+            assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+            SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+            assert(cctx != NULL);
+            SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+            SSL *cli = SSL_new(cctx);
+            assert(cli != NULL);
+            assert(SSL_set_tlsext_host_name(cli, "sni.example.test") == 1);
+            assert(SSL_set_fd(cli, sv[1]) == 1);
+            assert(SSL_connect(cli) == 1);
+#ifndef CWIST_TLS_MBEDTLS
+            X509 *peer = SSL_get_peer_certificate(cli);
+            assert(peer != NULL);
+            char cn[128] = {0};
+            X509_NAME_get_text_by_NID(X509_get_subject_name(peer), NID_commonName, cn, sizeof(cn));
+            assert(strcmp(cn, "sni.example.test") == 0);
+            X509_free(peer);
+#endif
+            SSL_shutdown(cli);
+            SSL_free(cli);
+            SSL_CTX_free(cctx);
+            close(sv[1]);
+            pthread_join(tid, NULL);
+            assert(cwist_error_is_ok(&srv.result));
+        }
+
+        /* Wildcard SNI match */
+        {
+            int sv[2];
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            alpn_server_ctx srv = {.fd = sv[0], .ctx = sni_ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
+            pthread_t tid;
+            assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+            SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+            assert(cctx != NULL);
+            SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+            SSL *cli = SSL_new(cctx);
+            assert(cli != NULL);
+            assert(SSL_set_tlsext_host_name(cli, "api.wild.test") == 1);
+            assert(SSL_set_fd(cli, sv[1]) == 1);
+            assert(SSL_connect(cli) == 1);
+#ifndef CWIST_TLS_MBEDTLS
+            X509 *peer = SSL_get_peer_certificate(cli);
+            assert(peer != NULL);
+            char cn[128] = {0};
+            X509_NAME_get_text_by_NID(X509_get_subject_name(peer), NID_commonName, cn, sizeof(cn));
+            assert(strcmp(cn, "wild.example.test") == 0);
+            X509_free(peer);
+#endif
+            SSL_shutdown(cli);
+            SSL_free(cli);
+            SSL_CTX_free(cctx);
+            close(sv[1]);
+            pthread_join(tid, NULL);
+            assert(cwist_error_is_ok(&srv.result));
+        }
+        cwist_https_destroy_context(sni_ctx);
+
+        /* Server-side mTLS test: require_client_cert = true */
+        {
+            cwist_https_context *mtls_ctx = NULL;
+            err = cwist_https_init_context(&mtls_ctx, TEST_CERT, TEST_KEY);
+            assert(cwist_error_is_ok(&err));
+            err = cwist_https_set_client_ca(mtls_ctx, ca_crt, true);
+            assert(cwist_error_is_ok(&err));
+
+            /* Client WITHOUT certificate must be rejected */
+            int sv[2];
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            alpn_server_ctx srv = {.fd = sv[0], .ctx = mtls_ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
+            pthread_t tid;
+            assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+            SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+            assert(cctx != NULL);
+            SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+            SSL *cli = SSL_new(cctx);
+            assert(cli != NULL);
+            assert(SSL_set_fd(cli, sv[1]) == 1);
+            int c_rc = SSL_connect(cli);
+            /* In TLS 1.3 the client may see connect succeed before server alert;
+             * read once to flush the alert and ensure server rejected it. */
+            if (c_rc == 1) {
+                char tmp[16];
+                (void)SSL_read(cli, tmp, sizeof(tmp));
+            }
+            SSL_free(cli);
+            SSL_CTX_free(cctx);
+            close(sv[1]);
+            pthread_join(tid, NULL);
+            assert(!cwist_error_is_ok(&srv.result));
+            cwist_error_dispose(&srv.result);
+
+            /* Client WITH valid CA-signed certificate must succeed */
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            srv.fd = sv[0];
+            srv.result = make_error(CWIST_ERR_INT16);
+            assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+            cctx = SSL_CTX_new(TLS_client_method());
+            assert(cctx != NULL);
+            SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+            assert(SSL_CTX_use_certificate_chain_file(cctx, cli_crt) == 1);
+            assert(SSL_CTX_use_PrivateKey_file(cctx, cli_key, SSL_FILETYPE_PEM) == 1);
+            cli = SSL_new(cctx);
+            assert(cli != NULL);
+            assert(SSL_set_fd(cli, sv[1]) == 1);
+            assert(SSL_connect(cli) == 1);
+            SSL_shutdown(cli);
+            SSL_free(cli);
+            SSL_CTX_free(cctx);
+            close(sv[1]);
+            pthread_join(tid, NULL);
+            assert(cwist_error_is_ok(&srv.result));
+
+            /* Optional client cert: client without cert succeeds */
+            err = cwist_https_set_client_ca(mtls_ctx, ca_crt, false);
+            assert(cwist_error_is_ok(&err));
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            srv.fd = sv[0];
+            srv.result = make_error(CWIST_ERR_INT16);
+            assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+            cctx = SSL_CTX_new(TLS_client_method());
+            assert(cctx != NULL);
+            SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+            cli = SSL_new(cctx);
+            assert(cli != NULL);
+            assert(SSL_set_fd(cli, sv[1]) == 1);
+            assert(SSL_connect(cli) == 1);
+            SSL_shutdown(cli);
+            SSL_free(cli);
+            SSL_CTX_free(cctx);
+            close(sv[1]);
+            pthread_join(tid, NULL);
+            assert(cwist_error_is_ok(&srv.result));
+
+            cwist_https_destroy_context(mtls_ctx);
+        }
+
+#ifndef CWIST_TLS_MBEDTLS
+        /* 5. ECH real key + ECHConfig loading & TLS 1.3 ECH handshake */
+        {
+            EVP_HPKE_KEY hpke_key;
+            EVP_HPKE_KEY_zero(&hpke_key);
+            assert(EVP_HPKE_KEY_generate(&hpke_key, EVP_hpke_x25519_hkdf_sha256()) == 1);
+
+            uint8_t priv_raw[EVP_HPKE_MAX_PRIVATE_KEY_LENGTH];
+            size_t priv_len = 0;
+            assert(EVP_HPKE_KEY_private_key(&hpke_key, priv_raw, &priv_len, sizeof(priv_raw)) == 1);
+
+            uint8_t *ech_cfg = NULL;
+            size_t ech_cfg_len = 0;
+            assert(SSL_marshal_ech_config(&ech_cfg, &ech_cfg_len, 1, &hpke_key,
+                                          "public.example.test", 64) == 1);
+            EVP_HPKE_KEY_cleanup(&hpke_key);
+
+            char ech_key_path[PATH_MAX], ech_cfg_path[PATH_MAX];
+            snprintf(ech_key_path, sizeof(ech_key_path), "%s/ech.key", dir);
+            snprintf(ech_cfg_path, sizeof(ech_cfg_path), "%s/config.ech", dir);
+
+            FILE *fp = fopen(ech_key_path, "wb");
+            assert(fp != NULL);
+            assert(fwrite(priv_raw, 1, priv_len, fp) == priv_len);
+            fclose(fp);
+
+            fp = fopen(ech_cfg_path, "wb");
+            assert(fp != NULL);
+            assert(fwrite(ech_cfg, 1, ech_cfg_len, fp) == ech_cfg_len);
+            fclose(fp);
+
+            cwist_app *app = cwist_app_create();
+            assert(app != NULL);
+            err = cwist_app_use_https(app, TEST_CERT, TEST_KEY);
+            assert(cwist_error_is_ok(&err));
+
+            /* Path traversal must be rejected */
+            cwist_error_t bad = cwist_app_use_ech(app, "../etc/passwd", ech_cfg_path);
+            assert(!cwist_error_is_ok(&bad));
+
+            /* Load from directory containing config.ech */
+            err = cwist_app_use_ech(app, ech_key_path, dir);
+            assert(cwist_error_is_ok(&err));
+
+            /* Build ECHConfigList (2-byte length prefix + ECHConfig) for client */
+            uint8_t *ech_list = malloc(ech_cfg_len + 2);
+            assert(ech_list != NULL);
+            ech_list[0] = (uint8_t)((ech_cfg_len >> 8) & 0xff);
+            ech_list[1] = (uint8_t)(ech_cfg_len & 0xff);
+            memcpy(ech_list + 2, ech_cfg, ech_cfg_len);
+            OPENSSL_free(ech_cfg);
+
+            int sv[2];
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            alpn_server_ctx srv = {
+                .fd = sv[0], .ctx = app->ssl_ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
+            pthread_t tid;
+            assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+            SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+            assert(cctx != NULL);
+            SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+            SSL *cli = SSL_new(cctx);
+            assert(cli != NULL);
+            assert(SSL_set_tlsext_host_name(cli, "secret.example.test") == 1);
+            assert(SSL_set1_ech_config_list(cli, ech_list, ech_cfg_len + 2) == 1);
+            assert(SSL_set_fd(cli, sv[1]) == 1);
+            assert(SSL_connect(cli) == 1);
+            assert(SSL_ech_accepted(cli) == 1);
+            SSL_shutdown(cli);
+            SSL_free(cli);
+            SSL_CTX_free(cctx);
+            close(sv[1]);
+            pthread_join(tid, NULL);
+            assert(cwist_error_is_ok(&srv.result));
+
+            free(ech_list);
+            cwist_app_destroy(app);
+        }
+#endif
+
+        snprintf(cmd, sizeof(cmd), "rm -rf -- %s", dir);
+        assert(system(cmd) == 0);
+    }
+
+    printf("Passed HTTPS SNI, mTLS, OCSP stapling, STEK rotation, and ECH.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
 #ifdef __linux__
@@ -1110,6 +1560,7 @@ int main(void) {
     test_https_receive_pipelined_no_body();
     test_https_receive_parse_errors();
     test_https_receive_expect_100_continue();
+    test_https_sni_mtls_ocsp_stek_ech();
     printf("All HTTPS tests passed!\n");
     return 0;
 }
