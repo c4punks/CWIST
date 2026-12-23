@@ -34,6 +34,7 @@ static pthread_cond_t g_sync_wait_cond;
 static bool g_sync_wait_cond_ready = false;
 static bool g_sync_requested = false;
 static bool g_sync_stop = false;
+static bool g_sync_thread_started = false;
 static bool g_auto_sync = false;
 static int g_sync_interval_ms = 0;
 static _Atomic bool g_running = false; /* read by hooks/sync thread, written by init/close */
@@ -43,10 +44,16 @@ static pthread_once_t g_atexit_once = PTHREAD_ONCE_INIT;
 static pthread_once_t g_atfork_once = PTHREAD_ONCE_INIT;
 
 /* Retained in forked children solely so LeakSanitizer does not report inherited
- * parent allocations as leaked when a child exits without closing parent handles. */
-static sqlite3 *g_fork_detached_disk_db = NULL;
-static sqlite3 *g_fork_detached_mem_db = NULL;
-static char *g_fork_detached_disk_path = NULL;
+ * parent allocations as leaked when a child exits without closing parent handles.
+ * volatile + used prevent dead-store elimination under -O2/-Ofast and LTO. */
+#if defined(__GNUC__) || defined(__clang__)
+#define CWIST_NUKE_LSAN_ROOT __attribute__((used))
+#else
+#define CWIST_NUKE_LSAN_ROOT
+#endif
+static CWIST_NUKE_LSAN_ROOT sqlite3 *volatile g_fork_detached_disk_db = NULL;
+static CWIST_NUKE_LSAN_ROOT sqlite3 *volatile g_fork_detached_mem_db = NULL;
+static CWIST_NUKE_LSAN_ROOT char *volatile g_fork_detached_disk_path = NULL;
 
 static void nuke_register_atexit(void) {
     atexit(cwist_nuke_close);
@@ -73,6 +80,7 @@ static void nuke_atfork_child(void) {
     g_sync_thread_valid = false;
     g_sync_stop = false;
     g_sync_requested = false;
+    g_sync_thread_started = false;
     g_sync_wait_cond_ready = false;
     g_auto_sync = false;
     g_sync_interval_ms = 0;
@@ -393,6 +401,11 @@ void cwist_nuke_close(void) {
 static void *sync_thread_func(void *arg) {
     CWIST_UNUSED(arg);
 
+    pthread_mutex_lock(&g_sync_wait_lock);
+    g_sync_thread_started = true;
+    pthread_cond_broadcast(&g_sync_wait_cond);
+    pthread_mutex_unlock(&g_sync_wait_lock);
+
     for (;;) {
         bool do_sync = false;
         bool timed_out = false;
@@ -545,11 +558,16 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     atomic_store_explicit(&g_owner_pid, getpid(), memory_order_release);
     atomic_store_explicit(&g_running, true, memory_order_release);
 
-    // 5. Start Sync Thread
+    // 5. Start Sync Thread and wait until it has finished runtime startup so an
+    // immediate fork() by the caller cannot inherit an in-flight thread-creation lock.
     pthread_mutex_lock(&g_sync_wait_lock);
+    g_sync_thread_started = false;
     int create_rc = pthread_create(&g_sync_thread, NULL, sync_thread_func, NULL);
     if (create_rc == 0) {
         g_sync_thread_valid = true;
+        while (!g_sync_thread_started) {
+            pthread_cond_wait(&g_sync_wait_cond, &g_sync_wait_lock);
+        }
     }
     pthread_mutex_unlock(&g_sync_wait_lock);
     if (create_rc != 0) {
