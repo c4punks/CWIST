@@ -984,6 +984,22 @@ fn static_probe() -> (HealthStatus, &'static CStr, Option<&'static CStr>) {
 }
 
 #[test]
+fn function_probes_keep_their_registration_names() {
+    let _global = global();
+    healthz::register_fn("rs-static", static_probe).unwrap();
+    healthz::register("rs-second", || (HealthStatus::Ok, None)).unwrap();
+    let (_, both) = healthz::run();
+    healthz::unregister("rs-static").unwrap();
+    let (_, remaining) = healthz::run();
+    healthz::unregister("rs-second").unwrap();
+
+    assert!(both.iter().any(|p| p.name == "rs-static"));
+    assert!(both.iter().any(|p| p.name == "rs-second"));
+    assert!(!remaining.iter().any(|p| p.name == "rs-static"));
+    assert!(remaining.iter().any(|p| p.name == "rs-second"));
+}
+
+#[test]
 fn health_probe_closures_are_released_by_the_registry() {
     let _global = global();
     let drops = Arc::new(AtomicUsize::new(0));
@@ -1045,7 +1061,24 @@ fn health_probe_closures_are_released_by_the_registry() {
     let out = send(&app, "GET", "/healthz", "", "");
     assert!(body(&out).contains("rs-static"), "{out}");
     healthz::unregister("rs-static").unwrap();
+    assert!(healthz::run().1.iter().all(|p| p.name != "rs-static"));
     assert!(healthz::register_fn("n\0", static_probe).is_err());
+}
+
+#[test]
+fn static_probe_names_support_removal_by_name() {
+    let _global = global();
+    let name = CStr::from_bytes_with_nul(b"rs-static\0").unwrap();
+    healthz::register_static_fn(name, static_probe).unwrap();
+    assert!(healthz::run().1.iter().any(|p| p.name == "rs-static"));
+    healthz::unregister("rs-static").unwrap();
+    assert!(healthz::run().1.iter().all(|p| p.name != "rs-static"));
+
+    let invalid = CStr::from_bytes_with_nul(b"\xff\0").unwrap();
+    assert!(matches!(
+        healthz::register_static_fn(invalid, static_probe),
+        Err(Error::Utf8)
+    ));
 }
 
 #[test]
