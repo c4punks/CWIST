@@ -5353,10 +5353,9 @@ static void test_http2_live_sse(void) {
                 memcpy(s1_body + s1_body_len, payload, flen);
                 s1_body_len += flen;
                 s1_body[s1_body_len] = '\0';
-                /* Replenish stream 1 window with WINDOW_UPDATE */
-                unsigned char wu[13] = {0x00, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01,
-                                        0x00, 0x00, 0x00, 0x20};
-                assert(ssl_write_all(client, wu, sizeof(wu)) == 0);
+                /* Return only the bytes consumed so the window stays at most 32. */
+                const unsigned char update[4] = {0, 0, 0, (unsigned char)flen};
+                test_http2_write_frame(client, 0x8, 0, 1, update, sizeof(update));
             }
             if (fflags & 0x01) s1_end = true;
         } else if (ftype == 0x01 && sid == 3) {
