@@ -1054,10 +1054,16 @@ typedef struct {
     _Atomic bool stop;
 } test_http2_frame_writer;
 
+enum {
+    H2_FRAME_RACE_WRITES = 200,
+    H2_FRAME_RACE_CHUNK = 4096,
+    H2_FRAME_RACE_BYTES = H2_FRAME_RACE_WRITES * H2_FRAME_RACE_CHUNK,
+};
+
 static void *test_http2_write_frames(void *arg) {
     test_http2_frame_writer *writer = arg;
-    static const unsigned char payload[4096] = {0x5a};
-    for (int i = 0; i < 200 && !atomic_load(&writer->stop); i++)
+    static const unsigned char payload[H2_FRAME_RACE_CHUNK] = {0x5a};
+    for (int i = 0; i < H2_FRAME_RACE_WRITES && !atomic_load(&writer->stop); i++)
         (void)cwist_http2_stream_send_data(writer->stream, payload, sizeof(payload));
     atomic_store(&writer->state->done, true);
     return NULL;
@@ -1087,6 +1093,19 @@ static void test_http2_frame_write_atomicity(void) {
     static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     static const unsigned char headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
     static const unsigned char ping[] = {'1', '2', '3', '4', '5', '6', '7', '8'};
+    /* Grant the whole download before the request. This client reads and
+     * writes on one thread, so a blocking WINDOW_UPDATE write while the server
+     * waits for socket space leaves both sides stuck. */
+    static const unsigned char settings[] = {0x00,
+                                             0x04,
+                                             0x00,
+                                             (unsigned char)(H2_FRAME_RACE_BYTES >> 16),
+                                             (unsigned char)(H2_FRAME_RACE_BYTES >> 8),
+                                             (unsigned char)H2_FRAME_RACE_BYTES};
+    enum { CONN_CREDIT = H2_FRAME_RACE_BYTES - 65535 };
+    static const unsigned char conn_credit[] = {0x00, (unsigned char)(CONN_CREDIT >> 16),
+                                                (unsigned char)(CONN_CREDIT >> 8),
+                                                (unsigned char)CONN_CREDIT};
     test_http2_frame_race_state state = {0};
     cwist_http2_stream_hooks hooks = {.on_headers = test_http2_start_frame_writer,
                                       .on_close = test_http2_stop_frame_writer};
@@ -1100,14 +1119,16 @@ static void test_http2_frame_write_atomicity(void) {
     pthread_t tid;
     SSL *client = test_http2_start_client(sv, &server, &tid);
     assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
-    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x4, 0, 0, settings, sizeof(settings));
+    test_http2_write_frame(client, 0x8, 0, 0, conn_credit, sizeof(conn_credit));
     test_http2_write_frame(client, 0x1, 0x5, 1, headers, sizeof(headers));
     for (int i = 0; i < 3; i++) test_http2_write_frame(client, 0x6, 0, 0, ping, sizeof(ping));
 
     int ping_acks = 0;
     int bad_acks = 0;
+    size_t data_bytes = 0;
     bool invalid = false;
-    for (int i = 0; i < 512 && (!atomic_load(&state.done) || ping_acks < 3); i++) {
+    for (int i = 0; i < 512 && (data_bytes < H2_FRAME_RACE_BYTES || ping_acks < 3); i++) {
         if (SSL_pending(client) == 0) {
             struct pollfd input = {.fd = sv[1], .events = POLLIN};
             int ready;
@@ -1115,10 +1136,7 @@ static void test_http2_frame_write_atomicity(void) {
                 ready = poll(&input, 1, 100);
             } while (ready < 0 && errno == EINTR);
             assert(ready >= 0);
-            if (ready == 0) {
-                if (atomic_load(&state.done) && ping_acks == 3) break;
-                continue;
-            }
+            if (ready == 0) continue;
         }
         unsigned char hdr[9];
         if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
@@ -1138,15 +1156,13 @@ static void test_http2_frame_write_atomicity(void) {
             ping_acks++;
             if (len != sizeof(ping) || memcmp(payload, ping, sizeof(ping)) != 0) bad_acks++;
         } else if (hdr[3] == 0x0 && stream_id == 1) {
-            unsigned char update[4] = {(unsigned char)(len >> 24), (unsigned char)(len >> 16),
-                                       (unsigned char)(len >> 8), (unsigned char)len};
-            test_http2_write_frame(client, 0x8, 0, 0, update, sizeof(update));
-            test_http2_write_frame(client, 0x8, 0, 1, update, sizeof(update));
+            data_bytes += len;
         }
     }
     test_http2_stop_client(client, sv[1], tid);
     assert(!invalid);
     assert(atomic_load(&state.done));
+    assert(data_bytes == H2_FRAME_RACE_BYTES);
     assert(ping_acks == 3);
     assert(bad_acks == 0);
 }
