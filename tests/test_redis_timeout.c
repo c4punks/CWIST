@@ -1201,6 +1201,25 @@ static void test_ipv6_peer(void) {
     server_stop(s);
 }
 
+/* #1931: nested huge array headers in redis_timed_read() must be rejected via
+ * cumulative slot reservation without multi-megabyte allocation. */
+static void test_nested_array_dos_rejected(void) {
+    fake_server *s = server_start();
+    cwist_redis_pool_t *p = cwist_redis_pool_create("127.0.0.1", s->port, 1);
+    CHECK(p != NULL);
+    static const char nested_dos[] =
+        "*65535\r\n*65534\r\n*65533\r\n*65532\r\n"
+        "*65531\r\n*65530\r\n*65529\r\n*65528\r\n";
+    cwist_redis_reply_t *r = (cwist_redis_reply_t *)1;
+    int rc = CMD(p, 1000, &r, "RAWCLOSE", nested_dos);
+    CHECK(rc == -EPROTO);
+    CHECK(r == NULL);
+    /* Connection was discarded; next command reconnects cleanly. */
+    CHECK(echo_ok(p, "after_dos"));
+    cwist_redis_pool_destroy(p);
+    server_stop(s);
+}
+
 int main(int argc, char **argv) {
     g_filter = argc > 1 ? argv[1] : NULL;
     signal(SIGPIPE, SIG_DFL);
@@ -1224,6 +1243,7 @@ int main(int argc, char **argv) {
     RUN(test_malformed_replies);
     RUN(test_inherited_pool_rejected);
     RUN(test_concurrent_no_crosstalk);
+    RUN(test_nested_array_dos_rejected);
     if (g_failures) {
         fprintf(stderr, "test_redis_timeout: %d check(s) failed\n", g_failures);
         return 1;

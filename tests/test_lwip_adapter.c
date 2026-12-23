@@ -251,6 +251,27 @@ static void test_listen_defaults_and_failure(void) {
     assert(cwist_lwip_active_connections(NULL) == 0);
     cwist_lwip_close(first);
     cwist_lwip_close(NULL);
+
+    /* Issue #1923: max_conns >= 256 must clamp the u8_t TCP listen backlog
+     * instead of wrapping modulo 256 (256 -> 0). */
+    cwist_lwip_config_init(&cfg);
+    cfg.max_conns = 256;
+    cfg.rx_buffer_bytes = 512;
+    cfg.tx_buffer_bytes = 512;
+    start(&cfg);
+    cwist_lwip_server_stats stats;
+    cwist_lwip_get_server_stats(g_srv, &stats);
+    assert(stats.max_connections == 256);
+    loop_client c1, c2;
+    assert(loop_connect(&c1, 80));
+    assert(loop_connect(&c2, 80));
+    loop_send(&c1, GET_HELLO, sizeof GET_HELLO - 1);
+    loop_send(&c2, GET_HELLO, sizeof GET_HELLO - 1);
+    assert(loop_wait_responses(&c1, 1, 2000));
+    assert(loop_wait_responses(&c2, 1, 2000));
+    loop_close(&c1);
+    loop_close(&c2);
+    stop();
 }
 
 static void partial_header_handler(cwist_http_request *req, cwist_http_response *res) {

@@ -546,6 +546,62 @@ static void test_csrf_rotate_login_and_logout_with_session(void) {
     printf("[csrf] login/logout rotation with session middleware OK\n");
 }
 
+static void test_csrf_origin_default_ports(void) {
+    cwist_app *app = cwist_app_create();
+    cwist_middleware_func mw = cwist_mw_csrf(app);
+
+    cwist_http_request *seed = cwist_http_request_create();
+    cwist_http_response *seed_res = cwist_http_response_create();
+    seed->method = CWIST_HTTP_GET;
+    mw(seed, seed_res, test_next);
+    const char *tok = cwist_csrf_token(seed);
+    assert(tok != NULL);
+    char cookie[256];
+    snprintf(cookie, sizeof(cookie), "csrf_token=%s", tok);
+
+    struct {
+        const char *origin;
+        const char *host;
+        bool expect_ok;
+    } cases[] = {
+        {"https://example.com", "example.com:443", true},
+        {"https://example.com:443", "example.com", true},
+        {"http://example.com", "example.com:80", true},
+        {"http://example.com:80", "example.com", true},
+        {"https://[::1]:443", "[::1]", true},
+        {"https://[::1]", "[::1]:443", true},
+        {"https://example.com", "example.com:80", false},
+        {"http://example.com:443", "example.com", false},
+        {"https://example.com:8443", "example.com", false},
+        {"https://example.com:443", "other.example:443", false},
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_http_response *res = cwist_http_response_create();
+        req->app = app;
+        req->method = CWIST_HTTP_POST;
+        cwist_http_header_add(&req->headers, "Cookie", cookie);
+        cwist_http_header_add(&req->headers, "X-CSRF-Token", tok);
+        cwist_http_header_add(&req->headers, "Origin", cases[i].origin);
+        cwist_http_header_add(&req->headers, "Host", cases[i].host);
+        next_called = 0;
+        mw(req, res, test_next);
+        if (cases[i].expect_ok) {
+            assert(next_called == 1 && res->status_code == CWIST_HTTP_OK);
+        } else {
+            assert(next_called == 0 && res->status_code == CWIST_HTTP_FORBIDDEN);
+        }
+        cwist_http_response_destroy(res);
+        cwist_http_request_destroy(req);
+    }
+
+    cwist_http_response_destroy(seed_res);
+    cwist_http_request_destroy(seed);
+    cwist_app_destroy(app);
+    printf("[csrf] default port normalization OK\n");
+}
+
 int main(void) {
     test_csrf_safe_issues_cookie();
     test_csrf_unsafe_missing_rejected();
@@ -556,6 +612,7 @@ int main(void) {
     test_csrf_session_binding_and_origin_checks();
     test_csrf_multi_cookie_headers_and_rotation();
     test_csrf_rotate_login_and_logout_with_session();
+    test_csrf_origin_default_ports();
     printf("All CSRF tests passed.\n");
     return 0;
 }

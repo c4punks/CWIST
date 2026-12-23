@@ -50,4 +50,98 @@ void cwist_multipart_result_destroy(cwist_multipart_result *result);
  */
 char *cwist_multipart_extract_boundary(const char *content_type);
 
+/**
+ * @brief Default maximum total header bytes allowed per part in the streaming parser (16 KiB).
+ */
+#define CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS 16384u
+
+/**
+ * @brief Default maximum number of parts allowed in the streaming parser.
+ */
+#define CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS 1024u
+
+/**
+ * @brief Metadata for a single part delivered to on_part_begin().
+ *
+ * All strings are NUL-terminated and valid for the duration of the
+ * on_part_begin() callback; callers needing them afterward must copy them.
+ */
+typedef struct cwist_multipart_part_meta {
+    const char *name;         ///< Form field name (always non-NULL).
+    const char *filename;     ///< File name (RFC 5987 decoded if filename* present), or NULL.
+    const char *content_type; ///< Part Content-Type header value, or NULL if absent.
+} cwist_multipart_part_meta_t;
+
+/**
+ * @brief Callback table for the incremental streaming multipart/form-data parser.
+ *
+ * Returning a non-zero value from any callback immediately aborts parsing and
+ * causes cwist_multipart_stream_feed() to return -1. Any callback may be NULL.
+ */
+typedef struct cwist_multipart_stream_callbacks {
+    int (*on_part_begin)(const cwist_multipart_part_meta_t *meta, void *user_ctx);
+    int (*on_part_data)(const char *data, size_t len, void *user_ctx);
+    int (*on_part_end)(void *user_ctx);
+} cwist_multipart_stream_callbacks_t;
+
+/**
+ * @brief Opaque handle for an incremental streaming multipart/form-data parser.
+ */
+typedef struct cwist_multipart_stream cwist_multipart_stream_t;
+
+/**
+ * @brief Create a streaming multipart/form-data parser.
+ *
+ * Extracts and validates the boundary parameter from @p content_type without
+ * buffering the upload body in memory.
+ *
+ * @param content_type           HTTP Content-Type header value (e.g.
+ *                               "multipart/form-data; boundary=...").
+ * @param cbs                    Callback table (copied internally; may be NULL).
+ * @param user_ctx               Opaque pointer forwarded to every callback.
+ * @param max_part_headers_bytes Maximum total header bytes per part
+ *                               (0 uses CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS).
+ * @param max_parts              Maximum number of parts in the stream
+ *                               (0 uses CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS).
+ * @return Newly allocated stream parser, or NULL on invalid Content-Type or allocation failure.
+ */
+cwist_multipart_stream_t *cwist_multipart_stream_create(
+    const char *content_type,
+    const cwist_multipart_stream_callbacks_t *cbs,
+    void *user_ctx,
+    size_t max_part_headers_bytes,
+    size_t max_parts);
+
+/**
+ * @brief Feed a chunk of raw request body bytes into the streaming parser.
+ *
+ * Safe across arbitrary chunk boundaries (including 1-byte chunks, split
+ * boundaries/headers, and binary payloads containing NUL bytes).
+ *
+ * @param s     Stream parser handle.
+ * @param chunk Pointer to chunk bytes (may be NULL only when @p len == 0).
+ * @param len   Number of bytes in @p chunk.
+ * @return 0 on success, -1 on parse error, limit exceeded, or callback abort.
+ */
+int cwist_multipart_stream_feed(cwist_multipart_stream_t *s, const char *chunk, size_t len);
+
+/**
+ * @brief Finalize the streaming parser after all body bytes have been fed.
+ *
+ * Verifies that the closing delimiter ("--boundary--") was reached cleanly.
+ *
+ * @param s Stream parser handle.
+ * @return 0 if the stream reached its closing delimiter without error, -1 otherwise.
+ */
+int cwist_multipart_stream_finish(cwist_multipart_stream_t *s);
+
+/**
+ * @brief Destroy a streaming multipart parser and release all owned memory.
+ *
+ * Safe to call with NULL.
+ *
+ * @param s Stream parser handle.
+ */
+void cwist_multipart_stream_destroy(cwist_multipart_stream_t *s);
+
 #endif

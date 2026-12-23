@@ -17,6 +17,7 @@
 #include <ttak/mem/epoch.h>
 #include <assert.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,6 +88,53 @@ static void *reg_stress_main(void *arg) {
         cwist_reg_ptr_sized(a->gc, p, 32);
         cwist_free(p);
     }
+    ttak_epoch_deregister_thread();
+    return NULL;
+}
+
+typedef struct {
+    cwist_gc_t *gc;
+    atomic_int registered;
+    atomic_int shutdown_done;
+} reg_handoff_arg_t;
+
+static void *reg_handoff_thread(void *arg) {
+    reg_handoff_arg_t *a = (reg_handoff_arg_t *)arg;
+    size_t before = cwist_gc_scope_pending_count();
+    void *p = cwist_alloc(64);
+    assert(p != NULL);
+    assert(cwist_gc_scope_pending_count() == before + 1);
+    /* Transfer ownership to a->gc without calling cwist_gc_scope_disown():
+     * cwist_reg_ptr() must untrack @p from this thread's full-GC pending set. */
+    cwist_reg_ptr(a->gc, p);
+    assert(cwist_gc_scope_pending_count() == before);
+    atomic_store_explicit(&a->registered, 1, memory_order_release);
+    while (!atomic_load_explicit(&a->shutdown_done, memory_order_acquire)) {
+        sched_yield();
+    }
+    /* Both an explicit flush and thread exit must not double-free @p. */
+    cwist_gc_scope_flush();
+    ttak_epoch_deregister_thread();
+    return NULL;
+}
+
+typedef struct {
+    void *shared;
+    atomic_int in_epoch;
+    atomic_int shutdown_done;
+} ebr_pin_reader_arg_t;
+
+static void *ebr_pin_reader(void *arg) {
+    ebr_pin_reader_arg_t *a = (ebr_pin_reader_arg_t *)arg;
+    ttak_epoch_enter();
+    atomic_store_explicit(&a->in_epoch, 1, memory_order_release);
+    while (!atomic_load_explicit(&a->shutdown_done, memory_order_acquire)) {
+        sched_yield();
+    }
+    /* Must still be live because cwist_ebr_free() detached it from the GC
+     * context before cwist_gc_shutdown() ran, and we hold an epoch pin. */
+    assert(*(volatile unsigned char *)a->shared == 0x5Au);
+    ttak_epoch_exit();
     ttak_epoch_deregister_thread();
     return NULL;
 }
@@ -168,6 +216,62 @@ int main(void) {
     }
     cwist_gc_shutdown(&stress_gc);
     cwist_gc_shutdown(&stress_gc);
+
+    /* Issue #1914 (1): cwist_reg_ptr() under full-GC untracks from the
+     * allocating thread's TLS pending set so cross-thread cwist_gc_shutdown()
+     * followed by flush/exit on the allocating thread does not double-free. */
+    cwist_gc_t handoff_gc = {0};
+    cwist_gc(&handoff_gc, true);
+    reg_handoff_arg_t handoff = {.gc = &handoff_gc, .registered = 0, .shutdown_done = 0};
+    pthread_t ht;
+    assert(pthread_create(&ht, NULL, reg_handoff_thread, &handoff) == 0);
+    while (!atomic_load_explicit(&handoff.registered, memory_order_acquire)) {
+        sched_yield();
+    }
+    cwist_gc_shutdown(&handoff_gc);
+    atomic_store_explicit(&handoff.shutdown_done, 1, memory_order_release);
+    pthread_join(ht, NULL);
+
+    /* Issue #1914 (2): cwist_ebr_free() detaches a cwist_reg_ptr() block from
+     * its GC context so cwist_gc_shutdown() during an active EBR epoch pin
+     * neither UAFs the reader nor double-frees on later reclamation. */
+    cwist_gc_t ebr_gc = {0};
+    cwist_gc(&ebr_gc, true);
+    unsigned char *pinned = (unsigned char *)cwist_alloc(64);
+    assert(pinned != NULL);
+    *pinned = 0x5Au;
+    cwist_reg_ptr_sized(&ebr_gc, pinned, 64);
+    ebr_pin_reader_arg_t pin_arg = {.shared = pinned, .in_epoch = 0, .shutdown_done = 0};
+    pthread_t pin_reader;
+    assert(pthread_create(&pin_reader, NULL, ebr_pin_reader, &pin_arg) == 0);
+    while (!atomic_load_explicit(&pin_arg.in_epoch, memory_order_acquire)) {
+        sched_yield();
+    }
+    cwist_ebr_free(pinned);
+    cwist_gc_shutdown(&ebr_gc);
+    atomic_store_explicit(&pin_arg.shutdown_done, 1, memory_order_release);
+    pthread_join(pin_reader, NULL);
+    for (int i = 0; i < 16; i++) {
+        cwist_gc_pipeline_tick();
+    }
+
+    /* Issue #1914: cwist_realloc() on a registered pointer keeps ownership in
+     * the GC context rather than putting it back onto TLS pending scope. */
+    cwist_gc_t realloc_gc = {0};
+    cwist_gc(&realloc_gc, true);
+    size_t pending_before_realloc = cwist_gc_scope_pending_count();
+    void *rp = cwist_alloc(32);
+    assert(rp != NULL);
+    cwist_reg_ptr_sized(&realloc_gc, rp, 32);
+    assert(cwist_gc_scope_pending_count() == pending_before_realloc);
+    rp = cwist_realloc(rp, 256);
+    assert(rp != NULL);
+    assert(cwist_gc_scope_pending_count() == pending_before_realloc);
+    cwist_gc_shutdown(&realloc_gc);
+    cwist_gc_scope_flush();
+    for (int i = 0; i < 16; i++) {
+        cwist_gc_pipeline_tick();
+    }
 
     printf("test_gc_ebr_release: ok (released=%d)\n", atomic_load(&release_count));
     return 0;

@@ -12,7 +12,7 @@ import cwist.base;
 import cwist.c;
 import cwist.http;
 
-import core.atomic : atomicLoad, atomicStore, cas;
+import core.atomic : atomicLoad, atomicOp, atomicStore, cas;
 import std.json : JSONValue;
 
 // --- Reactor ---------------------------------------------------------------------------
@@ -77,6 +77,7 @@ final class Reactor
     private cwist_reactor_t* raw;
     private cwist_reactor_post_t* stopNode; // C memory: used from a finalizer too
     private shared bool stopRequested;
+    private BoxList boxes;
 
     private this() @safe
     {
@@ -173,6 +174,11 @@ final class Reactor
         return true;
     }
 
+    package void keep(void* box) nothrow @trusted
+    {
+        boxes.add(box);
+    }
+
     /// Destroys the loop. Call after `run` returned. Idempotent.
     void close() @trusted nothrow
     {
@@ -193,6 +199,7 @@ final class Reactor
             free(stopNode);
             stopNode = null;
         }
+        boxes.releaseAll();
     }
 }
 
@@ -307,7 +314,7 @@ final class GraphqlSchema
     /// Answers a POST request (application/json or application/graphql) into `res`.
     void serve(Request req, Response res) @trusted
     {
-        cwist_graphql_serve(live(), req.ptr, res.ptr);
+        cwist_graphql_serve(live(), req.ptr, res.live());
     }
 
     /// Destroys the schema and releases its resolvers. Idempotent.
@@ -355,6 +362,25 @@ bool parseSubscription(scope const(char)[] query, JSONValue variables, out strin
  * reactor thread.
  */
 alias GraphqlSubscriber = string[] delegate(JSONValue args, JSONValue variables);
+
+/**
+ * Authenticates a graphql-ws connection during `connection_init`.
+ * `connectionParams` is the `payload` JSON object (or JSON null). Return
+ * true to accept (`connection_ack`), false to reject (close code 4401).
+ * A throwing callback rejects the connection.
+ */
+alias GraphqlWsAuthHandler = bool delegate(JSONValue connectionParams);
+
+private extern (C) bool graphqlWsAuthTrampoline(const(cJSON)* connectionParams, void* ctx) nothrow
+{
+    auto ts = ThreadScope.enter();
+    scope (exit)
+        ts.leave();
+    try
+        return (cast(Box!GraphqlWsAuthHandler*) ctx).fn(fromCJson(connectionParams));
+    catch (Throwable)
+        return false;
+}
 
 private extern (C) cwist_graphql_event_source_t* subscribeTrampoline(cJSON* args, cJSON* variables, void* ctx) nothrow
 {
@@ -416,8 +442,18 @@ ref App graphqlWs(return ref App app, scope const(char)[] path, GraphqlWs gws) @
 {
     if (gws is null)
         throw new CwistException("endpoint is null");
-    check(cwist_app_graphql_ws(app.ptr, cz(path), gws.live()), "cannot register graphql-ws route");
-    app.keep(rootBox(gws));
+    auto g = gws.live();
+    auto gBox = rootBox(gws);
+    atomicOp!"+="(gws.externalHolders, 1);
+    try
+        check(cwist_app_graphql_ws(app.ptr, cz(path), g), "cannot register graphql-ws route");
+    catch (Throwable t)
+    {
+        atomicOp!"-="(gws.externalHolders, 1);
+        unrootBox(gBox);
+        throw t;
+    }
+    app.keep(gBox);
     return app;
 }
 
@@ -432,6 +468,12 @@ final class GraphqlWs
     private cwist_graphql_ws_t* raw;
     private GraphqlSchema schema;
     private BoxList boxes;
+    // GC-scanned references to every subscriber Box!GraphqlSubscriber* handed
+    // to C (all marked NO_MOVE). While an App route or Reactor keeps `this`
+    // rooted, these keep subscriber delegates alive even if `close()` already
+    // dropped this handle's own C reference while connections remain open.
+    private void*[] retainedBoxes;
+    private shared size_t externalHolders;
 
     private this() @safe
     {
@@ -472,6 +514,26 @@ final class GraphqlWs
         return this;
     }
 
+    /**
+     * Registers an authentication callback invoked on `connection_init`.
+     * Passing `null` disables custom authentication. The delegate stays rooted
+     * until this endpoint (and any attached connections) are destroyed.
+     */
+    GraphqlWs onAuth(GraphqlWsAuthHandler handler) @trusted
+    {
+        auto g = live();
+        if (handler is null)
+        {
+            cwist_graphql_ws_set_auth_cb(g, null, null);
+            return this;
+        }
+        auto box = rootBox(handler);
+        boxes.add(box);
+        retainedBoxes ~= box;
+        cwist_graphql_ws_set_auth_cb(g, &graphqlWsAuthTrampoline, box);
+        return this;
+    }
+
     /// Registers or replaces a subscription field.
     GraphqlWs addSubscription(scope const(char)[] field, GraphqlSubscriber subscriber) @trusted
     {
@@ -484,6 +546,7 @@ final class GraphqlWs
             throw new CwistException("invalid subscription field name");
         }
         boxes.add(box);
+        retainedBoxes ~= box;
         return this;
     }
 
@@ -494,6 +557,8 @@ final class GraphqlWs
      */
     static bool upgradeResponse(Request req, Response res, scope const(string)[] origins = null) @trusted
     {
+        if (res.isDeferred)
+            return false;
         if (origins is null)
             return cwist_graphql_ws_upgrade_response(req.ptr, res.ptr);
         return cwist_graphql_ws_upgrade_response_ex(req.ptr, res.ptr, czArray(origins), origins.length);
@@ -515,15 +580,37 @@ final class GraphqlWs
      */
     void attach(int fd, Reactor reactor, scope const(ubyte)[] initial = null) @system
     {
-        if (!cwist_graphql_ws_attach(live(), fd, reactor.live(), initial.ptr, initial.length))
+        if (reactor is null)
+            throw new CwistException("reactor is null");
+        auto g = live();
+        auto r = reactor.live();
+        auto gBox = rootBox(this);
+        atomicOp!"+="(externalHolders, 1);
+        if (!cwist_graphql_ws_attach(g, fd, r, initial.ptr, initial.length))
+        {
+            atomicOp!"-="(externalHolders, 1);
+            unrootBox(gBox);
             throw new CwistException("cwist_graphql_ws_attach failed");
+        }
+        reactor.keep(gBox);
     }
 
     /// `attach` with the `connection_init` timeout in milliseconds (0 = none).
     void attach(int fd, Reactor reactor, scope const(ubyte)[] initial, ulong initTimeoutMs) @system
     {
-        if (!cwist_graphql_ws_attach_ex(live(), fd, reactor.live(), initial.ptr, initial.length, initTimeoutMs))
+        if (reactor is null)
+            throw new CwistException("reactor is null");
+        auto g = live();
+        auto r = reactor.live();
+        auto gBox = rootBox(this);
+        atomicOp!"+="(externalHolders, 1);
+        if (!cwist_graphql_ws_attach_ex(g, fd, r, initial.ptr, initial.length, initTimeoutMs))
+        {
+            atomicOp!"-="(externalHolders, 1);
+            unrootBox(gBox);
             throw new CwistException("cwist_graphql_ws_attach_ex failed");
+        }
+        reactor.keep(gBox);
     }
 
     /// Destroys the endpoint. Idempotent.
@@ -540,6 +627,11 @@ final class GraphqlWs
             }
         }
         boxes.releaseAll();
+        if (atomicLoad(externalHolders) == 0)
+        {
+            retainedBoxes = null;
+            schema = null;
+        }
     }
 }
 
@@ -871,7 +963,13 @@ final class LiveMsg
 
     ~this() @trusted
     {
-        close();
+        import core.memory : GC;
+
+        // C teardown may join a WebRTC reactor thread or invoke disconnect
+        // callbacks that acquire the GC lock; do not block inside a GC
+        // finalizer (call `close()` deterministically instead).
+        if (!GC.inFinalizer())
+            close();
     }
 
     cwist_livemsg_ctx* ptr() @safe pure nothrow @nogc
@@ -1104,10 +1202,16 @@ private extern (C) void rtcClose(cwist_webrtc_conn* conn, void* user) nothrow
  * Callbacks run on the context's reactor thread; `handleOffer` and `close`
  * may be called from any thread. Set the handlers before the first offer.
  * A context belongs to the process that created it.
+ *
+ * Teardown: call `close()` deterministically. When created with `createOn`,
+ * call `close()` while the borrowed `Reactor` is still running, before
+ * stopping and closing that reactor. GC finalization skips blocking C
+ * teardown to avoid deadlocking with callbacks on the reactor thread.
  */
 final class WebRtc
 {
     private cwist_webrtc_ctx* raw;
+    private Reactor borrowedReactor;
     private BoxList boxes;
 
     private this() @safe
@@ -1127,16 +1231,25 @@ final class WebRtc
     /// A context on a reactor you run; it must keep running until `close` returned.
     static WebRtc createOn(Reactor reactor, ushort port = 0) @trusted
     {
+        if (reactor is null)
+            throw new CwistException("reactor is null");
         auto w = new WebRtc;
         w.raw = cwist_webrtc_ctx_new_on(reactor.live(), port);
         if (w.raw is null)
             throw new CwistException("cwist_webrtc_ctx_new_on failed");
+        w.borrowedReactor = reactor;
         return w;
     }
 
     ~this() @trusted
     {
-        close();
+        import core.memory : GC;
+
+        // `cwist_webrtc_ctx_free` waits on the reactor thread and invokes
+        // close callbacks that acquire the GC lock, and `borrowedReactor`
+        // may already be finalized during GC; skip in finalizers.
+        if (!GC.inFinalizer())
+            close();
     }
 
     cwist_webrtc_ctx* ptr() @safe pure nothrow @nogc
@@ -1218,6 +1331,7 @@ final class WebRtc
             {
             }
         }
+        borrowedReactor = null;
         boxes.releaseAll();
     }
 }
@@ -1299,7 +1413,9 @@ unittest
     assert(!parseSubscription("{ hello }", JSONValue(null), field, args));
 
     auto gws = GraphqlWs.create(schema);
-    gws.maxOperations(4).addSubscription("ticks", (JSONValue a, JSONValue v) => ["ticks"]);
+    gws.maxOperations(4).onAuth((JSONValue params) => !params.isNull && "token" in params)
+        .onAuth(null)
+        .addSubscription("ticks", (JSONValue a, JSONValue v) => ["ticks"]);
     assert(throws({ gws.addSubscription("", (JSONValue a, JSONValue v) => ["x"]); }));
     auto up = OwnedRequest.parse("GET /graphql HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             ~ "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"

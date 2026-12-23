@@ -4645,6 +4645,37 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
+    pub fn cwist_https_add_sni_cert(
+        ctx: *mut cwist_https_context,
+        hostname: *const ::std::os::raw::c_char,
+        cert_path: *const ::std::os::raw::c_char,
+        key_path: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_set_client_ca(
+        ctx: *mut cwist_https_context,
+        ca_file: *const ::std::os::raw::c_char,
+        require_client_cert: bool,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_set_ocsp_response(
+        ctx: *mut cwist_https_context,
+        der: *const u8,
+        len: usize,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_set_ticket_rotation_sec(
+        ctx: *mut cwist_https_context,
+        interval_sec: u64,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn cwist_https_rotate_ticket_key(ctx: *mut cwist_https_context) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " Perform SSL handshake on an accepted socket.\n Returns a new cwist_https_connection wrapper."]
     pub fn cwist_https_accept(
         ctx: *mut cwist_https_context,
@@ -7783,6 +7814,17 @@ extern "C" {
     );
 }
 extern "C" {
+    #[doc = " @brief Configure the maximum number of concurrent pooled libcurl handles."]
+    pub fn cwist_http_client_set_pool_size(
+        client: *mut cwist_http_client,
+        max_conns: usize,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief Return the configured maximum pool size for @p client, or 0 if NULL."]
+    pub fn cwist_http_client_get_pool_size(client: *mut cwist_http_client) -> usize;
+}
+extern "C" {
     #[doc = " @brief Perform a synchronous HTTP request.\n\n The request is executed using libcurl's easy interface.  HTTP/2\n multiplexing is used automatically when the server supports it.\n If Alt-Svc is enabled and the server previously advertised h3,\n libcurl may upgrade to HTTP/3 transparently.\n\n @param client    Client handle.\n @param url       Fully-qualified URL (e.g. \"https://example.com/path\").\n @param method    HTTP method enum.\n @param headers   Optional request headers linked list (may be NULL).\n @param body      Optional request body (may be NULL).\n @param body_len  Length of @p body in bytes.\n @param out_response  Output pointer for the parsed response.  Caller\n                      must destroy with cwist_http_response_destroy().\n @return CWIST error, err_i16 == 0 on success."]
     pub fn cwist_http_client_request(
         client: *mut cwist_http_client,
@@ -7832,6 +7874,65 @@ extern "C" {
     pub fn cwist_multipart_extract_boundary(
         content_type: *const ::std::os::raw::c_char,
     ) -> *mut ::std::os::raw::c_char;
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_multipart_part_meta {
+    pub name: *const ::std::os::raw::c_char,
+    pub filename: *const ::std::os::raw::c_char,
+    pub content_type: *const ::std::os::raw::c_char,
+}
+pub type cwist_multipart_part_meta_t = cwist_multipart_part_meta;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_multipart_stream_callbacks {
+    pub on_part_begin: ::std::option::Option<
+        unsafe extern "C" fn(
+            meta: *const cwist_multipart_part_meta_t,
+            user_ctx: *mut ::std::os::raw::c_void,
+        ) -> ::std::os::raw::c_int,
+    >,
+    pub on_part_data: ::std::option::Option<
+        unsafe extern "C" fn(
+            data: *const ::std::os::raw::c_char,
+            len: usize,
+            user_ctx: *mut ::std::os::raw::c_void,
+        ) -> ::std::os::raw::c_int,
+    >,
+    pub on_part_end: ::std::option::Option<
+        unsafe extern "C" fn(user_ctx: *mut ::std::os::raw::c_void) -> ::std::os::raw::c_int,
+    >,
+}
+pub type cwist_multipart_stream_callbacks_t = cwist_multipart_stream_callbacks;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_multipart_stream {
+    _unused: [u8; 0],
+}
+pub type cwist_multipart_stream_t = cwist_multipart_stream;
+extern "C" {
+    pub fn cwist_multipart_stream_create(
+        content_type: *const ::std::os::raw::c_char,
+        cbs: *const cwist_multipart_stream_callbacks_t,
+        user_ctx: *mut ::std::os::raw::c_void,
+        max_part_headers_bytes: usize,
+        max_parts: usize,
+    ) -> *mut cwist_multipart_stream_t;
+}
+extern "C" {
+    pub fn cwist_multipart_stream_feed(
+        s: *mut cwist_multipart_stream_t,
+        chunk: *const ::std::os::raw::c_char,
+        len: usize,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    pub fn cwist_multipart_stream_finish(
+        s: *mut cwist_multipart_stream_t,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    pub fn cwist_multipart_stream_destroy(s: *mut cwist_multipart_stream_t);
 }
 #[doc = " --- Mux Router ---"]
 pub type cwist_http_handler_func = ::std::option::Option<
@@ -8249,6 +8350,16 @@ extern "C" {
         origin_route: *const ::std::os::raw::c_char,
         target: *const ::std::os::raw::c_char,
         target_route: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Register an upstream target (or add another weighted peer) for an origin route."]
+    pub fn cwist_proxy_route_add_upstream(
+        origin: *const ::std::os::raw::c_char,
+        origin_route: *const ::std::os::raw::c_char,
+        target: *const ::std::os::raw::c_char,
+        target_route: *const ::std::os::raw::c_char,
+        weight: ::std::os::raw::c_uint,
     ) -> cwist_error_t;
 }
 extern "C" {

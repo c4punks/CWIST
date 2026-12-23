@@ -4,6 +4,10 @@
 #define cwist_multipart_parse test_multipart_parse_public
 #define cwist_multipart_result_destroy test_multipart_result_destroy_public
 #define cwist_multipart_extract_boundary test_multipart_extract_boundary_public
+#define cwist_multipart_stream_create test_multipart_stream_create_public
+#define cwist_multipart_stream_feed test_multipart_stream_feed_public
+#define cwist_multipart_stream_finish test_multipart_stream_finish_public
+#define cwist_multipart_stream_destroy test_multipart_stream_destroy_public
 #include "../src/net/http/multipart.c"
 
 int main(void) {
@@ -31,7 +35,7 @@ int main(void) {
 
     /* A part's data is a range of the body: it may not start outside the
      * body or grow past its end. */
-    const char body[8] = "abcdefgh";
+    const char body[8] = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
     mp_parse_ctx range = {0};
     range.body = body;
     range.body_len = sizeof(body);

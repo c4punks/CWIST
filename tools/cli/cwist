@@ -747,7 +747,8 @@ def _model_from_descriptor(data: bytes, proto_name: str | None = None) -> tuple:
     else:
         # With `protoc --include_imports`, imported files precede the primary target.
         fdesc = files[-1]
-    package_name = _pb_str(fdesc, 2) or "proto"
+    raw_package = _pb_str(fdesc, 2)
+    package_name = raw_package or "proto"
 
     enums: list[tuple[str, list[tuple[str, int]]]] = []
     messages: list[tuple[str, list[dict]]] = []
@@ -755,7 +756,7 @@ def _model_from_descriptor(data: bytes, proto_name: str | None = None) -> tuple:
     map_entries: dict[str, list] = {} # entry full name -> entry field list
 
     def full_name(chain: list[str]) -> str:
-        return "." + package_name + "." + ".".join(chain) if package_name != "proto" \
+        return "." + raw_package + "." + ".".join(chain) if raw_package \
             else "." + ".".join(chain)
 
     def flatten(msg: list, chain: list[str]) -> None:

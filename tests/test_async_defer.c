@@ -11,6 +11,7 @@
 
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/shutdown.h>
+#include <cwist/core/mem/alloc.h>
 #include <cwist/net/http/async.h>
 #include "../src/net/http/async_internal.h"
 #include <stdio.h>
@@ -477,6 +478,68 @@ static int test_retained_completion(void) {
     return failures;
 }
 
+/* #1911 Finding 4: coalesced flush failure followed by dispatch_ack() then
+ * cwist_async_abort() must never UAF the handle, even when a producer already
+ * published before dispatch_ack(). */
+static int test_coalesce_broken_post_ack_abort(void) {
+    int failures = 0;
+    for (int scenario = 0; scenario < 3; scenario++) {
+        int sockets[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) < 0) return 1;
+        close(sockets[1]); /* peer closed -> coalesce flush fails */
+
+        cwist_http_async_conn_t aconn;
+        memset(&aconn, 0, sizeof(aconn));
+        aconn.fd = sockets[0];
+        CHECK(cwist_http_coalesce_append(&aconn, "HTTP/1.1 200 OK\r\n\r\n", 19) == 0,
+              "stage coalesced bytes");
+
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_http_response *res = cwist_http_response_create();
+        if (!req || !res) {
+            cwist_http_request_destroy(req);
+            cwist_http_response_destroy(res);
+            cwist_free(aconn.obuf);
+            close(sockets[0]);
+            return 1;
+        }
+        req->client_fd = sockets[0];
+        req->keep_alive = true;
+        req->async_conn = &aconn;
+        cwist_async *a = cwist_async_defer(req, res);
+        CHECK(a != NULL, "defer handle created");
+        if (a) {
+            if (scenario == 0) {
+                /* Producer completes before dispatch_ack(); broken flush happens
+                 * before dispatch_ack(), then post-ack abort runs. */
+                CHECK(cwist_async_respond(a, CWIST_HTTP_OK, "text/plain", "early", 5),
+                      "early producer publish succeeds");
+                bool broken = cwist_http_coalesce_flush_blocking(sockets[0], &aconn) != 0;
+                CHECK(broken, "coalesce flush fails on closed peer");
+                cwist_async_dispatch_ack(a);
+                CHECK(!cwist_async_abort(a, CWIST_HTTP_INTERNAL_ERROR),
+                      "post-ack abort safely loses without UAF");
+            } else if (scenario == 1) {
+                /* No producer yet; broken flush -> dispatch_ack -> post-ack abort. */
+                bool broken = cwist_http_coalesce_flush_blocking(sockets[0], &aconn) != 0;
+                CHECK(broken, "coalesce flush fails on closed peer (unclaimed)");
+                cwist_async_dispatch_ack(a);
+                CHECK(!cwist_async_abort(a, CWIST_HTTP_INTERNAL_ERROR),
+                      "post-ack abort after pre-acked broken flush is safe");
+            } else {
+                /* Abort called before dispatch_ack (fixed caller order). */
+                bool broken = cwist_http_coalesce_flush_blocking(sockets[0], &aconn) != 0;
+                CHECK(broken, "coalesce flush fails on closed peer (pre-ack abort)");
+                CHECK(cwist_async_abort(a, CWIST_HTTP_INTERNAL_ERROR),
+                      "pre-ack abort succeeds");
+                cwist_async_dispatch_ack(a);
+            }
+        }
+        cwist_free(aconn.obuf);
+    }
+    return failures;
+}
+
 int main(void) {
     printf("Testing deferred responses (async handlers)...\n");
 
@@ -729,6 +792,7 @@ int main(void) {
     failures += test_wait_dispatched();
     failures += test_dispatch_take();
     failures += test_dispatch_take_cleared();
+    failures += test_coalesce_broken_post_ack_abort();
     if (failures == 0) {
         printf("All async defer tests passed.\n");
         return 0;

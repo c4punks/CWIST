@@ -22,10 +22,10 @@
 #include <unistd.h>
 
 #ifdef CWIST_TEST_WRAP
-static int fail_alloc;
+static atomic_int fail_alloc;
 void *__real_cwist_alloc(size_t size);
 void *__wrap_cwist_alloc(size_t size) {
-    if (fail_alloc) return NULL;
+    if (atomic_load_explicit(&fail_alloc, memory_order_acquire)) return NULL;
     return __real_cwist_alloc(size);
 }
 #endif
@@ -769,10 +769,10 @@ static void test_unary_allocation_failure(uint16_t port_a) {
     uint8_t *req = build_request("hi", &req_len);
     uint8_t *response = NULL;
     size_t response_len = 0;
-    fail_alloc = 1;
+    atomic_store_explicit(&fail_alloc, 1, memory_order_release);
     cwist_grpc_status_t status = cwist_grpc_channel_unary(ch, "/cwist.test.Bk/Who", req, req_len,
                                                           1000, &response, &response_len, NULL);
-    fail_alloc = 0;
+    atomic_store_explicit(&fail_alloc, 0, memory_order_release);
     assert(status == CWIST_GRPC_INTERNAL);
     assert(response == NULL && response_len == 0);
     cwist_free(req);
@@ -933,7 +933,10 @@ typedef struct {
     int listen_fd;
     pthread_t tid;
     atomic_int accepted;
-    int mode; /* 0 = silent/stall, 1 = max_streams=0, 2 = early reject >64KiB */
+    atomic_int goaway_sent;
+    atomic_int allow_finish;
+    int mode; /* 0 = silent/stall, 1 = max_streams=0, 2 = early reject >64KiB,
+               * 3 = graceful GOAWAY mid-RPC, 4 = remote grpc-status: 46 */
 } special_fake;
 
 static void *special_fake_thread(void *arg) {
@@ -989,6 +992,46 @@ static void *special_fake_thread(void *arg) {
                            ((uint32_t)hdr[7] << 8) | hdr[8];
             if (len > sizeof(payload) || (len && fake_read_all(fd, payload, len) != 0)) break;
             if (type == 0x01) {
+                if (sf->mode == 3) {
+                    /* Send Response-Headers + graceful GOAWAY(last_stream_id=sid),
+                     * wait for test to apply round_robin service config, then finish. */
+                    static const uint8_t resp_hdrs[] = {0x88};
+                    fake_send_frame(fd, 0x01, 0x04, sid, resp_hdrs, sizeof(resp_hdrs));
+                    uint8_t ga[8] = {
+                        (uint8_t)((sid >> 24) & 0x7f), (uint8_t)(sid >> 16),
+                        (uint8_t)(sid >> 8),           (uint8_t)sid,
+                        0,                             0,
+                        0,                             0,
+                    };
+                    fake_send_frame(fd, 0x07, 0x00, 0, ga, sizeof(ga));
+                    atomic_store(&sf->goaway_sent, 1);
+                    for (int i = 0; i < 400 && !atomic_load(&sf->allow_finish); i++) {
+                        struct timespec ts = {0, 5 * 1000 * 1000L};
+                        nanosleep(&ts, NULL);
+                    }
+                    static const uint8_t data[] = {0, 0, 0, 0, 2, 'o', 'k'};
+                    fake_send_frame(fd, 0x00, 0x00, sid, data, sizeof(data));
+                    static const uint8_t trl[] = {
+                        0x00, 0x0b, 'g', 'r', 'p', 'c', '-', 's', 't', 'a', 't', 'u', 's',
+                        0x01, '0',
+                    };
+                    fake_send_frame(fd, 0x01, 0x05, sid, trl, sizeof(trl));
+                    struct timespec ts = {0, 150 * 1000 * 1000L};
+                    nanosleep(&ts, NULL);
+                    break;
+                }
+                if (sf->mode == 4) {
+                    /* Trailers-Only grpc-status: 46 (46 % 32 == 14 == UNAVAILABLE). */
+                    static const uint8_t trl46[] = {
+                        0x88,
+                        0x00, 0x0b, 'g', 'r', 'p', 'c', '-', 's', 't', 'a', 't', 'u', 's',
+                        0x02, '4',  '6',
+                    };
+                    fake_send_frame(fd, 0x01, 0x05, sid, trl46, sizeof(trl46));
+                    struct timespec ts = {0, 150 * 1000 * 1000L};
+                    nanosleep(&ts, NULL);
+                    break;
+                }
                 /* :status: 200, grpc-status: 16 (UNAUTHENTICATED), grpc-message: bad token */
                 static const uint8_t trailers[] = {
                     0x88,
@@ -1176,6 +1219,103 @@ static void test_early_reject_large_request_no_retry(void) {
     stop_special_fake(&rej);
 }
 
+/* #1919: applying round_robin service config while an active RPC is reading
+ * on a subchannel that received graceful GOAWAY must NOT recycle/free it. */
+static void test_service_config_recycle_inflight_goaway(void) {
+    printf("  service config JSON: round_robin does not recycle active GOAWAY subchannel...\n");
+    special_fake sf;
+    uint16_t port = start_special_fake(&sf, 3);
+    char target[96];
+    snprintf(target, sizeof(target), "ipv4:127.0.0.1:%u", (unsigned)port);
+    cwist_grpc_channel *ch = cwist_grpc_channel_connect(target, NULL);
+    assert(ch != NULL);
+
+    cwist_grpc_channel_call *cc =
+        cwist_grpc_channel_call_start(ch, "/cwist.test.Bk/Live", "x", 1, 3000);
+    assert(cc != NULL);
+    for (int i = 0; i < 400 && !atomic_load(&sf.goaway_sent); i++) {
+        struct timespec ts = {0, 5 * 1000 * 1000L};
+        nanosleep(&ts, NULL);
+    }
+    assert(atomic_load(&sf.goaway_sent) == 1);
+
+    /* Apply round_robin while cc is active and sub->client has goaway=1. */
+    assert(cwist_grpc_channel_apply_service_config_json(
+               ch, "{\"loadBalancingConfig\":[{\"round_robin\":{}}]}") == 0);
+
+    atomic_store(&sf.allow_finish, 1);
+    cwist_grpc_message msg;
+    assert(cwist_grpc_channel_call_recv(cc, &msg) == 1);
+    assert(msg.len == 2 && memcmp(msg.data, "ok", 2) == 0);
+    assert(cwist_grpc_channel_call_finish(cc, NULL) == CWIST_GRPC_OK);
+    cwist_grpc_channel_call_destroy(cc);
+    cwist_grpc_channel_close(ch);
+    stop_special_fake(&sf);
+}
+
+/* #1919: CWIST_GRPC_STATUS_BIT(>=32) must not shift-UB or wrap into UNAVAILABLE. */
+static void test_remote_status_ge_32_no_ub_or_retry(void) {
+    printf("  retry: grpc-status >= 32 has no shift UB and does not trigger retry...\n");
+    assert(CWIST_GRPC_STATUS_BIT(32) == 0u);
+    assert(CWIST_GRPC_STATUS_BIT(46) == 0u);
+    assert(CWIST_GRPC_STATUS_BIT(-1) == 0u);
+    assert(CWIST_GRPC_STATUS_BIT(CWIST_GRPC_UNAVAILABLE) == (1u << 14));
+
+    special_fake sf;
+    uint16_t port = start_special_fake(&sf, 4);
+    char target[96];
+    snprintf(target, sizeof(target), "ipv4:127.0.0.1:%u", (unsigned)port);
+    cwist_grpc_channel_options opts = {0};
+    opts.retry_policy = &RETRY_UNAVAIL;
+    cwist_grpc_channel *ch = cwist_grpc_channel_connect(target, &opts);
+    assert(ch != NULL);
+
+    cwist_grpc_channel_call *cc =
+        cwist_grpc_channel_call_start(ch, "/cwist.test.Bk/BadStatus", "x", 1, 2000);
+    assert(cc != NULL);
+    assert(cwist_grpc_channel_call_attempts(cc) == 1);
+    assert(cwist_grpc_channel_call_finish(cc, NULL) == CWIST_GRPC_UNKNOWN);
+    cwist_grpc_channel_call_destroy(cc);
+    cwist_grpc_channel_close(ch);
+    stop_special_fake(&sf);
+}
+
+/* #1919: lowering retryThrottling.maxTokens via service config clamps ch->tokens. */
+static void test_throttle_lower_max_tokens_clamps(test_backend *a, uint16_t port_a) {
+    printf("  service config JSON: lowering retryThrottling.maxTokens clamps tokens...\n");
+    char target[96];
+    snprintf(target, sizeof(target), "ipv4:127.0.0.1:%u", (unsigned)port_a);
+    static const cwist_grpc_retry_policy policy5 = {
+        .max_attempts = 5,
+        .initial_backoff_ms = 5,
+        .max_backoff_ms = 20,
+        .backoff_multiplier = 2.0,
+        .retryable_status_mask = CWIST_GRPC_STATUS_BIT(CWIST_GRPC_UNAVAILABLE),
+    };
+    static const cwist_grpc_retry_throttle big_throttle = {
+        .max_tokens = 100,
+        .token_ratio = 0.1,
+    };
+    cwist_grpc_channel_options opts = {0};
+    opts.retry_policy = &policy5;
+    opts.retry_throttle = &big_throttle;
+    cwist_grpc_channel *ch = cwist_grpc_channel_connect(target, &opts);
+    assert(ch != NULL);
+
+    /* Lower maxTokens from 100 to 3; existing tokens=100 must clamp to 3 so
+     * throttling triggers after 2 failed attempts (3 -> 2 -> 1 <= 1.5). */
+    assert(cwist_grpc_channel_apply_service_config_json(
+               ch, "{\"retryThrottling\":{\"maxTokens\":3,\"tokenRatio\":0.1}}") == 0);
+    int before = atomic_load(&a->state.calls);
+    char buf[64];
+    uint32_t attempts = 0;
+    assert(channel_who(ch, "/cwist.test.Bk/Always", buf, sizeof(buf), &attempts) ==
+           CWIST_GRPC_UNAVAILABLE);
+    assert(attempts == 2);
+    assert(atomic_load(&a->state.calls) - before == 2);
+    cwist_grpc_channel_close(ch);
+}
+
 int main(void) {
     printf("Testing gRPC channel (LB + retry)...\n");
 
@@ -1205,6 +1345,9 @@ int main(void) {
     test_connect_does_not_hold_channel_mutex(port_a);
     test_local_start_error_no_spin(port_a);
     test_early_reject_large_request_no_retry();
+    test_service_config_recycle_inflight_goaway();
+    test_remote_status_ge_32_no_ub_or_retry();
+    test_throttle_lower_max_tokens_clamps(&a, port_a);
 
     stop_backend(&a);
     stop_backend(&b);

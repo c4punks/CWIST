@@ -77,6 +77,30 @@ cwist_middleware_func corsMiddleware(scope const(char)[] allowedOrigin) @trusted
     return made(cwist_mw_cors_allow_origin(cz(allowedOrigin)), "CORS middleware");
 }
 
+/// Settings of `corsMiddleware(CorsConfig)`.
+struct CorsConfig
+{
+    string[] allowedOrigins; /// required (non-empty)
+    bool allowCredentials;
+    string allowedMethods; /// null: default methods
+    string allowedHeaders; /// null: default headers
+    int maxAgeSeconds = -1; /// < 0: 86400
+}
+
+/**
+ * CORS with an explicit origin allowlist, credentials flag, allowed methods
+ * and headers, and preflight max-age. Wildcard "*" is rejected when
+ * `allowCredentials` is true.
+ */
+cwist_middleware_func corsMiddleware(CorsConfig cfg) @trusted
+{
+    enforceCwist(cfg.allowedOrigins.length > 0, "CORS config requires at least one allowed origin");
+    auto origins = czArray(cfg.allowedOrigins);
+    return made(cwist_mw_cors_config(origins, cfg.allowedOrigins.length, cfg.allowCredentials,
+            czOpt(cfg.allowedMethods), czOpt(cfg.allowedHeaders), cfg.maxAgeSeconds),
+            "CORS config middleware");
+}
+
 /**
  * Bearer-token authentication with an HMAC-SHA256 secret; answers 401
  * without a valid token. The secret is copied by C. At most eight distinct
@@ -120,6 +144,18 @@ bool wafIsSafe(scope const(void)[] input) @trusted
     return cwist_waf_is_safe(cast(const(char)*) input.ptr, input.length);
 }
 
+/// Adds a custom signature pattern to the process-wide WAF ruleset.
+void wafAddRule(scope const(char)[] pattern) @trusted
+{
+    enforceCwist(cwist_waf_add_rule(cz(pattern)) == 0, "cwist_waf_add_rule failed");
+}
+
+/// Toggles WAF audit (detect-only) mode process-wide.
+void wafSetAuditMode(bool auditOnly) @trusted
+{
+    cwist_waf_set_audit_mode(auditOnly);
+}
+
 /// HTML-escapes `input` for output.
 string sanitizeHtml(scope const(char)[] input) @trusted
 {
@@ -142,6 +178,12 @@ cwist_middleware_func csrfMiddleware(ref App app) @trusted
 const(char)[] csrfToken(Request req) @trusted
 {
     return cstr(cwist_csrf_token(req.ptr));
+}
+
+/// Generates a fresh CSRF token, sets the cookie on `res`, and updates `req`.
+void csrfRotateToken(Request req, Response res) @trusted
+{
+    check(cwist_csrf_rotate_token(req.ptr, res.live()), "cwist_csrf_rotate_token failed");
 }
 
 /// Exporter settings of `otelMiddleware`; empty fields select the defaults.
@@ -172,6 +214,12 @@ cwist_middleware_func otelMiddleware(OtelConfig cfg = OtelConfig.init) @trusted
 const(char)[] otelTraceId(Request req) @trusted
 {
     return cstr(cwist_mw_otel_get_trace_id(req.ptr));
+}
+
+/// Sets or updates a custom HTTP header on OTLP/HTTP span exports; null `value` removes it.
+void otelSetHeader(scope const(char)[] name, scope const(char)[] value) @trusted
+{
+    check(cwist_otel_set_header(cz(name), czOpt(value)), "cwist_otel_set_header failed");
 }
 
 // --- Compression backends ---------------------------------------------------------
@@ -313,7 +361,7 @@ struct Session
      */
     void commit(Response res) @trusted
     {
-        if (cwist_session_commit(live(), res.ptr) != 0)
+        if (cwist_session_commit(live(), res.live()) != 0)
             throw new CwistException("session cookie is too large");
     }
 }
@@ -330,7 +378,7 @@ Session session(Request req) @trusted
  */
 Session startSession(ref App app, Request req, Response res) @trusted
 {
-    auto s = cwist_session_start(app.ptr, req.ptr, res.ptr);
+    auto s = cwist_session_start(app.ptr, req.ptr, res.live());
     if (s is null)
         throw new CwistException("cwist_session_start failed");
     return Session(s);
@@ -416,6 +464,10 @@ unittest
 
     assert(wafIsSafe("hello world"));
     assert(!wafIsSafe("1 UNION SELECT password FROM users"));
+    wafAddRule("cwist-d-custom-bad-rule");
+    assert(!wafIsSafe("payload cwist-d-custom-bad-rule here"));
+    wafSetAuditMode(true);
+    wafSetAuditMode(false);
     assert(sanitizeHtml("<b>&</b>") == "&lt;b&gt;&amp;&lt;/b&gt;", sanitizeHtml("<b>&</b>"));
     assert(compressionBackend(Compression.gzip) !is null);
     assert(cstr(compressionBackend(Compression.zstd).encoding_name) == "zstd");
@@ -507,6 +559,10 @@ unittest
         res.body = req.csrfToken;
     });
     app.post("/submit", (Request req, Response res) { res.body = "accepted"; });
+    app.post("/rotate", (Request req, Response res) {
+        csrfRotateToken(req, res);
+        res.body = req.csrfToken;
+    });
     app.get("/big", (Request req, Response res) {
         char[] big = new char[4096];
         big[] = 'a';
@@ -527,6 +583,8 @@ unittest
     assert(sessionToken.length && sessionToken != token);
     r = client.request(Method.post, "/submit", TestRequest("x=1", "text/plain", [["X-CSRF-Token", sessionToken]]));
     assert(r.status == 200 && cast(const(char)[]) r.body == "accepted");
+    r = client.request(Method.post, "/rotate", TestRequest("", "text/plain", [["X-CSRF-Token", sessionToken]]));
+    assert(r.status == 200 && r.body.length > 0 && cast(const(char)[]) r.body != sessionToken);
     r = client.request(Method.get, "/big", TestRequest(null, null, [["Accept-Encoding", "gzip"]]));
     assert(r.header("Content-Encoding") == "gzip" && r.body.length < 4096);
     r = client.request(Method.get, "/big", TestRequest(null, null, [["Accept-Encoding", "zstd"]]));
@@ -540,6 +598,12 @@ unittest
     // Shared-threshold compression, plain CORS, access log, rate limit, JWT, OpenTelemetry.
     auto app = App.create();
     app.use(corsMiddleware());
+    assert(corsMiddleware(CorsConfig(["https://a.example", "https://b.example"], true, "GET, POST", "X-Test", 600)) !is null);
+    assert(throws({ corsMiddleware(CorsConfig.init); }));
+    assert(throws({ corsMiddleware(CorsConfig(["*"], true)); }));
+    otelSetHeader("X-Tenant", "d-test");
+    otelSetHeader("X-Tenant", null);
+    assert(throws({ otelSetHeader("Bad\r\n", "v"); }));
     app.use(compressMiddleware(1 << 20));
     app.use(rateLimitMiddleware(2));
     app.use(otelMiddleware(OtelConfig("http://127.0.0.1:9/v1/traces", "cwist-d-test")));

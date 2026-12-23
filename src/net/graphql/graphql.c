@@ -46,7 +46,7 @@ static bool gql_check_json_budget(const cJSON *node, unsigned int depth, size_t 
     return true;
 }
 
-typedef enum { GQL_OP_QUERY, GQL_OP_MUTATION } gql_op_type_t;
+typedef enum { GQL_OP_QUERY, GQL_OP_MUTATION, GQL_OP_SUBSCRIPTION } gql_op_type_t;
 
 typedef struct graphql_field {
     char *name;
@@ -1142,6 +1142,9 @@ static bool gql_select_operation(const char *document, const char *name,
                 p += 8;
             } else if (strncmp(p, "query", 5) == 0 && !gql_name_char(p[5], false)) {
                 p += 5;
+            } else if (strncmp(p, "subscription", 12) == 0 && !gql_name_char(p[12], false)) {
+                type = GQL_OP_SUBSCRIPTION;
+                p += 12;
             } else {
                 *error = count ? "Unexpected trailing content after operation"
                                : "Expected query or mutation operation";
@@ -1155,6 +1158,8 @@ static bool gql_select_operation(const char *document, const char *name,
                 } while (gql_name_char(*p, false));
                 candidate_len = (size_t)(p - candidate);
                 p = skip_ws_comments(p);
+            } else {
+                has_anonymous = true;
             }
             selection = skip_operation_prelude(p);
         }
@@ -1263,6 +1268,8 @@ cwist_error_t cwist_graphql_execute(cwist_graphql_schema_t *schema, const char *
         if (!gql_select_operation(query->valuestring, operation_name, &selected,
                                   &selection_error)) {
             gql_add_error(errors, selection_error);
+        } else if (selected.type == GQL_OP_SUBSCRIPTION) {
+            gql_add_error(errors, "Expected query or mutation operation");
         } else {
             graphql_field_t *target_schema =
                 (selected.type == GQL_OP_MUTATION) ? schema->mutations : schema->queries;
@@ -1383,10 +1390,10 @@ static const char *validate_sub_selection_set(const char *p, const cJSON *variab
  * @brief Internal subscription parser preserving root alias and nested
  *        selection set slice for graphql_ws.c (#1869).
  */
-bool cwist_graphql_internal_parse_subscription(const char *query, const cJSON *variables,
-                                               char *field_out, size_t field_cap, char *alias_out,
-                                               size_t alias_cap, cJSON **args_out,
-                                               char **selection_out) {
+bool cwist_graphql_internal_parse_subscription(const char *query, const char *operation_name,
+                                               const cJSON *variables, char *field_out,
+                                               size_t field_cap, char *alias_out, size_t alias_cap,
+                                               cJSON **args_out, char **selection_out) {
     if (selection_out) *selection_out = NULL;
     if (alias_out && alias_cap > 0) alias_out[0] = '\0';
     if (!query || !field_out || field_cap == 0 || !args_out) return false;
@@ -1399,15 +1406,14 @@ bool cwist_graphql_internal_parse_subscription(const char *query, const cJSON *v
             return false;
     }
 
-    const char *p = skip_ws_comments(query);
-    if (strncmp(p, "subscription", 12) != 0 || gql_name_char(p[12], false)) return false;
-    p += 12;
-    p = skip_ws_comments(p);
-    /* Skip optional operation name / variable definitions until '{', ignoring
-     * comments, strings, and parenthesized variable default objects. */
-    p = skip_operation_prelude(p);
-    if (*p != '{') return false;
-    p++;
+    gql_operation_selection selected = {0};
+    const char *selection_error = NULL;
+    if (!gql_select_operation(query, operation_name, &selected, &selection_error) ||
+        selected.type != GQL_OP_SUBSCRIPTION || !selected.selection || *selected.selection != '{') {
+        return false;
+    }
+
+    const char *p = selected.selection + 1;
     p = skip_ws_comments(p);
     if (*p == '}' || !gql_name_char(*p, true)) return false;
 
@@ -1471,7 +1477,7 @@ bool cwist_graphql_internal_parse_subscription(const char *query, const cJSON *v
     bool valid = end != NULL && cJSON_GetArraySize(errors) == 0;
     if (valid) {
         end = skip_ws_comments(end);
-        valid = (*end == '}' && *skip_ws_comments(end + 1) == '\0');
+        valid = (*end == '}' && (end + 1) == selected.end);
     }
     cJSON_Delete(errors);
     if (!valid) {
@@ -1567,8 +1573,8 @@ cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON
  */
 bool cwist_graphql_parse_subscription(const char *query, const cJSON *variables, char *field_out,
                                       size_t field_cap, cJSON **args_out) {
-    return cwist_graphql_internal_parse_subscription(query, variables, field_out, field_cap, NULL,
-                                                     0, args_out, NULL);
+    return cwist_graphql_internal_parse_subscription(query, NULL, variables, field_out, field_cap,
+                                                     NULL, 0, args_out, NULL);
 }
 
 /**
@@ -1590,8 +1596,11 @@ void cwist_graphql_serve(cwist_graphql_schema_t *schema, cwist_http_request *req
 
     cwist_sstring *json = NULL;
     const char *body = req->body ? req->body->data : NULL;
+    size_t body_len = req->body ? req->body->size : 0;
 
-    if (cwist_graphql_execute(schema, body, &json).error.err_i16 != 0) {
+    if (!body || body_len > CWIST_GRAPHQL_MAX_REQUEST_SIZE ||
+        (body_len > 0 && memchr(body, '\0', body_len) != NULL) ||
+        cwist_graphql_execute(schema, body, &json).error.err_i16 != 0) {
         res->status_code = CWIST_HTTP_BAD_REQUEST;
         cwist_sstring_assign(res->body, "{\"errors\":[{\"message\":\"invalid GraphQL request\"}]}");
     } else {

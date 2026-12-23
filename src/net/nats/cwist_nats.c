@@ -27,9 +27,11 @@ struct cwist_nats {
     pthread_cond_t done_cv;
     clockid_t done_clock;
     bool sub_done;
+    bool sub_pending;
     bool sub_draining;
     bool sub_tainted;
     bool cb_closing;
+    bool destroying;
     size_t cb_inflight;
 };
 
@@ -176,11 +178,13 @@ cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwis
         return err;
     }
     pthread_mutex_lock(&nats->done_mu);
-    if (nats->sub || nats->sub_draining || nats->sub_tainted) {
+    if (nats->sub || nats->sub_pending || nats->sub_draining || nats->sub_tainted ||
+        nats->destroying) {
         pthread_mutex_unlock(&nats->done_mu);
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
+    nats->sub_pending = true;
     nats->user_cb = cb;
     nats->user_ctx = ctx;
     nats->sub_done = false;
@@ -204,14 +208,19 @@ cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwis
         }
         nats->user_cb = NULL;
         nats->user_ctx = NULL;
+        nats->sub_pending = false;
+        pthread_cond_broadcast(&nats->done_cv);
         pthread_mutex_unlock(&nats->done_mu);
         err.error.err_i16 = (int16_t)s;
         return err;
     }
     pthread_mutex_lock(&nats->done_mu);
     nats->sub = sub;
+    bool closing = nats->destroying;
+    nats->sub_pending = false;
+    pthread_cond_broadcast(&nats->done_cv);
     pthread_mutex_unlock(&nats->done_mu);
-    err.error.err_i16 = 0;
+    err.error.err_i16 = closing ? (int16_t)NATS_CONNECTION_CLOSED : 0;
     return err;
 }
 
@@ -271,6 +280,11 @@ cwist_error_t cwist_nats_unsubscribe(cwist_nats_t *nc) {
         return err;
     }
     pthread_mutex_lock(&nc->done_mu);
+    if (nc->sub_pending) {
+        pthread_mutex_unlock(&nc->done_mu);
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
     natsSubscription *sub = nc->sub;
     if (!sub) {
         pthread_mutex_unlock(&nc->done_mu);
@@ -338,8 +352,9 @@ void cwist_nats_dispatch(cwist_nats_t *nats) {
 void cwist_nats_destroy(cwist_nats_t *nats) {
     if (!nats) return;
     pthread_mutex_lock(&nats->done_mu);
+    nats->destroying = true;
     nats->cb_closing = true;
-    while (nats->sub_draining) {
+    while (nats->sub_pending || nats->sub_draining) {
         pthread_cond_wait(&nats->done_cv, &nats->done_mu);
     }
     natsSubscription *sub = nats->sub;

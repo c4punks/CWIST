@@ -499,6 +499,33 @@ static void test_tls_default_verification(uint16_t port) {
     puts("  TLS default verification: zero options secure, negative opt-out accepted");
 }
 
+static void *tls_cancel_thread(void *arg) {
+    cwist_grpc_call *call = arg;
+    struct timespec ts = {0, 40000000L};
+    nanosleep(&ts, NULL);
+    cwist_grpc_call_cancel(call);
+    return NULL;
+}
+
+static void test_tls_concurrent_cancel(uint16_t port) {
+    cwist_grpc_client_options options = {.use_tls = 1, .verify_peer = 1};
+    cwist_grpc_client *client = cwist_grpc_client_connect("localhost", port, &options);
+    assert(client != NULL);
+    cwist_grpc_call *call = cwist_grpc_call_start(client, "/cwist.test.Cli/Block", NULL, 0, 5000);
+    assert(call != NULL);
+    pthread_t th;
+    assert(pthread_create(&th, NULL, tls_cancel_thread, call) == 0);
+    cwist_grpc_message msg;
+    assert(cwist_grpc_call_recv(call, &msg) == -1);
+    assert(cwist_grpc_call_finish(call, NULL) == CWIST_GRPC_CANCELLED);
+    pthread_join(th, NULL);
+    cwist_grpc_call_destroy(call);
+    cwist_grpc_client_close(client);
+    struct timespec settle = {0, 200000000L};
+    nanosleep(&settle, NULL);
+    puts("  TLS concurrent cancel: blocked recv woke up cleanly");
+}
+
 int main(void) {
     printf("Testing gRPC client...\n");
 
@@ -527,6 +554,7 @@ int main(void) {
     port = start_server();
     test_tls_hostname_verification(port);
     test_tls_default_verification(port);
+    test_tls_concurrent_cancel(port);
     stop_server();
     unsetenv("SSL_CERT_FILE");
     cwist_app_destroy(g_app);

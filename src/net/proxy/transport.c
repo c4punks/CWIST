@@ -30,6 +30,8 @@
 #define PROXY_UDP_MAX_DGRAM 65535
 #define PROXY_UDP_MAX_BATCH 64
 #define PROXY_UDP_MAX_RETIRED 64
+#define PROXY_UDP_ADDR_TTL_MS 30000
+#define PROXY_UDP_ADDR_RETRY_MS 5000
 
 typedef struct proxy_transport_rule {
     int transport;
@@ -56,11 +58,23 @@ typedef struct proxy_udp_session {
     struct proxy_udp_session *next;
 } proxy_udp_session;
 
+typedef struct proxy_udp_addr_cache {
+    struct sockaddr_storage addr;
+    socklen_t addr_len;
+    int family;
+    int socktype;
+    int protocol;
+    bool valid;
+    bool attempted;
+    uint64_t expires_ms;
+} proxy_udp_addr_cache;
+
 static pthread_mutex_t g_transport_lock = PTHREAD_MUTEX_INITIALIZER;
 static proxy_transport_rule *g_transport_rules;
 static size_t g_transport_rule_count;
 static atomic_int g_transport_running;
 static atomic_size_t g_tcp_connection_count;
+static atomic_uint_fast64_t g_udp_resolve_count;
 static int g_transport_connect_timeout_ms = PROXY_TRANSPORT_CONNECT_TIMEOUT_MS;
 
 static uint64_t proxy_transport_now_ms(void) {
@@ -419,11 +433,72 @@ static bool proxy_udp_same_client(const proxy_udp_session *session,
     return session->client_len == addr_len && memcmp(&session->client, addr, addr_len) == 0;
 }
 
+static int proxy_udp_open_upstream(const proxy_transport_rule *rule, proxy_udp_addr_cache *cache,
+                                   uint64_t now) {
+    if (cache->valid && now < cache->expires_ms) {
+        int fd = socket(cache->family, cache->socktype, cache->protocol);
+        if (fd >= 0) {
+            proxy_transport_set_nonblock(fd);
+            if (connect(fd, (const struct sockaddr *)&cache->addr, cache->addr_len) == 0) {
+                return fd;
+            }
+            close(fd);
+        }
+        cache->valid = false;
+    } else if (!cache->valid && cache->attempted && now < cache->expires_ms) {
+        return -1;
+    }
+
+    char service[8];
+    snprintf(service, sizeof(service), "%hu", rule->target_port);
+    struct addrinfo hints = {
+        .ai_family = AF_UNSPEC,
+        .ai_socktype = SOCK_DGRAM,
+    };
+    struct addrinfo *addrs = NULL;
+    atomic_fetch_add_explicit(&g_udp_resolve_count, 1, memory_order_relaxed);
+    if (getaddrinfo(rule->target_host, service, &hints, &addrs) != 0) {
+        cache->valid = false;
+        cache->attempted = true;
+        cache->expires_ms = proxy_transport_now_ms() + PROXY_UDP_ADDR_RETRY_MS;
+        return -1;
+    }
+
+    int fd = -1;
+    for (struct addrinfo *ai = addrs; ai; ai = ai->ai_next) {
+        if (ai->ai_addrlen > sizeof(cache->addr)) continue;
+        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) continue;
+        proxy_transport_set_nonblock(fd);
+        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {
+            memset(&cache->addr, 0, sizeof(cache->addr));
+            memcpy(&cache->addr, ai->ai_addr, ai->ai_addrlen);
+            cache->addr_len = ai->ai_addrlen;
+            cache->family = ai->ai_family;
+            cache->socktype = ai->ai_socktype;
+            cache->protocol = ai->ai_protocol;
+            cache->valid = true;
+            cache->attempted = true;
+            cache->expires_ms = proxy_transport_now_ms() + PROXY_UDP_ADDR_TTL_MS;
+            break;
+        }
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(addrs);
+    if (fd < 0) {
+        cache->valid = false;
+        cache->attempted = true;
+        cache->expires_ms = proxy_transport_now_ms() + PROXY_UDP_ADDR_RETRY_MS;
+    }
+    return fd;
+}
+
 static proxy_udp_session *proxy_udp_session_new(proxy_transport_rule *rule,
+                                                proxy_udp_addr_cache *addr_cache,
                                                 const struct sockaddr_storage *client,
                                                 socklen_t client_len, uint64_t now) {
-    int fd =
-        proxy_transport_upstream(rule->target_host, rule->target_port, CWIST_PROXY_TRANSPORT_UDP);
+    int fd = proxy_udp_open_upstream(rule, addr_cache, now);
     if (fd < 0) return NULL;
     proxy_udp_session *session = cwist_alloc(sizeof(*session));
     if (!session) {
@@ -469,6 +544,8 @@ static void proxy_udp_close_sessions(proxy_udp_session *session) {
 
 static void *proxy_udp_listener(void *arg) {
     proxy_transport_rule *rule = arg;
+    proxy_udp_addr_cache addr_cache;
+    memset(&addr_cache, 0, sizeof(addr_cache));
     proxy_udp_session *sessions = NULL;
     proxy_udp_session *retired = NULL;
     size_t session_count = 0;
@@ -550,7 +627,8 @@ static void *proxy_udp_listener(void *arg) {
                         retired_link = &(*retired_link)->next;
                     }
                     if (!session) {
-                        session = proxy_udp_session_new(rule, &client, client_len, now);
+                        session = proxy_udp_session_new(rule, &addr_cache, &client, client_len,
+                                                        now);
                         if (session) {
                             if (session_count >= PROXY_UDP_MAX_SESSIONS && sessions) {
                                 proxy_udp_session **oldest = &sessions;
@@ -725,6 +803,7 @@ void cwist_proxy_transport_reset(void) {
     proxy_transport_rule *rule = g_transport_rules;
     g_transport_rules = NULL;
     g_transport_rule_count = 0;
+    atomic_store_explicit(&g_udp_resolve_count, 0, memory_order_relaxed);
     pthread_mutex_unlock(&g_transport_lock);
     while (rule) {
         proxy_transport_rule *next = rule->next;
@@ -732,4 +811,8 @@ void cwist_proxy_transport_reset(void) {
         cwist_free(rule);
         rule = next;
     }
+}
+
+uint64_t cwist_proxy_transport_udp_resolve_count(void) {
+    return (uint64_t)atomic_load_explicit(&g_udp_resolve_count, memory_order_relaxed);
 }

@@ -14,6 +14,8 @@
 #include "../src/sys/app/app_route_internal.h"
 #include <cwist/net/http/http3_client.h>
 #include <curl/curl.h>
+#include <openssl/ssl.h>
+#include <openssl/err.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -46,6 +48,8 @@
 #define SLOW_WS_UP_PORT 19976  /* upstream that accepts and stalls WS upgrade (#1699) */
 #define DEFER_PROXY_PORT 19977 /* single-worker, single-thread proxy for #1699 */
 #define WS_PRESERVE_PROXY_PORT 19978 /* cleartext front with preserve_host=true (#1868) */
+#define UP_H2_PORT 19979       /* https/h2 upstream echoing negotiated HTTP version */
+#define TLS_TUNNEL_PORT 19980  /* https/1.1 front for wss:// and TLS CONNECT passthrough */
 
 static char g_cert[256];
 static char g_key[256];
@@ -233,6 +237,60 @@ static void test_rules(void) {
     cwist_proxy_reset();
 }
 
+static void test_load_balancing_rules(void) {
+    printf("load balancing and health tracking rules\n");
+    cwist_proxy_reset();
+
+    cwist_error_t e = cwist_proxy_route_add_upstream(
+        "http://lb.test:8080", "/svc", "http://127.0.0.1:4001", "/a", 2);
+    CHECK(cwist_error_is_ok(&e), "add first weighted upstream");
+    e = cwist_proxy_route_add_upstream(
+        "http://lb.test:8080", "/svc", "http://127.0.0.1:4002", "/b", 1);
+    CHECK(cwist_error_is_ok(&e), "add second weighted upstream on same route");
+
+    /* Invalid weight / scheme mismatch rejected. */
+    e = cwist_proxy_route_add_upstream(
+        "http://lb.test:8080", "/svc", "http://127.0.0.1:4003", "/c", 10001);
+    CHECK(!cwist_error_is_ok(&e), "excessive upstream weight rejected");
+    e = cwist_proxy_route_add_upstream(
+        "https://lb.test:8080", "/svc", "http://127.0.0.1:4003", "/c", 1);
+    CHECK(!cwist_error_is_ok(&e), "mixed scheme on same port rejected");
+
+    /* 6 resolutions with weights 2:1 -> 4 to 4001, 2 to 4002. */
+    int hits_a = 0, hits_b = 0;
+    for (int i = 0; i < 6; i++) {
+        char *u = cwist_proxy_resolve_url(8080, "lb.test:8080", "/svc/ping", NULL, NULL);
+        if (u && strcmp(u, "http://127.0.0.1:4001/a/ping") == 0) hits_a++;
+        else if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) hits_b++;
+        cwist_free(u);
+    }
+    CHECK(hits_a == 4 && hits_b == 2, "weighted round-robin distributes 2:1 across 6 requests");
+
+    /* Mark 4001 unhealthy -> all subsequent picks fail over to 4002. */
+    cwist_proxy_test_record_upstream_result(8080, "lb.test:8080", "/svc/ping",
+                                            "http://127.0.0.1:4001", false);
+    int failover_b = 0;
+    for (int i = 0; i < 4; i++) {
+        char *u = cwist_proxy_resolve_url(8080, "lb.test:8080", "/svc/ping", NULL, NULL);
+        if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) failover_b++;
+        cwist_free(u);
+    }
+    CHECK(failover_b == 4, "unhealthy upstream skipped during cooldown");
+
+    /* Recover 4001 -> returns to rotation. */
+    cwist_proxy_test_record_upstream_result(8080, "lb.test:8080", "/svc/ping",
+                                            "http://127.0.0.1:4001", true);
+    int recovered_a = 0;
+    for (int i = 0; i < 6; i++) {
+        char *u = cwist_proxy_resolve_url(8080, "lb.test:8080", "/svc/ping", NULL, NULL);
+        if (u && strcmp(u, "http://127.0.0.1:4001/a/ping") == 0) recovered_a++;
+        cwist_free(u);
+    }
+    CHECK(recovered_a == 4, "recovered upstream rejoins weighted rotation");
+
+    cwist_proxy_reset();
+}
+
 /* --- End-to-end ------------------------------------------------------------------ */
 
 static const char *hdr(cwist_http_request *req, const char *k) {
@@ -358,9 +416,38 @@ static void run_up_classic(void) {
     run_tls_upstream(UP_CLASSIC_PORT, "X25519:P-256");
 }
 
+static void upstream_version_echo(cwist_http_request *req, cwist_http_response *res) {
+    const char *ver = (req->version && req->version->data) ? req->version->data : "unknown";
+    res->status_code = CWIST_HTTP_OK;
+    cwist_http_header_add(&res->headers, "Content-Type", "text/plain");
+    cwist_http_header_add(&res->headers, "X-Upstream-Proto", ver);
+    cwist_sstring_assign(res->body, ver);
+}
+
+static void run_up_h2(void) {
+    cwist_app *app = cwist_app_create();
+    cwist_error_t e = cwist_app_use_https(app, g_cert, g_key);
+    if (!cwist_error_is_ok(&e)) _exit(4);
+    e = cwist_app_use_https2(app, true);
+    if (!cwist_error_is_ok(&e)) _exit(4);
+    cwist_app_get(app, "/ver", upstream_version_echo);
+    cwist_app_listen_ex(app, UP_H2_PORT, 1, -1);
+}
+
+static void run_tls_tunnel_proxy(void) {
+    cwist_proxy_route("https://tls-ws.test:19980", "/", "http://127.0.0.1:19966", "/");
+    cwist_proxy.cert_path = g_cert;
+    cwist_proxy.key_path = g_key;
+    cwist_proxy.h2_enabled = false;
+    cwist_proxy.h3_enabled = false;
+    cwist_proxy.workers = 2;
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
 static void add_tls_routes(const char *origin) {
     cwist_proxy_route(origin, "/pq", "https://localhost:19971", "/");
     cwist_proxy_route(origin, "/classic", "https://localhost:19972", "/");
+    cwist_proxy_route(origin, "/h2up", "https://localhost:19979", "/");
     cwist_proxy_route(origin, "/plain", "http://127.0.0.1:19961", "/fwd");
     cwist_proxy.cert_path = g_cert;
     cwist_proxy.key_path = g_key;
@@ -427,6 +514,24 @@ static void run_ws_upstream(void) {
                 close(c);
                 continue;
             }
+            if (strncmp(buf, "GET /close-delim ", 17) == 0) {
+                const char *resp = "HTTP/1.0 200 OK\r\n"
+                                   "X-Mode: close\r\n\r\n"
+                                   "close-body";
+                (void)!write(c, resp, strlen(resp));
+                close(c);
+                continue;
+            }
+            if (strncmp(buf, "GET /dup-clen ", 14) == 0) {
+                const char *resp = "HTTP/1.1 200 OK\r\n"
+                                   "Content-Length: 5\r\n"
+                                   "Content-Length: 5\r\n"
+                                   "X-Dup: ok\r\n\r\n"
+                                   "hello";
+                (void)!write(c, resp, strlen(resp));
+                close(c);
+                continue;
+            }
             static const char *const forbidden[] = {
                 "Proxy-Authorization:", "Forwarded: for=6.6.6.6", "X-Real-IP:", "Keep-Alive:",
                 "TE:", "Trailer:", "Transfer-Encoding:", "X-Secret:",
@@ -434,7 +539,9 @@ static void run_ws_upstream(void) {
             for (size_t i = 0; i < sizeof(forbidden) / sizeof(forbidden[0]); i++) {
                 if (strstr(buf, forbidden[i])) _exit(40 + (int)i);
             }
-            if (!strstr(buf, "Forwarded: for=127.0.0.1;proto=http;")) _exit(49);
+            if (!strstr(buf, "Forwarded: for=127.0.0.1;proto=http;") &&
+                !strstr(buf, "Forwarded: for=127.0.0.1;proto=https;"))
+                _exit(49);
             if (!strstr(buf, "Sec-WebSocket-Key:") || !strstr(buf, "Upgrade: websocket") ||
                 !strstr(buf, "Connection: Upgrade"))
                 _exit(50);
@@ -460,6 +567,20 @@ static void run_ws_upstream(void) {
                 close(c);
                 continue;
             }
+        } else if (strncmp(buf, "HEAD /dup-clen ", 15) == 0) {
+            while (used < sizeof(buf) - 1 && !strstr(buf, "\r\n\r\n")) {
+                ssize_t n = read(c, buf + used, sizeof(buf) - 1 - used);
+                if (n <= 0) break;
+                used += (size_t)n;
+                buf[used] = 0;
+            }
+            const char *resp = "HTTP/1.1 200 OK\r\n"
+                               "Content-Length: 5\r\n"
+                               "Content-Length: 5\r\n"
+                               "X-Dup: ok\r\n\r\n";
+            (void)!write(c, resp, strlen(resp));
+            close(c);
+            continue;
         } else if (used == 9 && memcmp(buf, "HALFCLOSE", 9) == 0) {
             /* #1868: wait for client half-close FIN propagated via shutdown(SHUT_WR)
              * before replying so the test verifies half-close preservation. */
@@ -634,6 +755,10 @@ static void run_defer_proxy(void) {
 static void run_single_port_proxy(void) {
     cwist_proxy_route("http://front.test:19962", "/api", "http://127.0.0.1:19961", "/v1");
     cwist_proxy_route("http://front.test:19962", "/dead", "http://127.0.0.1:19965", "/");
+    cwist_proxy_route_add_upstream("http://front.test:19962", "/lb", "http://127.0.0.1:19965",
+                                   "/v1", 1);
+    cwist_proxy_route_add_upstream("http://front.test:19962", "/lb", "http://127.0.0.1:19961",
+                                   "/v1", 1);
     cwist_proxy.max_response_bytes = 100000;
     cwist_proxy.workers = 2;
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
@@ -713,14 +838,19 @@ static int status_is(const char *resp, int code) {
     return resp && strncmp(resp, "HTTP/1.1", 8) == 0 && strncmp(resp + 8, want, 5) == 0;
 }
 
-static int has_header_ci(const char *resp, const char *name) {
+static int count_header_ci(const char *resp, const char *name) {
     if (!resp) return 0;
     const char *end = strstr(resp, "\r\n\r\n");
     size_t n = strlen(name);
+    int count = 0;
     for (const char *p = strstr(resp, "\r\n"); p && (!end || p < end); p = strstr(p + 2, "\r\n")) {
-        if (strncasecmp(p + 2, name, n) == 0 && p[2 + n] == ':') return 1;
+        if (strncasecmp(p + 2, name, n) == 0 && p[2 + n] == ':') count++;
     }
-    return 0;
+    return count;
+}
+
+static int has_header_ci(const char *resp, const char *name) {
+    return count_header_ci(resp, name) > 0;
 }
 
 static void test_end_to_end(void) {
@@ -1140,6 +1270,83 @@ static void test_ws_passthrough(void) {
           "chunked upstream body streamed in chunks");
     free(r);
 
+    /* #1920: HTTP/1.0 client receiving chunked and close-delimited upstream responses */
+    r = exchange(WS_PROXY_PORT, "GET /chunked HTTP/1.0\r\nHost: ws.test:19967\r\n\r\n");
+    CHECK(status_is(r, 200), "HTTP/1.0 chunked upstream status 200");
+    CHECK(!has_header_ci(r, "Transfer-Encoding") && has(r, "Content-Length: 11") &&
+              has(r, "\r\n\r\nhello world"),
+          "HTTP/1.0 chunked upstream buffered with full body and Content-Length");
+    free(r);
+
+    r = exchange(WS_PROXY_PORT, "GET /close-delim HTTP/1.0\r\nHost: ws.test:19967\r\n\r\n");
+    CHECK(status_is(r, 200), "HTTP/1.0 close-delimited upstream status 200");
+    CHECK(has(r, "Content-Length: 10") && has(r, "\r\n\r\nclose-body"),
+          "HTTP/1.0 close-delimited upstream returns full body");
+    free(r);
+
+    /* #1920: duplicate identical Content-Length headers collapsed to one */
+    r = exchange(WS_PROXY_PORT,
+                 "GET /dup-clen HTTP/1.1\r\nHost: ws.test:19967\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 200) && count_header_ci(r, "Content-Length") == 1 &&
+              has(r, "\r\n\r\nhello"),
+          "duplicate identical Content-Length collapsed on GET");
+    free(r);
+
+    r = exchange(WS_PROXY_PORT,
+                 "HEAD /dup-clen HTTP/1.1\r\nHost: ws.test:19967\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 200) && count_header_ci(r, "Content-Length") == 1 &&
+              has(r, "Content-Length: 5"),
+          "duplicate identical Content-Length collapsed on HEAD");
+    free(r);
+
+    /* #1920: non-GET WebSocket upgrade must not be rewritten to GET or tunnelled */
+    r = exchange(WS_PROXY_PORT,
+                 "POST / HTTP/1.1\r\nHost: ws.test:19967\r\n"
+                 "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                 "Sec-WebSocket-Version: 13\r\n"
+                 "Content-Length: 4\r\nConnection: close\r\n\r\nbody");
+    CHECK(status_is(r, 501), "POST WebSocket upgrade refused with 501 (not rewritten to GET)");
+    free(r);
+
+    r = exchange(WS_PROXY_PORT,
+                 "PUT / HTTP/1.1\r\nHost: ws.test:19967\r\n"
+                 "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                 "Sec-WebSocket-Version: 13\r\n\r\n");
+    CHECK(status_is(r, 501), "PUT WebSocket upgrade refused with 501");
+    free(r);
+
+    /* #1920: pipelined POST body with immediate disconnect (abort race safety) */
+    {
+        int pfd = connect_port(PROXY_PORT);
+        CHECK(pfd >= 0, "connect for pipelined POST abort test");
+        if (pfd >= 0) {
+            size_t blen = 32768;
+            char *pbody = malloc(blen + 1);
+            memset(pbody, 'A', blen);
+            pbody[blen] = '\0';
+            char hdrs[512];
+            int hlen = snprintf(hdrs, sizeof(hdrs),
+                                "GET /api/echo HTTP/1.1\r\nHost: front.test:19962\r\n\r\n"
+                                "POST /api/echo HTTP/1.1\r\nHost: front.test:19962\r\n"
+                                "Content-Type: text/plain\r\nContent-Length: %zu\r\n\r\n",
+                                blen);
+            (void)!write(pfd, hdrs, (size_t)hlen);
+            (void)!write(pfd, pbody, blen);
+            struct linger lg = {.l_onoff = 1, .l_linger = 0};
+            setsockopt(pfd, SOL_SOCKET, SO_LINGER, &lg, sizeof(lg));
+            close(pfd);
+            free(pbody);
+            usleep(50000);
+            char *probe = exchange(
+                PROXY_PORT,
+                "GET /api/echo HTTP/1.1\r\nHost: front.test:19962\r\nConnection: close\r\n\r\n");
+            CHECK(status_is(probe, 200), "proxy healthy after pipelined POST abort");
+            free(probe);
+        }
+    }
+
     /* CONNECT tunnel passthrough to registered upstream */
     fd = connect_port(WS_PROXY_PORT);
     CHECK(fd >= 0, "connect for CONNECT passthrough");
@@ -1487,6 +1694,138 @@ static void test_ws_upgrade_does_not_block_reactor(void) {
     close(slow_fd);
 }
 
+static void test_lb_and_failover(void) {
+    printf("end-to-end load balancing and passive failover\n");
+    for (int i = 0; i < 4; i++) {
+        char *r = exchange(
+            PROXY_PORT,
+            "GET /lb/echo HTTP/1.1\r\nHost: front.test:19962\r\nConnection: close\r\n\r\n");
+        CHECK(status_is(r, 200) && has(r, "path=/v1/echo"),
+              "LB request succeeds via failover from dead peer to live peer");
+        free(r);
+    }
+}
+
+static void test_h2_upstream(void) {
+    printf("HTTP/2 upstream negotiation\n");
+    char *b = NULL;
+    long st = tls_get(TLS_MIRROR_PORT, "/h2up/ver", "X25519", false, &b);
+    CHECK(st == 200 && has(b, "HTTP/2"),
+          "https:// upstream negotiates HTTP/2 under CWIST_PROXY_UPSTREAM_HTTP_AUTO");
+    free(b);
+}
+
+static SSL *tls_client_connect(SSL_CTX *ctx, int port, int *fd_out) {
+    int fd = connect_port(port);
+    if (fd < 0) return NULL;
+    SSL *ssl = SSL_new(ctx);
+    if (!ssl) {
+        close(fd);
+        return NULL;
+    }
+    SSL_set_fd(ssl, fd);
+    if (SSL_connect(ssl) != 1) {
+        SSL_free(ssl);
+        close(fd);
+        return NULL;
+    }
+    *fd_out = fd;
+    return ssl;
+}
+
+static size_t ssl_read_head(SSL *ssl, char *buf, size_t cap) {
+    size_t len = 0;
+    while (len + 1 < cap) {
+        int n = SSL_read(ssl, buf + len, (int)(cap - 1 - len));
+        if (n <= 0) break;
+        len += (size_t)n;
+        buf[len] = '\0';
+        if (strstr(buf, "\r\n\r\n")) break;
+    }
+    buf[len] = '\0';
+    return len;
+}
+
+static void test_tls_ws_and_connect(void) {
+    printf("TLS HTTP/1.1 WebSocket (wss://) and CONNECT passthrough\n");
+    SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+    CHECK(ctx != NULL, "create client SSL_CTX");
+    if (!ctx) return;
+
+    /* 1. wss:// WebSocket upgrade and bidirectional echo over TLS front. */
+    int fd = -1;
+    SSL *ssl = tls_client_connect(ctx, TLS_TUNNEL_PORT, &fd);
+    CHECK(ssl != NULL, "TLS connect for wss:// passthrough");
+    if (ssl) {
+        static const char req[] =
+            "GET /chat HTTP/1.1\r\n"
+            "Host: tls-ws.test:19980\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n";
+        CHECK(SSL_write(ssl, req, (int)(sizeof(req) - 1)) == (int)(sizeof(req) - 1),
+              "send wss:// upgrade over TLS");
+        char head[1024];
+        ssl_read_head(ssl, head, sizeof(head));
+        CHECK(strncmp(head, "HTTP/1.1 101 ", 13) == 0 &&
+                  strstr(head, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") != NULL,
+              "wss:// front relays 101 Switching Protocols");
+
+        static const char payload[] = "wss-relay-echo-test";
+        CHECK(SSL_write(ssl, payload, (int)(sizeof(payload) - 1)) == (int)(sizeof(payload) - 1),
+              "send wss:// payload over TLS");
+        char echo[128];
+        size_t got = 0;
+        while (got < sizeof(payload) - 1) {
+            int n = SSL_read(ssl, echo + got, (int)(sizeof(payload) - 1 - got));
+            if (n <= 0) break;
+            got += (size_t)n;
+        }
+        echo[got] = '\0';
+        CHECK(got == sizeof(payload) - 1 && strcmp(echo, payload) == 0,
+              "wss:// payload echoed bidirectionally over TLS");
+        SSL_shutdown(ssl);
+        SSL_free(ssl);
+        close(fd);
+    }
+
+    /* 2. CONNECT tunnel over TLS HTTP/1.1 front. */
+    fd = -1;
+    ssl = tls_client_connect(ctx, TLS_TUNNEL_PORT, &fd);
+    CHECK(ssl != NULL, "TLS connect for TLS CONNECT passthrough");
+    if (ssl) {
+        static const char creq[] =
+            "CONNECT tls-ws.test:19980 HTTP/1.1\r\n"
+            "Host: tls-ws.test:19980\r\n\r\n";
+        CHECK(SSL_write(ssl, creq, (int)(sizeof(creq) - 1)) == (int)(sizeof(creq) - 1),
+              "send CONNECT over TLS");
+        char head[512];
+        ssl_read_head(ssl, head, sizeof(head));
+        CHECK(strncmp(head, "HTTP/1.1 200 ", 13) == 0,
+              "TLS CONNECT returns 200 Connection Established");
+
+        static const char cpayload[] = "tls-connect-tunnel-bytes";
+        CHECK(SSL_write(ssl, cpayload, (int)(sizeof(cpayload) - 1)) == (int)(sizeof(cpayload) - 1),
+              "send tunnel bytes over TLS CONNECT");
+        char echo[128];
+        size_t got = 0;
+        while (got < sizeof(cpayload) - 1) {
+            int n = SSL_read(ssl, echo + got, (int)(sizeof(cpayload) - 1 - got));
+            if (n <= 0) break;
+            got += (size_t)n;
+        }
+        echo[got] = '\0';
+        CHECK(got == sizeof(cpayload) - 1 && strcmp(echo, cpayload) == 0,
+              "TLS CONNECT relays bytes bidirectionally");
+        SSL_shutdown(ssl);
+        SSL_free(ssl);
+        close(fd);
+    }
+
+    SSL_CTX_free(ctx);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1494,6 +1833,7 @@ int main(void) {
     test_header_validation();
     test_body_grow();
     test_rules();
+    test_load_balancing_rules();
 
     if (make_cert() != 0) {
         printf("  FAIL could not create a test certificate (openssl CLI)\n");
@@ -1513,11 +1853,14 @@ int main(void) {
     pid_t defpx = spawn(run_defer_proxy);
     pid_t upq = spawn(run_up_pq);
     pid_t ucl = spawn(run_up_classic);
+    pid_t uph2 = spawn(run_up_h2);
+    pid_t tlstun = spawn(run_tls_tunnel_proxy);
     pid_t tm = spawn(run_tls_mirror_proxy);
     pid_t tp = spawn(run_tls_promote_proxy);
     if (wait_port(UPSTREAM_PORT) != 0 || wait_port(PROXY_PORT) != 0 || wait_port(FWD_PORT) != 0 ||
         wait_port(FWD_PORT2) != 0 || wait_port(UP_PQ_PORT) != 0 ||
-        wait_port(UP_CLASSIC_PORT) != 0 || wait_port(TLS_MIRROR_PORT) != 0 ||
+        wait_port(UP_CLASSIC_PORT) != 0 || wait_port(UP_H2_PORT) != 0 ||
+        wait_port(TLS_TUNNEL_PORT) != 0 || wait_port(TLS_MIRROR_PORT) != 0 ||
         wait_port(TLS_PROMOTE_PORT) != 0 || wait_port(WS_UP_PORT) != 0 ||
         wait_port(WS_PROXY_PORT) != 0 || wait_port(WS_PRESERVE_PROXY_PORT) != 0 ||
         wait_port(LIMIT_PROXY_PORT) != 0 || wait_port(WS_STRICT_UP_PORT) != 0 ||
@@ -1526,9 +1869,12 @@ int main(void) {
         g_failures++;
     } else {
         test_end_to_end();
+        test_lb_and_failover();
         test_tls_levels();
+        test_h2_upstream();
         test_h3_front();
         test_ws_passthrough();
+        test_tls_ws_and_connect();
         test_connect_scope();
         test_ws_upgrade_checked();
         test_connect_tunnel_limit();
@@ -1539,6 +1885,8 @@ int main(void) {
     stop_group(lim);
     stop_group(tp);
     stop_group(tm);
+    stop_group(tlstun);
+    stop_group(uph2);
     stop_group(ucl);
     stop_group(upq);
     stop_group(wspp);

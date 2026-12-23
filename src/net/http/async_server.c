@@ -1,4 +1,6 @@
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/io/reactor.h>
 #include <cwist/net/http/http.h>
@@ -95,7 +97,8 @@ static void async_accept_rearm_cb(void *ctx) {
         cwist_reactor_stop(g_reactor);
         return;
     }
-    if (cwist_reactor_add(g_reactor, g_cwist_listen_fd, async_accept_cb, &app, sizeof(app))) {
+    if (cwist_reactor_add(g_reactor, __atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST),
+                          async_accept_cb, &app, sizeof(app))) {
         g_accept_rearm_attempt = 0;
         return;
     }
@@ -325,8 +328,6 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
     }
 #endif
 
-    __atomic_store_n(&g_cwist_listen_fd, server_fd, __ATOMIC_SEQ_CST);
-
     g_reactor = cwist_reactor_create();
     if (!g_reactor) {
         fprintf(stderr, "[async] Failed to create reactor\n");
@@ -354,6 +355,8 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
             cwist_http_pool_destroy();
             return err;
         }
+
+    int prev_listen_fd = __atomic_exchange_n(&g_cwist_listen_fd, server_fd, __ATOMIC_SEQ_CST);
 #if defined(__linux__)
     cwist_sqpoll_ring_t sq_probe;
     if (cwist_io_uring_init_sqpoll(&sq_probe, 64, 1000) == 0) {
@@ -364,6 +367,12 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
     printf("[io_uring/kqueue/epoll] Reactor started for C1M scale.\n");
 
     cwist_reactor_run(g_reactor);
+
+    if (prev_listen_fd != server_fd) {
+        int expected = server_fd;
+        __atomic_compare_exchange_n(&g_cwist_listen_fd, &expected, -1, false, __ATOMIC_SEQ_CST,
+                                    __ATOMIC_SEQ_CST);
+    }
 
     cwist_reactor_destroy(g_reactor);
     g_reactor = NULL;

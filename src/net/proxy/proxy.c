@@ -13,6 +13,7 @@
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/net/http/async.h>
 #include <cwist/net/http/http.h>
+#include <cwist/net/http/https.h>
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/shutdown.h>
 #include <cwist/sys/job/scheduler.h>
@@ -54,27 +55,51 @@
 #define PROXY_QUEUE_CAPACITY 4096
 #define PROXY_MAX_CONN_TOKENS 16
 #define PROXY_MAX_FRONT_APPS CWIST_MULTIPORT_MAX_PORTS
+#define PROXY_DEFAULT_HEALTH_COOLDOWN_MS 10000
+#define PROXY_DEFAULT_HEALTH_FAIL_THRESHOLD 1U
+#define PROXY_DEFAULT_HEALTH_CHECK_INTERVAL_MS 5000
+#define PROXY_MAX_UPSTREAM_WEIGHT 10000U
 /* Upstream group list when post-quantum key exchange is required. One name
  * both OpenSSL 3.5+ and BoringSSL builds of libcurl understand. */
 #define PROXY_PQ_GROUPS "X25519MLKEM768"
 
-#define PROXY_DEFAULTS                                       \
-    {.h2_enabled = false,                                    \
-     .h3_enabled = false,                                    \
-     .http_auto_promote = false,                             \
-     .cert_path = NULL,                                      \
-     .key_path = NULL,                                       \
-     .preserve_host = false,                                 \
-     .connect_timeout_ms = PROXY_DEFAULT_CONNECT_TIMEOUT_MS, \
-     .timeout_ms = PROXY_DEFAULT_TIMEOUT_MS,                 \
-     .max_response_bytes = PROXY_DEFAULT_MAX_RESPONSE,       \
-     .workers = PROXY_DEFAULT_WORKERS,                       \
-     .tls_auto_promote = false,                              \
-     .upstream_ca_path = NULL}
+#define PROXY_DEFAULTS                                                     \
+    {.h2_enabled = false,                                                  \
+     .h3_enabled = false,                                                  \
+     .http_auto_promote = false,                                           \
+     .cert_path = NULL,                                                    \
+     .key_path = NULL,                                                     \
+     .preserve_host = false,                                               \
+     .connect_timeout_ms = PROXY_DEFAULT_CONNECT_TIMEOUT_MS,               \
+     .timeout_ms = PROXY_DEFAULT_TIMEOUT_MS,                               \
+     .max_response_bytes = PROXY_DEFAULT_MAX_RESPONSE,                     \
+     .workers = PROXY_DEFAULT_WORKERS,                                     \
+     .tls_auto_promote = false,                                            \
+     .upstream_ca_path = NULL,                                             \
+     .upstream_http_version = CWIST_PROXY_UPSTREAM_HTTP_AUTO,              \
+     .health_cooldown_ms = PROXY_DEFAULT_HEALTH_COOLDOWN_MS,               \
+     .health_fail_threshold = PROXY_DEFAULT_HEALTH_FAIL_THRESHOLD,         \
+     .health_check_path = NULL,                                            \
+     .health_check_interval_ms = PROXY_DEFAULT_HEALTH_CHECK_INTERVAL_MS}
 
 cwist_proxy_config cwist_proxy = PROXY_DEFAULTS;
 
+static uint64_t proxy_monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
 /* --- Rule table ------------------------------------------------------------ */
+
+typedef struct proxy_upstream {
+    char *target_base;   /* "http://host:port" or "https://host:port" */
+    char *target_prefix; /* "" for "/", else "/v1" (no trailing slash) */
+    unsigned int weight; /* >= 1 */
+    _Atomic unsigned int consecutive_failures;
+    _Atomic uint64_t unhealthy_until_ms;
+    _Atomic bool active_unhealthy;
+} proxy_upstream;
 
 typedef struct proxy_rule {
     unsigned short port; /* origin port (explicit or the scheme default) */
@@ -83,8 +108,10 @@ typedef struct proxy_rule {
     char *host;          /* lowercase origin host; NULL only when any_host */
     char *prefix;        /* "/" or "/a/b" (no trailing slash) */
     size_t prefix_len;
-    char *target_base;   /* "http://host:port" */
-    char *target_prefix; /* "" for "/", else "/v1" (no trailing slash) */
+    proxy_upstream *upstreams;
+    size_t upstream_count;
+    _Atomic size_t rr_cursor;
+    size_t total_weight;
 } proxy_rule;
 
 static pthread_mutex_t g_proxy_rules_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -112,11 +139,22 @@ static char *proxy_strndup(const char *s, size_t n) {
     return out;
 }
 
+static void proxy_upstream_free(proxy_upstream *u) {
+    if (!u) return;
+    cwist_free(u->target_base);
+    cwist_free(u->target_prefix);
+    memset(u, 0, sizeof(*u));
+}
+
 static void proxy_rule_free(proxy_rule *r) {
     cwist_free(r->host);
     cwist_free(r->prefix);
-    cwist_free(r->target_base);
-    cwist_free(r->target_prefix);
+    if (r->upstreams) {
+        for (size_t i = 0; i < r->upstream_count; i++) {
+            proxy_upstream_free(&r->upstreams[i]);
+        }
+        cwist_free(r->upstreams);
+    }
     memset(r, 0, sizeof(*r));
 }
 
@@ -226,21 +264,37 @@ static char *proxy_normalize_route(const char *route) {
 }
 
 static cwist_error_t proxy_add_rule(proxy_rule r, const char *origin_route, const char *target,
-                                    const char *target_route) {
+                                    const char *target_route, bool allow_append,
+                                    unsigned int weight) {
+    if (weight == 0) weight = 1;
+    if (weight > PROXY_MAX_UPSTREAM_WEIGHT) {
+        proxy_rule_free(&r);
+        return proxy_result(-1);
+    }
     r.prefix = proxy_normalize_route(origin_route);
-    r.target_base = proxy_parse_target(target);
+    char *target_base = proxy_parse_target(target);
     char *tp = proxy_normalize_route(target_route);
-    if (!r.prefix || !r.target_base || !tp) {
+    if (!r.prefix || !target_base || !tp) {
+        cwist_free(target_base);
         cwist_free(tp);
         proxy_rule_free(&r);
         return proxy_result(-1);
     }
     r.prefix_len = strlen(r.prefix);
     if (strcmp(tp, "/") == 0) tp[0] = '\0';
-    r.target_prefix = tp;
+
+    proxy_upstream up;
+    memset(&up, 0, sizeof(up));
+    up.target_base = target_base;
+    up.target_prefix = tp;
+    up.weight = weight;
+    atomic_init(&up.consecutive_failures, 0);
+    atomic_init(&up.unhealthy_until_ms, 0);
+    atomic_init(&up.active_unhealthy, false);
 
     pthread_mutex_lock(&g_proxy_rules_mu);
     int16_t rc = 0;
+    proxy_rule *existing = NULL;
     if (g_proxy_started) {
         rc = -1;
     } else {
@@ -255,30 +309,68 @@ static cwist_error_t proxy_add_rule(proxy_rule r, const char *origin_route, cons
                 break;
             }
             if (same_host && strcmp(o->prefix, r.prefix) == 0) {
-                rc = -1;
+                if (allow_append) {
+                    existing = o;
+                } else {
+                    rc = -1;
+                }
                 break;
             }
         }
     }
-    if (rc == 0) {
-        proxy_rule *grown = (proxy_rule *)cwist_realloc(g_proxy_rules, (g_proxy_rule_count + 1) *
-                                                                           sizeof(proxy_rule));
-        if (!grown) {
+    if (rc == 0 && existing) {
+        proxy_upstream *grown_up = (proxy_upstream *)cwist_realloc(
+            existing->upstreams, (existing->upstream_count + 1) * sizeof(proxy_upstream));
+        if (!grown_up) {
             rc = -1;
         } else {
             if (cwist_full_gc_enabled()) {
-                if (r.host) cwist_gc_scope_disown(r.host);
-                cwist_gc_scope_disown(r.prefix);
-                cwist_gc_scope_disown(r.target_base);
-                cwist_gc_scope_disown(r.target_prefix);
-                cwist_gc_scope_disown(grown);
+                cwist_gc_scope_disown(up.target_base);
+                cwist_gc_scope_disown(up.target_prefix);
+                cwist_gc_scope_disown(grown_up);
             }
-            g_proxy_rules = grown;
-            g_proxy_rules[g_proxy_rule_count++] = r;
+            existing->upstreams = grown_up;
+            existing->upstreams[existing->upstream_count++] = up;
+            existing->total_weight += up.weight;
+        }
+        pthread_mutex_unlock(&g_proxy_rules_mu);
+        proxy_rule_free(&r);
+        if (rc != 0) proxy_upstream_free(&up);
+        return proxy_result(rc);
+    }
+    if (rc == 0) {
+        proxy_upstream *ups = (proxy_upstream *)cwist_alloc(sizeof(proxy_upstream));
+        if (!ups) {
+            rc = -1;
+        } else {
+            ups[0] = up;
+            r.upstreams = ups;
+            r.upstream_count = 1;
+            atomic_init(&r.rr_cursor, 0);
+            r.total_weight = up.weight;
+            proxy_rule *grown = (proxy_rule *)cwist_realloc(
+                g_proxy_rules, (g_proxy_rule_count + 1) * sizeof(proxy_rule));
+            if (!grown) {
+                rc = -1;
+            } else {
+                if (cwist_full_gc_enabled()) {
+                    if (r.host) cwist_gc_scope_disown(r.host);
+                    cwist_gc_scope_disown(r.prefix);
+                    cwist_gc_scope_disown(up.target_base);
+                    cwist_gc_scope_disown(up.target_prefix);
+                    cwist_gc_scope_disown(ups);
+                    cwist_gc_scope_disown(grown);
+                }
+                g_proxy_rules = grown;
+                g_proxy_rules[g_proxy_rule_count++] = r;
+            }
         }
     }
     pthread_mutex_unlock(&g_proxy_rules_mu);
-    if (rc != 0) proxy_rule_free(&r);
+    if (rc != 0) {
+        if (!r.upstreams) proxy_upstream_free(&up);
+        proxy_rule_free(&r);
+    }
     return proxy_result(rc);
 }
 
@@ -290,7 +382,19 @@ cwist_error_t cwist_proxy_route(const char *origin, const char *origin_route, co
     if (!proxy_parse_authority(origin, true, &r.tls, &r.host, &r.port, NULL, NULL)) {
         return proxy_result(-1);
     }
-    return proxy_add_rule(r, origin_route, target, target_route);
+    return proxy_add_rule(r, origin_route, target, target_route, false, 1);
+}
+
+cwist_error_t cwist_proxy_route_add_upstream(const char *origin, const char *origin_route,
+                                             const char *target, const char *target_route,
+                                             unsigned int weight) {
+    if (!origin || !origin_route || !target || !target_route) return proxy_result(-1);
+    proxy_rule r;
+    memset(&r, 0, sizeof(r));
+    if (!proxy_parse_authority(origin, true, &r.tls, &r.host, &r.port, NULL, NULL)) {
+        return proxy_result(-1);
+    }
+    return proxy_add_rule(r, origin_route, target, target_route, true, weight);
 }
 
 cwist_error_t cwist_proxy_port_forward(unsigned short origin_port, unsigned short target_port) {
@@ -301,7 +405,7 @@ cwist_error_t cwist_proxy_port_forward(unsigned short origin_port, unsigned shor
     memset(&r, 0, sizeof(r));
     r.port = origin_port;
     r.any_host = true;
-    return proxy_add_rule(r, "/", target, "/");
+    return proxy_add_rule(r, "/", target, "/", false, 1);
 }
 
 static cwist_error_t proxy_transport_register(int transport, unsigned short origin_port,
@@ -377,16 +481,17 @@ static bool proxy_prefix_matches(const proxy_rule *r, const char *path) {
 }
 
 /*
- * Caller holds no lock: rules are frozen once g_proxy_started is set.
+ * Caller holds g_proxy_rules_mu or rules are frozen once g_proxy_started is set.
  * On no match, *status_out is 421 when no origin on @p port is the addressed
  * one, or 404 when the origin matches but no route prefix does.
  */
-static const proxy_rule *proxy_find_rule(unsigned short port, const char *host, const char *path,
-                                         int *status_out) {
-    const proxy_rule *best = NULL;
+static proxy_rule *proxy_find_rule(unsigned short port, const char *host, const char *path,
+                                   int *status_out, size_t *rule_idx_out) {
+    proxy_rule *best = NULL;
+    size_t best_idx = 0;
     bool origin_seen = false;
     for (size_t i = 0; i < g_proxy_rule_count; i++) {
-        const proxy_rule *r = &g_proxy_rules[i];
+        proxy_rule *r = &g_proxy_rules[i];
         if (r->port != port || !proxy_origin_matches(r, host)) continue;
         origin_seen = true;
         if (!proxy_prefix_matches(r, path)) continue;
@@ -394,27 +499,80 @@ static const proxy_rule *proxy_find_rule(unsigned short port, const char *host, 
         if (!best || r->prefix_len > best->prefix_len ||
             (r->prefix_len == best->prefix_len && !r->any_host && best->any_host)) {
             best = r;
+            best_idx = i;
         }
     }
     if (!best && status_out) {
         *status_out = origin_seen ? CWIST_HTTP_NOT_FOUND : CWIST_HTTP_MISDIRECTED_REQUEST;
     }
+    if (best && rule_idx_out) *rule_idx_out = best_idx;
     return best;
 }
 
-static char *proxy_build_url(const proxy_rule *r, const char *path, const char *query) {
+static bool proxy_upstream_is_healthy(const proxy_upstream *u, uint64_t now_ms) {
+    if (atomic_load_explicit(&u->active_unhealthy, memory_order_acquire)) return false;
+    uint64_t until = atomic_load_explicit(&u->unhealthy_until_ms, memory_order_acquire);
+    return until == 0 || now_ms >= until;
+}
+
+static void proxy_upstream_record_success(proxy_upstream *u) {
+    if (!u) return;
+    atomic_store_explicit(&u->consecutive_failures, 0, memory_order_relaxed);
+    atomic_store_explicit(&u->unhealthy_until_ms, 0, memory_order_release);
+}
+
+static void proxy_upstream_record_failure(proxy_upstream *u) {
+    if (!u) return;
+    unsigned int thresh =
+        g_proxy_cfg.health_fail_threshold ? g_proxy_cfg.health_fail_threshold : 1U;
+    unsigned int fails =
+        atomic_fetch_add_explicit(&u->consecutive_failures, 1, memory_order_relaxed) + 1U;
+    if (fails >= thresh) {
+        int cooldown = g_proxy_cfg.health_cooldown_ms > 0 ? g_proxy_cfg.health_cooldown_ms
+                                                          : PROXY_DEFAULT_HEALTH_COOLDOWN_MS;
+        uint64_t until = proxy_monotonic_ms() + (uint64_t)cooldown;
+        atomic_store_explicit(&u->unhealthy_until_ms, until, memory_order_release);
+    }
+}
+
+static size_t proxy_rule_pick_upstream(proxy_rule *r, size_t start_override, bool use_rr) {
+    if (!r || r->upstream_count <= 1) return 0;
+    uint64_t now = proxy_monotonic_ms();
+    size_t start_idx = 0;
+    if (use_rr && r->total_weight > 0) {
+        size_t slot =
+            atomic_fetch_add_explicit(&r->rr_cursor, 1, memory_order_relaxed) % r->total_weight;
+        for (size_t i = 0; i < r->upstream_count; i++) {
+            if (slot < r->upstreams[i].weight) {
+                start_idx = i;
+                break;
+            }
+            slot -= r->upstreams[i].weight;
+        }
+    } else {
+        start_idx = start_override % r->upstream_count;
+    }
+    for (size_t k = 0; k < r->upstream_count; k++) {
+        size_t idx = (start_idx + k) % r->upstream_count;
+        if (proxy_upstream_is_healthy(&r->upstreams[idx], now)) return idx;
+    }
+    return start_idx; /* all unhealthy: best-effort fallback */
+}
+
+static char *proxy_build_url_for(const proxy_rule *r, const proxy_upstream *u, const char *path,
+                                 const char *query) {
     const char *rest = (r->prefix_len == 1) ? path : path + r->prefix_len;
-    size_t blen = strlen(r->target_base);
-    size_t tlen = strlen(r->target_prefix);
+    size_t blen = strlen(u->target_base);
+    size_t tlen = strlen(u->target_prefix);
     size_t rlen = strlen(rest);
     size_t qlen = (query && query[0]) ? strlen(query) : 0;
     size_t total = blen + tlen + rlen + 1 + (qlen ? qlen + 1 : 0);
     char *url = (char *)cwist_alloc(total + 1);
     if (!url) return NULL;
     size_t off = 0;
-    memcpy(url + off, r->target_base, blen);
+    memcpy(url + off, u->target_base, blen);
     off += blen;
-    memcpy(url + off, r->target_prefix, tlen);
+    memcpy(url + off, u->target_prefix, tlen);
     off += tlen;
     memcpy(url + off, rest, rlen);
     off += rlen;
@@ -428,17 +586,52 @@ static char *proxy_build_url(const proxy_rule *r, const char *path, const char *
     return url;
 }
 
-char *cwist_proxy_resolve_url(unsigned short port, const char *host, const char *path,
-                              const char *query, int *status_out) {
+static char *proxy_resolve_rule_and_url(unsigned short port, const char *host, const char *path,
+                                        const char *query, int *status_out, size_t *rule_idx_out,
+                                        size_t *upstream_idx_out) {
     if (status_out) *status_out = CWIST_HTTP_BAD_REQUEST;
     if (!path || !cwist_proxy_path_is_safe(path) || !cwist_proxy_query_is_safe(query)) {
         return NULL;
     }
     pthread_mutex_lock(&g_proxy_rules_mu);
-    const proxy_rule *r = proxy_find_rule(port, host, path, status_out);
-    char *url = r ? proxy_build_url(r, path, query) : NULL;
+    size_t ridx = 0;
+    proxy_rule *r = proxy_find_rule(port, host, path, status_out, &ridx);
+    char *url = NULL;
+    if (r && r->upstream_count > 0) {
+        size_t uidx = proxy_rule_pick_upstream(r, 0, true);
+        url = proxy_build_url_for(r, &r->upstreams[uidx], path, query);
+        if (rule_idx_out) *rule_idx_out = ridx;
+        if (upstream_idx_out) *upstream_idx_out = uidx;
+    }
     pthread_mutex_unlock(&g_proxy_rules_mu);
     return url;
+}
+
+char *cwist_proxy_resolve_url(unsigned short port, const char *host, const char *path,
+                              const char *query, int *status_out) {
+    return proxy_resolve_rule_and_url(port, host, path, query, status_out, NULL, NULL);
+}
+
+void cwist_proxy_test_record_upstream_result(unsigned short port, const char *host,
+                                             const char *path, const char *target_base, bool ok) {
+    if (!path || !target_base) return;
+    pthread_mutex_lock(&g_proxy_rules_mu);
+    proxy_rule *r = proxy_find_rule(port, host, path, NULL, NULL);
+    if (r) {
+        for (size_t i = 0; i < r->upstream_count; i++) {
+            if (strcmp(r->upstreams[i].target_base, target_base) == 0) {
+                if (ok) {
+                    proxy_upstream_record_success(&r->upstreams[i]);
+                    atomic_store_explicit(&r->upstreams[i].active_unhealthy, false,
+                                          memory_order_release);
+                } else {
+                    proxy_upstream_record_failure(&r->upstreams[i]);
+                }
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_proxy_rules_mu);
 }
 
 /*
@@ -451,10 +644,20 @@ char *cwist_proxy_resolve_url(unsigned short port, const char *host, const char 
 static char *proxy_resolve_connect_url(unsigned short port, const char *host, int *status_out) {
     *status_out = CWIST_HTTP_BAD_REQUEST;
     pthread_mutex_lock(&g_proxy_rules_mu);
-    const proxy_rule *r = proxy_find_rule(port, host, "/", status_out);
-    if (r && (r->prefix_len != 1 || r->target_prefix[0] != '\0')) r = NULL;
+    proxy_rule *r = proxy_find_rule(port, host, "/", status_out, NULL);
+    char *url = NULL;
+    if (r && r->upstream_count > 0) {
+        size_t uidx = proxy_rule_pick_upstream(r, 0, true);
+        const proxy_upstream *u = &r->upstreams[uidx];
+        if (r->prefix_len == 1 && u->target_prefix[0] == '\0') {
+            url = proxy_build_url_for(r, u, "/", NULL);
+        } else {
+            r = NULL;
+        }
+    } else {
+        r = NULL;
+    }
     if (!r && *status_out != CWIST_HTTP_MISDIRECTED_REQUEST) *status_out = CWIST_HTTP_FORBIDDEN;
-    char *url = r ? proxy_build_url(r, "/", NULL) : NULL;
     pthread_mutex_unlock(&g_proxy_rules_mu);
     return url;
 }
@@ -601,22 +804,32 @@ static const char *const k_proxy_req_drop[] = {"host",
 typedef struct proxy_job {
     cwist_async *async;
     char *url;
+    char *req_path;  /* owned copy for multi-upstream failover URL rebuild */
+    char *req_query; /* optional owned copy for failover URL rebuild */
+    bool has_rule;
+    size_t rule_idx;
+    size_t upstream_idx;
     const char *method; /* static string */
     bool head;
     bool http10;
     struct curl_slist *headers;
-    const char *body; /* borrowed from req->body->data; req outlives proxy_execute */
+    char *body; /* owned copy of req->body->data; disowned before worker submit */
     size_t body_len;
     unsigned short front_port;
     bool front_h3;
     /* Upstream TLS floor, derived from the front connection (https targets only). */
     long upstream_tls_min; /* CURL_SSLVERSION_* or CURL_SSLVERSION_DEFAULT */
     bool upstream_pq_only; /* offer only hybrid post-quantum key exchange */
+    uint16_t front_tls_version;
+    bool front_tls_pq;
 } proxy_job;
 
 static void proxy_job_free(proxy_job *job) {
     if (!job) return;
     cwist_free(job->url);
+    cwist_free(job->req_path);
+    cwist_free(job->req_query);
+    cwist_free(job->body);
     curl_slist_free_all(job->headers);
     cwist_free(job);
 }
@@ -684,11 +897,15 @@ static bool proxy_prepare_response(proxy_upstream_res *u, proxy_job *job, cwist_
     cwist_http_header_free_all(res->headers);
     res->headers = NULL;
     res->status_code = (cwist_http_status_t)u->status;
+    bool clen_emitted = false;
     for (cwist_http_header_node *h = u->headers; h; h = h->next) {
         const char *k = h->key->data;
         if (proxy_in_list(k_proxy_hop_by_hop, k) || proxy_in_tokens(&tokens, k)) continue;
         if (strcasecmp(k, "alt-svc") == 0) continue;
-        if (!keep_clen && strcasecmp(k, "content-length") == 0) continue;
+        if (strcasecmp(k, "content-length") == 0) {
+            if (!keep_clen || clen_emitted) continue;
+            clen_emitted = true;
+        }
         cwist_http_header_add(&res->headers, k, h->value->data);
     }
     cwist_http_header_free_all(u->headers);
@@ -708,14 +925,19 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
             u->status >= 200 && u->status <= 999) {
             u->bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(u->status) || u->job->head;
             bool fixed_clen = !u->bodyless && u->has_clen && !u->has_te;
+            if (u->job->http10 && !u->bodyless && !fixed_clen) {
+                /* HTTP/1.0 cannot use chunked framing, and non-chunked async
+                 * streaming synthesizes Content-Length: 0 without a fixed
+                 * Content-Length. Buffer the response so HTTP/1.0 emits the
+                 * full body and accurate Content-Length. */
+                u->can_stream = false;
+                return n;
+            }
             u->stream_chunked = !u->bodyless && !fixed_clen && !u->job->http10;
             bool keep_clen = u->job->head || u->status == 304 || fixed_clen;
             if (!proxy_prepare_response(u, u->job, u->res, keep_clen)) {
                 u->bad_header = true;
                 return 0;
-            }
-            if (u->job->http10 && !u->bodyless && !fixed_clen) {
-                u->res->keep_alive = false;
             }
             if (!cwist_async_stream_start(u->job->async, u->res, u->stream_chunked)) {
                 u->stream_error = true;
@@ -781,6 +1003,7 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
     if (!cwist_proxy_header_name_ok(name) || !cwist_proxy_header_value_ok(value)) {
         u->bad_header = true;
     } else {
+        bool skip_add = false;
         if (strcasecmp(name, "content-length") == 0) {
             size_t clen = 0;
             bool skip_body_limit =
@@ -792,13 +1015,14 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
                 cwist_free(value);
                 return 0;
             } else {
+                if (u->has_clen) skip_add = true; /* collapse identical duplicates (RFC 9110 section 8.6) */
                 u->has_clen = true;
                 u->clen = clen;
             }
         } else if (strcasecmp(name, "transfer-encoding") == 0) {
             u->has_te = true;
         }
-        if (!u->bad_header) cwist_http_header_add(&u->headers, name, value);
+        if (!u->bad_header && !skip_add) cwist_http_header_add(&u->headers, name, value);
     }
     cwist_free(value);
     return n;
@@ -837,7 +1061,8 @@ static size_t proxy_upstream_write_cb(void *data, size_t size, size_t nmemb, voi
         return 0; /* aborts the transfer */
     }
     if (u->stream_started) {
-        if (!u->bodyless && !u->stream_chunked && u->len + n > u->clen) {
+        if (!u->bodyless && !u->stream_chunked && u->has_clen && !u->has_te &&
+            u->len + n > u->clen) {
             u->stream_error = true;
             return 0;
         }
@@ -927,6 +1152,36 @@ static void proxy_curl_thread_cleanup_self(void) {
     }
 }
 
+static long proxy_upstream_http_version_for(const char *url) {
+    if (g_proxy_cfg.upstream_http_version == CWIST_PROXY_UPSTREAM_HTTP2_PRIOR) {
+        return (long)CURL_HTTP_VERSION_2_PRIOR_KNOWLEDGE;
+    }
+    if (g_proxy_cfg.upstream_http_version == CWIST_PROXY_UPSTREAM_HTTP_AUTO && url &&
+        strncmp(url, "https://", 8) == 0) {
+        return (long)CURL_HTTP_VERSION_2TLS;
+    }
+    return (long)CURL_HTTP_VERSION_1_1;
+}
+
+static void proxy_compute_upstream_tls_for_url(const char *url, uint16_t front_tls_version,
+                                               bool front_tls_pq, long *tls_min_out,
+                                               bool *pq_only_out) {
+    *tls_min_out = CURL_SSLVERSION_DEFAULT;
+    *pq_only_out = false;
+    if (!url || strncmp(url, "https://", 8) != 0) return;
+    if (g_proxy_cfg.tls_auto_promote) {
+        *tls_min_out = CURL_SSLVERSION_TLSv1_3;
+        *pq_only_out = true;
+        return;
+    }
+    if (front_tls_version >= 0x0304) {
+        *tls_min_out = CURL_SSLVERSION_TLSv1_3;
+    } else if (front_tls_version == 0x0303) {
+        *tls_min_out = CURL_SSLVERSION_TLSv1_2;
+    }
+    *pq_only_out = front_tls_pq;
+}
+
 /* Run the upstream exchange and write the outcome into @p res. */
 static void proxy_execute(proxy_job *job, cwist_http_response *res) {
     CURL *curl = proxy_curl_thread_get();
@@ -934,73 +1189,126 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
         proxy_set_text(res, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
         return;
     }
-    curl_easy_reset(curl);
+
+    proxy_rule *rule = NULL;
+    size_t max_attempts = 1;
+    if (job->has_rule && job->rule_idx < g_proxy_rule_count) {
+        rule = &g_proxy_rules[job->rule_idx];
+        if (rule->upstream_count > 1 && job->req_path) {
+            max_attempts = rule->upstream_count < 4 ? rule->upstream_count : 4;
+        }
+    }
+
+    size_t cur_up_idx = job->upstream_idx;
+    char *cur_url = job->url;
+    char *owned_retry_url = NULL;
+    long cur_tls_min = job->upstream_tls_min;
+    bool cur_pq_only = job->upstream_pq_only;
 
     proxy_upstream_res u;
     memset(&u, 0, sizeof(u));
-    u.max = g_proxy_cfg.max_response_bytes;
-    u.can_stream = cwist_async_can_stream(job->async);
-    u.job = job;
-    u.res = res;
+    CURLcode cc = CURLE_FAILED_INIT;
 
-    proxy_req_stream rstream = {
-        .data = job->body ? job->body : "",
-        .len = job->body_len,
-        .off = 0,
-    };
+    for (size_t attempt = 0; attempt < max_attempts; attempt++) {
+        curl_easy_reset(curl);
 
-    curl_easy_setopt(curl, CURLOPT_URL, job->url);
+        memset(&u, 0, sizeof(u));
+        u.max = g_proxy_cfg.max_response_bytes;
+        u.can_stream = cwist_async_can_stream(job->async);
+        u.job = job;
+        u.res = res;
+
+        proxy_req_stream rstream = {
+            .data = job->body ? job->body : "",
+            .len = job->body_len,
+            .off = 0,
+        };
+
+        curl_easy_setopt(curl, CURLOPT_URL, cur_url);
 #if LIBCURL_VERSION_NUM >= 0x075500 /* CURLOPT_PROTOCOLS_STR is an enum, not a macro */
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+        curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
 #else
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+        curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
 #endif
-    curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, (long)g_proxy_cfg.connect_timeout_ms);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)g_proxy_cfg.timeout_ms);
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, job->headers);
-    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxy_upstream_header_cb);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &u);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxy_upstream_write_cb);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &u);
-    curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)g_proxy_cfg.max_response_bytes);
-    if (job->upstream_tls_min != CURL_SSLVERSION_DEFAULT) {
-        curl_easy_setopt(curl, CURLOPT_SSLVERSION, job->upstream_tls_min);
-    }
-    if (job->upstream_pq_only) {
-        /* Only hybrid groups on offer: an upstream without them fails the
-         * handshake (502) instead of silently downgrading key exchange. */
-        curl_easy_setopt(curl, CURLOPT_SSL_EC_CURVES, PROXY_PQ_GROUPS);
-    }
-    if (g_proxy_cfg.upstream_ca_path) {
-        curl_easy_setopt(curl, CURLOPT_CAINFO, g_proxy_cfg.upstream_ca_path);
-    }
-    if (job->head) {
-        curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
-    } else if (job->body_len > 0 || strcmp(job->method, "POST") == 0 ||
-               strcmp(job->method, "PUT") == 0 || strcmp(job->method, "PATCH") == 0) {
-        curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
-        curl_easy_setopt(curl, CURLOPT_READFUNCTION, proxy_upstream_read_cb);
-        curl_easy_setopt(curl, CURLOPT_READDATA, &rstream);
-        curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, (curl_off_t)job->body_len);
-        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, job->method);
-    } else if (strcmp(job->method, "GET") != 0) {
-        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, job->method);
+        curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, proxy_upstream_http_version_for(cur_url));
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, (long)g_proxy_cfg.connect_timeout_ms);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)g_proxy_cfg.timeout_ms);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, job->headers);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxy_upstream_header_cb);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &u);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxy_upstream_write_cb);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &u);
+        curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
+                         (curl_off_t)g_proxy_cfg.max_response_bytes);
+        if (cur_tls_min != CURL_SSLVERSION_DEFAULT) {
+            curl_easy_setopt(curl, CURLOPT_SSLVERSION, cur_tls_min);
+        }
+        if (cur_pq_only) {
+            /* Only hybrid groups on offer: an upstream without them fails the
+             * handshake (502) instead of silently downgrading key exchange. */
+            curl_easy_setopt(curl, CURLOPT_SSL_EC_CURVES, PROXY_PQ_GROUPS);
+        }
+        if (g_proxy_cfg.upstream_ca_path) {
+            curl_easy_setopt(curl, CURLOPT_CAINFO, g_proxy_cfg.upstream_ca_path);
+        }
+        if (job->head) {
+            curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+        } else if (job->body_len > 0 || strcmp(job->method, "POST") == 0 ||
+                   strcmp(job->method, "PUT") == 0 || strcmp(job->method, "PATCH") == 0) {
+            curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
+            curl_easy_setopt(curl, CURLOPT_READFUNCTION, proxy_upstream_read_cb);
+            curl_easy_setopt(curl, CURLOPT_READDATA, &rstream);
+            curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, (curl_off_t)job->body_len);
+            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, job->method);
+        } else if (strcmp(job->method, "GET") != 0) {
+            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, job->method);
+        }
+
+        cc = curl_easy_perform(curl);
+        /* Drop references to job/stack state before the handle is reused. */
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, NULL);
+        curl_easy_setopt(curl, CURLOPT_READDATA, NULL);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, NULL);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, NULL);
+
+        if (rule && cur_up_idx < rule->upstream_count) {
+            if (cc == CURLE_OK && !u.bad_header && u.status >= 200 && u.status <= 999) {
+                proxy_upstream_record_success(&rule->upstreams[cur_up_idx]);
+            } else if (cc != CURLE_OK) {
+                proxy_upstream_record_failure(&rule->upstreams[cur_up_idx]);
+            }
+        }
+
+        if (cwist_async_is_streamed(job->async)) break;
+        if (cc == CURLE_OK) break;
+        if (!rule || attempt + 1 >= max_attempts) break;
+
+        /* Transport failure before any bytes streamed to client: fail over to
+         * the next healthy peer on this route. */
+        size_t next_idx = proxy_rule_pick_upstream(rule, cur_up_idx + 1, false);
+        if (next_idx == cur_up_idx) break;
+        char *next_url =
+            proxy_build_url_for(rule, &rule->upstreams[next_idx], job->req_path, job->req_query);
+        if (!next_url) break;
+        cwist_http_header_free_all(u.headers);
+        cwist_free(u.body);
+        cwist_free(owned_retry_url);
+        owned_retry_url = next_url;
+        cur_url = owned_retry_url;
+        cur_up_idx = next_idx;
+        proxy_compute_upstream_tls_for_url(cur_url, job->front_tls_version, job->front_tls_pq,
+                                           &cur_tls_min, &cur_pq_only);
     }
 
-    CURLcode cc = curl_easy_perform(curl);
-    /* Drop references to job/stack state before the handle is reused. */
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, NULL);
-    curl_easy_setopt(curl, CURLOPT_READDATA, NULL);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, NULL);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, NULL);
+    cwist_free(owned_retry_url);
 
     if (cwist_async_is_streamed(job->async)) {
         bool ok = (cc == CURLE_OK) && !u.too_big && !u.bad_header && !u.stream_error &&
-                  u.stream_started && (u.bodyless || u.stream_chunked || u.len == u.clen);
+                  u.stream_started &&
+                  (u.bodyless || u.stream_chunked || !u.has_clen || u.has_te || u.len == u.clen);
         cwist_http_header_free_all(u.headers);
         cwist_free(u.body);
         cwist_async_stream_finish(job->async, ok, ok && u.stream_chunked);
@@ -1236,25 +1544,20 @@ static bool proxy_peer_ip(int fd, char *out, size_t cap) {
  * post-quantum key exchange regardless of the client.
  */
 static void proxy_set_upstream_tls(cwist_http_request *req, proxy_job *job) {
-    job->upstream_tls_min = CURL_SSLVERSION_DEFAULT;
-    job->upstream_pq_only = false;
-    if (strncmp(job->url, "https://", 8) != 0) return;
-    if (g_proxy_cfg.tls_auto_promote) {
-        job->upstream_tls_min = CURL_SSLVERSION_TLSv1_3;
-        job->upstream_pq_only = true;
-        return;
-    }
+    job->front_tls_version = 0;
+    job->front_tls_pq = false;
     cwist_tls_info front;
-    if (!cwist_http_request_tls_info(req, &front)) return;
-    if (front.version >= 0x0304) {
-        job->upstream_tls_min = CURL_SSLVERSION_TLSv1_3;
-    } else if (front.version == 0x0303) {
-        job->upstream_tls_min = CURL_SSLVERSION_TLSv1_2;
+    if (cwist_http_request_tls_info(req, &front)) {
+        job->front_tls_version = front.version;
+        job->front_tls_pq = cwist_tls_group_is_pq(front.group);
     }
-    job->upstream_pq_only = cwist_tls_group_is_pq(front.group);
+    proxy_compute_upstream_tls_for_url(job->url, job->front_tls_version, job->front_tls_pq,
+                                       &job->upstream_tls_min, &job->upstream_pq_only);
 }
 
 static bool proxy_handle_options_max_forwards(cwist_http_request *req, cwist_http_response *res);
+static bool proxy_header_has_token(const cwist_http_header_node *head, const char *key,
+                                   const char *wanted);
 
 /* Build the upstream request from @p req. Returns 0 to forward, -1 when @p res
  * was already answered locally (e.g. OPTIONS Max-Forwards), or an HTTP error
@@ -1289,13 +1592,28 @@ static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, pr
     }
 
     const char *upgrade = cwist_http_header_get(req->headers, "upgrade");
-    if (upgrade && strcasestr(upgrade, "websocket")) return CWIST_HTTP_NOT_IMPLEMENTED;
+    if ((upgrade && strcasestr(upgrade, "websocket")) ||
+        proxy_header_has_token(req->headers, "upgrade", "websocket")) {
+        return CWIST_HTTP_NOT_IMPLEMENTED;
+    }
 
     unsigned short port = (unsigned short)req->app->port;
     job->front_port = port;
     int miss = CWIST_HTTP_NOT_FOUND;
-    job->url = cwist_proxy_resolve_url(port, host, path, query, &miss);
+    size_t ridx = 0, uidx = 0;
+    job->url = proxy_resolve_rule_and_url(port, host, path, query, &miss, &ridx, &uidx);
     if (!job->url) return miss;
+    job->has_rule = true;
+    job->rule_idx = ridx;
+    job->upstream_idx = uidx;
+    if (ridx < g_proxy_rule_count && g_proxy_rules[ridx].upstream_count > 1) {
+        job->req_path = cwist_strdup(path);
+        if (!job->req_path) return CWIST_HTTP_INTERNAL_ERROR;
+        if (query && query[0]) {
+            job->req_query = cwist_strdup(query);
+            if (!job->req_query) return CWIST_HTTP_INTERNAL_ERROR;
+        }
+    }
     if (proxy_handle_options_max_forwards(req, res)) return -1;
     proxy_set_upstream_tls(req, job);
 
@@ -1358,26 +1676,30 @@ static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, pr
     if (!proxy_append_header(&job->headers, "Via", via)) return CWIST_HTTP_INTERNAL_ERROR;
 
     if (req->body && req->body->data && req->body->size > 0) {
-        job->body = req->body->data;
+        job->body = (char *)cwist_alloc(req->body->size);
+        if (!job->body) return CWIST_HTTP_INTERNAL_ERROR;
+        memcpy(job->body, req->body->data, req->body->size);
         job->body_len = req->body->size;
     }
     return 0;
 }
 
-/* --- WebSocket & CONNECT passthrough (raw tunnel, cleartext HTTP/1.1 front) --
+/* --- WebSocket & CONNECT passthrough (raw tunnel, HTTP/1.1 cleartext & TLS) --
  *
  * A WebSocket upgrade or CONNECT tunnel cannot go through the curl HTTP
  * exchange: once established the connection is a bidirectional byte stream for
  * the life of the session. We dial the rule-resolved upstream with curl in
  * CONNECT_ONLY mode (which also performs TLS for https:// targets), complete
  * the handshake (replay the upgrade for WebSocket, or send 200 Connection
- * Established for CONNECT), then hand the client fd to a relay thread that
- * pumps bytes both ways until either side closes. This only applies to a
- * cleartext HTTP/1.1 front: a TLS/HTTP-2/HTTP-3 front fd is not a raw byte
- * stream, so those return 501. */
+ * Established for CONNECT), then hand the client connection (raw fd for
+ * cleartext, or cwist_https_connection/SSL for TLS HTTP/1.1) to a relay thread
+ * that pumps bytes both ways until either side closes. Muxed HTTP/2 and HTTP/3
+ * fronts return 501. */
 
 typedef struct proxy_tunnel {
     int client_fd; /* owned by the relay once started */
+    cwist_https_connection *client_tls; /* non-NULL if relay owns the cwist_https_connection */
+    SSL *client_ssl; /* non-NULL on TLS HTTP/1.1 fronts */
     CURL *curl; /* CONNECT_ONLY upstream; owns the TLS/TCP socket */
     curl_socket_t up_fd;
 } proxy_tunnel;
@@ -1387,17 +1709,19 @@ static atomic_size_t g_connect_tunnel_count;
 
 static void proxy_tunnel_free(proxy_tunnel *t) {
     if (!t) return;
-    if (t->client_fd >= 0) close(t->client_fd);
+    if (t->client_tls) {
+        cwist_https_close_connection(t->client_tls);
+    } else if (t->client_ssl) {
+        (void)SSL_shutdown(t->client_ssl);
+        SSL_free(t->client_ssl);
+        if (t->client_fd >= 0) close(t->client_fd);
+    } else if (t->client_fd >= 0) {
+        close(t->client_fd);
+    }
     if (t->curl) curl_easy_cleanup(t->curl);
     cwist_curl_global_release();
     cwist_free(t);
     atomic_fetch_sub(&g_connect_tunnel_count, 1);
-}
-
-static uint64_t proxy_monotonic_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
 }
 
 /* curl_easy_send the whole buffer (TLS-aware), waiting on EAGAIN. */
@@ -1457,9 +1781,39 @@ typedef struct proxy_tunnel_buf {
     size_t len;
 } proxy_tunnel_buf;
 
-static bool proxy_tunnel_flush_client(int fd, proxy_tunnel_buf *b, uint64_t *last_active_ms) {
+static bool proxy_tunnel_flush_client(proxy_tunnel *t, proxy_tunnel_buf *b,
+                                      uint64_t *last_active_ms, bool *want_read_out,
+                                      bool *want_write_out) {
+    if (want_read_out) *want_read_out = false;
+    if (want_write_out) *want_write_out = false;
+    if (t->client_ssl) {
+        while (b->len > 0) {
+            int chunk = b->len > (size_t)INT_MAX ? INT_MAX : (int)b->len;
+            ERR_clear_error();
+            int n = SSL_write(t->client_ssl, b->data + b->off, chunk);
+            if (n > 0) {
+                b->off += (size_t)n;
+                b->len -= (size_t)n;
+                if (b->len == 0) b->off = 0;
+                *last_active_ms = proxy_monotonic_ms();
+                continue;
+            }
+            int err = SSL_get_error(t->client_ssl, n);
+            if (err == SSL_ERROR_WANT_READ) {
+                if (want_read_out) *want_read_out = true;
+                return true;
+            }
+            if (err == SSL_ERROR_WANT_WRITE) {
+                if (want_write_out) *want_write_out = true;
+                return true;
+            }
+            if (err == SSL_ERROR_SYSCALL && errno == EINTR) continue;
+            return false;
+        }
+        return true;
+    }
     while (b->len > 0) {
-        ssize_t n = send(fd, b->data + b->off, b->len, MSG_NOSIGNAL);
+        ssize_t n = send(t->client_fd, b->data + b->off, b->len, MSG_NOSIGNAL);
         if (n > 0) {
             b->off += (size_t)n;
             b->len -= (size_t)n;
@@ -1468,7 +1822,10 @@ static bool proxy_tunnel_flush_client(int fd, proxy_tunnel_buf *b, uint64_t *las
             continue;
         }
         if (n < 0 && errno == EINTR) continue;
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return true;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (want_write_out) *want_write_out = true;
+            return true;
+        }
         return false;
     }
     return true;
@@ -1509,6 +1866,8 @@ static void *proxy_tunnel_run(void *arg) {
     bool client_wr_closed = false;
     bool up_wr_closed = false;
     bool up_may_have_more = false;
+    bool client_wr_want_read = false;
+    bool client_rd_want_write = false;
     proxy_tunnel_buf c2u = {.off = 0, .len = 0};
     proxy_tunnel_buf u2c = {.off = 0, .len = 0};
     uint64_t last_active_ms = proxy_monotonic_ms();
@@ -1519,6 +1878,7 @@ static void *proxy_tunnel_run(void *arg) {
             up_wr_closed = true;
         }
         if (!up_rd_open && u2c.len == 0 && !client_wr_closed) {
+            if (t->client_ssl) (void)SSL_shutdown(t->client_ssl);
             (void)shutdown(t->client_fd, SHUT_WR);
             client_wr_closed = true;
         }
@@ -1533,11 +1893,14 @@ static void *proxy_tunnel_run(void *arg) {
             {.fd = t->client_fd, .events = 0},
             {.fd = t->up_fd, .events = 0},
         };
-        if (client_rd_open && !up_wr_closed && c2u.len < sizeof(c2u.data)) {
-            fds[0].events |= POLLIN;
+        bool can_read_client = client_rd_open && !up_wr_closed && c2u.len < sizeof(c2u.data);
+        bool client_tls_pending =
+            t->client_ssl && can_read_client && SSL_pending(t->client_ssl) > 0;
+        if (can_read_client) {
+            fds[0].events |= client_rd_want_write ? POLLOUT : POLLIN;
         }
         if (!client_wr_closed && u2c.len > 0) {
-            fds[0].events |= POLLOUT;
+            fds[0].events |= client_wr_want_read ? POLLIN : POLLOUT;
         }
         if (fds[0].events == 0) fds[0].fd = -1;
 
@@ -1552,24 +1915,29 @@ static void *proxy_tunnel_run(void *arg) {
         if (fds[0].fd < 0 && fds[1].fd < 0) break;
 
         /* TLS records may leave already-decrypted bytes buffered inside curl
-         * without socket POLLIN; poll non-blockingly when we have room to pull. */
-        if (up_may_have_more && can_read_up) timeout_ms = 0;
+         * or SSL without socket POLLIN; poll non-blockingly when we have room. */
+        if ((up_may_have_more && can_read_up) || client_tls_pending) timeout_ms = 0;
 
         int pr = poll(fds, 2, timeout_ms);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        if (pr == 0 && !(up_may_have_more && can_read_up)) continue;
+        if (pr == 0 && !(up_may_have_more && can_read_up) && !client_tls_pending) continue;
 
         /* Flush pending writes first so buffer space frees up for reads. */
-        if (!client_wr_closed && u2c.len > 0 && (fds[0].revents & (POLLOUT | POLLERR | POLLHUP))) {
-            if (!proxy_tunnel_flush_client(t->client_fd, &u2c, &last_active_ms)) {
+        if (!client_wr_closed && u2c.len > 0 &&
+            (fds[0].revents & ((client_wr_want_read ? POLLIN : POLLOUT) | POLLERR | POLLHUP))) {
+            bool wr_want_read = false;
+            if (!proxy_tunnel_flush_client(t, &u2c, &last_active_ms, &wr_want_read, NULL)) {
                 u2c.off = 0;
                 u2c.len = 0;
                 client_wr_closed = true;
                 up_rd_open = false;
                 up_may_have_more = false;
+                client_wr_want_read = false;
+            } else {
+                client_wr_want_read = wr_want_read;
             }
         }
         if (!up_wr_closed && c2u.len > 0 && (fds[1].revents & (POLLOUT | POLLERR | POLLHUP))) {
@@ -1583,23 +1951,56 @@ static void *proxy_tunnel_run(void *arg) {
         }
 
         if (client_rd_open && !up_wr_closed && c2u.len < sizeof(c2u.data) &&
-            (fds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
+            (client_tls_pending ||
+             (fds[0].revents & ((client_rd_want_write ? POLLOUT : POLLIN) | POLLHUP | POLLERR)))) {
+            client_rd_want_write = false;
             proxy_tunnel_compact(&c2u);
-            for (;;) {
-                ssize_t n = recv(t->client_fd, c2u.data + c2u.len, sizeof(c2u.data) - c2u.len, 0);
-                if (n > 0) {
-                    c2u.len += (size_t)n;
-                    last_active_ms = proxy_monotonic_ms();
-                    break;
-                }
-                if (n == 0) {
+            if (t->client_ssl) {
+                for (;;) {
+                    int space = (int)(sizeof(c2u.data) - c2u.len);
+                    ERR_clear_error();
+                    int n = SSL_read(t->client_ssl, c2u.data + c2u.len, space);
+                    if (n > 0) {
+                        c2u.len += (size_t)n;
+                        last_active_ms = proxy_monotonic_ms();
+                        break;
+                    }
+                    int err = SSL_get_error(t->client_ssl, n);
+                    if (err == SSL_ERROR_ZERO_RETURN) {
+                        client_rd_open = false;
+                        break;
+                    }
+                    if (err == SSL_ERROR_WANT_READ) break;
+                    if (err == SSL_ERROR_WANT_WRITE) {
+                        client_rd_want_write = true;
+                        break;
+                    }
+                    if (err == SSL_ERROR_SYSCALL && n == 0) {
+                        client_rd_open = false;
+                        break;
+                    }
+                    if (err == SSL_ERROR_SYSCALL && errno == EINTR) continue;
                     client_rd_open = false;
                     break;
                 }
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                client_rd_open = false;
-                break;
+            } else {
+                for (;;) {
+                    ssize_t n =
+                        recv(t->client_fd, c2u.data + c2u.len, sizeof(c2u.data) - c2u.len, 0);
+                    if (n > 0) {
+                        c2u.len += (size_t)n;
+                        last_active_ms = proxy_monotonic_ms();
+                        break;
+                    }
+                    if (n == 0) {
+                        client_rd_open = false;
+                        break;
+                    }
+                    if (errno == EINTR) continue;
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                    client_rd_open = false;
+                    break;
+                }
             }
             if (c2u.len > 0 && !proxy_tunnel_flush_up(t->curl, &c2u, &last_active_ms)) {
                 c2u.off = 0;
@@ -1635,12 +2036,18 @@ static void *proxy_tunnel_run(void *arg) {
                     break;
                 }
             }
-            if (u2c.len > 0 && !proxy_tunnel_flush_client(t->client_fd, &u2c, &last_active_ms)) {
-                u2c.off = 0;
-                u2c.len = 0;
-                client_wr_closed = true;
-                up_rd_open = false;
-                up_may_have_more = false;
+            if (u2c.len > 0) {
+                bool wr_want_read = false;
+                if (!proxy_tunnel_flush_client(t, &u2c, &last_active_ms, &wr_want_read, NULL)) {
+                    u2c.off = 0;
+                    u2c.len = 0;
+                    client_wr_closed = true;
+                    up_rd_open = false;
+                    up_may_have_more = false;
+                    client_wr_want_read = false;
+                } else {
+                    client_wr_want_read = wr_want_read;
+                }
             }
         }
     }
@@ -1754,12 +2161,13 @@ static void proxy_tunnel_fail(cwist_http_request *req, cwist_http_response *res,
     proxy_set_text(res, status, text);
 }
 
-/* Hand @p client_fd and @p curl over to a detached relay thread. The caller
- * holds a slot from proxy_tunnel_reserve(). On success returns true and the
- * relay owns @p client_fd, @p curl, and the tunnel slot. On failure returns
- * false and the caller still owns @p client_fd, @p curl, and the slot. */
-static bool proxy_tunnel_start_fd(int client_fd, const char *preread, size_t preread_len,
-                                  CURL *curl, curl_socket_t up_fd, int *err_status) {
+/* Hand @p client_fd (plus optional TLS connection/SSL) and @p curl over to a
+ * detached relay thread. The caller holds a slot from proxy_tunnel_reserve().
+ * On success returns true and the relay owns the client side, @p curl, and the
+ * tunnel slot. On failure returns false and the caller retains ownership. */
+static bool proxy_tunnel_start_conn(int client_fd, cwist_https_connection *client_tls,
+                                    SSL *client_ssl, const char *preread, size_t preread_len,
+                                    CURL *curl, curl_socket_t up_fd, int *err_status) {
     if (preread && preread_len > 0) {
         if (!proxy_tunnel_up_send(curl, up_fd, preread, preread_len)) {
             if (err_status) *err_status = CWIST_HTTP_BAD_GATEWAY;
@@ -1774,6 +2182,8 @@ static bool proxy_tunnel_start_fd(int client_fd, const char *preread, size_t pre
     }
     cwist_gc_scope_disown(t);
     t->client_fd = client_fd;
+    t->client_tls = client_tls;
+    t->client_ssl = client_ssl;
     t->curl = curl;
     t->up_fd = up_fd;
     int fl = fcntl(t->client_fd, F_GETFL, 0);
@@ -1789,25 +2199,41 @@ static bool proxy_tunnel_start_fd(int client_fd, const char *preread, size_t pre
     return true;
 }
 
-/* Hand @p req->client_fd and @p curl over to a detached relay thread. The
- * caller holds a slot from proxy_tunnel_reserve(); @p committed says a 2xx
- * already went to the client. */
+static bool proxy_tunnel_start_fd(int client_fd, const char *preread, size_t preread_len,
+                                  CURL *curl, curl_socket_t up_fd, int *err_status) {
+    return proxy_tunnel_start_conn(client_fd, NULL, NULL, preread, preread_len, curl, up_fd,
+                                   err_status);
+}
+
+/* Hand @p req's client connection (cleartext or TLS HTTP/1.1) and @p curl over
+ * to a detached relay thread. The caller holds a slot from
+ * proxy_tunnel_reserve(); @p committed says a 2xx/101 already went to the client. */
 static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res, CURL *curl,
                                curl_socket_t up_fd, bool committed) {
-    /* Flush any bytes the C1M recv stash already read past the request head. */
+    /* Flush any bytes the recv stash already read past the request head. */
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+    cwist_https_connection *tls = (cwist_https_connection *)req->https_conn;
     const char *preread = NULL;
     size_t preread_len = 0;
     if (aconn && aconn->rbuf && aconn->len > 0) {
         preread = aconn->rbuf;
         preread_len = aconn->len;
+    } else if (tls && tls->read_buf && tls->buf_len > 0) {
+        preread = tls->read_buf;
+        preread_len = tls->buf_len;
     }
+    int cfd = tls ? tls->fd : req->client_fd;
+    cwist_https_connection *owned_tls = (tls && aconn) ? tls : NULL;
+    SSL *client_ssl = tls ? tls->ssl : NULL;
+
     int err_status = CWIST_HTTP_BAD_GATEWAY;
-    bool started =
-        proxy_tunnel_start_fd(req->client_fd, preread, preread_len, curl, up_fd, &err_status);
-    if (aconn && aconn->rbuf && preread_len > 0) {
+    bool started = proxy_tunnel_start_conn(cfd, owned_tls, client_ssl, preread, preread_len, curl,
+                                           up_fd, &err_status);
+    if (aconn && aconn->rbuf && aconn->len > 0) {
         aconn->len = 0;
         aconn->rbuf[0] = '\0';
+    } else if (tls && tls->read_buf && tls->buf_len > 0) {
+        tls->buf_len = 0;
     }
     if (!started) {
         curl_easy_cleanup(curl);
@@ -1819,7 +2245,19 @@ static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res
         return;
     }
 
-    /* The relay owns the fd now. Signal the serve loop to detach. */
+    if (tls) {
+        if (aconn) {
+            aconn->https_conn = NULL;
+            req->https_conn = NULL;
+        } else {
+            /* Classic HTTPS thread pool: https_pool_worker will still free the
+             * cwist_https_connection wrapper; nulling ssl/fd hands them to the relay. */
+            tls->ssl = NULL;
+            tls->fd = -1;
+        }
+    }
+
+    /* The relay owns the client connection now. Signal the serve loop to detach. */
     req->ws_async_handoff = true;
 }
 
@@ -1842,17 +2280,29 @@ static bool proxy_header_has_token(const cwist_http_header_node *head, const cha
     return false;
 }
 
-/* True when @p req arrived as a WebSocket upgrade. */
+/* True when @p req arrived as a WebSocket upgrade (RFC 6455 section 4.1
+ * requires GET). */
 static bool proxy_req_is_ws_upgrade(cwist_http_request *req) {
-    return proxy_header_has_token(req->headers, "upgrade", "websocket") &&
+    return req->method == CWIST_HTTP_GET &&
+           proxy_header_has_token(req->headers, "upgrade", "websocket") &&
            proxy_header_has_token(req->headers, "connection", "upgrade");
 }
 
-/* True when the front connection is a cleartext HTTP/1.1 byte stream, i.e.
- * one a raw relay can take over. */
-static bool proxy_front_is_plain_h1(cwist_http_request *req) {
-    return !req->app->use_ssl && req->https_conn == NULL && req->h2_queue == NULL &&
-           !(req->version && req->version->data && strcmp(req->version->data, "HTTP/3") == 0);
+/* True when the front connection is an HTTP/1.1 byte stream (cleartext or TLS
+ * HTTP/1.1) that a WebSocket/CONNECT relay can take over. Muxed HTTP/2 and
+ * HTTP/3 fronts return false (501 Not Implemented). */
+static bool proxy_front_is_h1_tunnelable(cwist_http_request *req) {
+    if (!req || !req->app) return false;
+    if (req->h2_queue != NULL) return false;
+    if (req->version && req->version->data &&
+        (strcmp(req->version->data, "HTTP/2") == 0 || strcmp(req->version->data, "HTTP/3") == 0)) {
+        return false;
+    }
+    if (req->https_conn != NULL) {
+        cwist_https_connection *tls = (cwist_https_connection *)req->https_conn;
+        return tls->ssl != NULL && tls->fd >= 0 && !cwist_https_connection_uses_http2(tls);
+    }
+    return !req->app->use_ssl;
 }
 
 /* Split "scheme://host[:port]/path?query" into its authority and origin-form
@@ -2316,9 +2766,18 @@ static void proxy_ws_finish_handshake(cwist_http_request *req, cwist_http_respon
         /* Responses to earlier pipelined requests still sit in the C1M
          * coalesce buffer; they go out before the 101. */
         cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
-        bool sent = !(aconn && aconn->olen > 0 &&
-                      cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) &&
-                    proxy_fd_write_all(req->client_fd, up_buf, up_len);
+        bool flushed =
+            !(aconn && aconn->olen > 0 &&
+              cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0);
+        bool sent = false;
+        if (flushed) {
+            if (req->https_conn) {
+                sent = cwist_https_write_raw((cwist_https_connection *)req->https_conn, up_buf,
+                                             up_len) == 0;
+            } else {
+                sent = proxy_fd_write_all(req->client_fd, up_buf, up_len);
+            }
+        }
         cwist_free(up_buf);
         if (!sent) {
             /* Part of the 101 may be on the wire: close, do not answer again. */
@@ -2523,6 +2982,13 @@ static void proxy_tunnel_job_run(void *arg) {
 static bool proxy_tunnel_try_defer(cwist_http_request *req, cwist_http_response *res, bool is_ws,
                                    char *url, const char *ws_req, size_t ws_req_len,
                                    const char *client_key) {
+    /* Classic HTTP/1.1 pool connections (req->async_conn == NULL) keep any
+     * pipelined bytes past the request headers in app.c's carry buffer, which
+     * cwist_async_complete() discards on abort. TLS fronts (req->https_conn)
+     * hand off their SSL* state directly to the relay thread. Fall back inline
+     * for both cases instead of raw-fd dup2 defer. */
+    if (!req->async_conn || req->https_conn) return false;
+
     cwist_scheduler_t *sched = proxy_scheduler();
     if (!sched) {
         cwist_free(url);
@@ -2690,7 +3156,9 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
     }
 
     char xff[INET6_ADDRSTRLEN];
-    if (!proxy_peer_ip(req->client_fd, xff, sizeof(xff))) xff[0] = '\0';
+    int peer_fd =
+        req->https_conn ? ((cwist_https_connection *)req->https_conn)->fd : req->client_fd;
+    if (!proxy_peer_ip(peer_fd, xff, sizeof(xff))) xff[0] = '\0';
 
     char reqbuf[16384];
     size_t reqlen = proxy_ws_build_request(req, target, authority_begin, authority_len, host, xff,
@@ -2811,7 +3279,16 @@ static void proxy_connect_passthrough(cwist_http_request *req, cwist_http_respon
     }
 
     static const char k_established[] = "HTTP/1.1 200 Connection Established\r\n\r\n";
-    if (!proxy_fd_write_all(req->client_fd, k_established, sizeof(k_established) - 1)) {
+    bool established_ok = false;
+    if (req->https_conn) {
+        established_ok =
+            cwist_https_write_raw((cwist_https_connection *)req->https_conn, k_established,
+                                  sizeof(k_established) - 1) == 0;
+    } else {
+        established_ok =
+            proxy_fd_write_all(req->client_fd, k_established, sizeof(k_established) - 1);
+    }
+    if (!established_ok) {
         /* Part of the 200 may be on the wire: close, do not answer again. */
         curl_easy_cleanup(curl);
         cwist_curl_global_release();
@@ -2863,7 +3340,7 @@ static bool proxy_handle_options_max_forwards(cwist_http_request *req, cwist_htt
 
 static void proxy_handler(cwist_http_request *req, cwist_http_response *res) {
     if (req->method == CWIST_HTTP_CONNECT) {
-        if (proxy_front_is_plain_h1(req)) {
+        if (proxy_front_is_h1_tunnelable(req)) {
             proxy_connect_passthrough(req, res);
         } else {
             proxy_set_text(res, CWIST_HTTP_NOT_IMPLEMENTED, "501 Not Implemented");
@@ -2875,10 +3352,10 @@ static void proxy_handler(cwist_http_request *req, cwist_http_response *res) {
         return;
     }
     if (proxy_req_is_ws_upgrade(req)) {
-        if (proxy_front_is_plain_h1(req)) {
+        if (proxy_front_is_h1_tunnelable(req)) {
             proxy_ws_passthrough(req, res);
         } else {
-            /* TLS/HTTP-2/HTTP-3 front: the fd is not a raw byte stream. */
+            /* HTTP/2 or HTTP/3 front: multiplexed stream cannot be relayed as a raw socket. */
             proxy_set_text(res, CWIST_HTTP_NOT_IMPLEMENTED, "501 Not Implemented");
         }
         return;
@@ -2920,9 +3397,14 @@ static void proxy_handler(cwist_http_request *req, cwist_http_response *res) {
     }
     job->async = cwist_async_retain(a);
     /* The job is released on a scheduler thread; keep this thread's full-GC
-     * sweep away from it, and from the url it frees with it. */
-    cwist_gc_scope_disown(job->url);
-    cwist_gc_scope_disown(job);
+     * sweep away from it, and from the owned buffers it frees with it. */
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(job->url);
+        if (job->req_path) cwist_gc_scope_disown(job->req_path);
+        if (job->req_query) cwist_gc_scope_disown(job->req_query);
+        if (job->body) cwist_gc_scope_disown(job->body);
+        cwist_gc_scope_disown(job);
+    }
     if (!cwist_scheduler_submit(sched, proxy_job_run, job)) {
         cwist_async_release(a);
         proxy_job_free(job);
@@ -2973,10 +3455,132 @@ static void proxy_snapshot_config(void) {
     if (g_proxy_cfg.max_response_bytes == 0)
         g_proxy_cfg.max_response_bytes = PROXY_DEFAULT_MAX_RESPONSE;
     if (g_proxy_cfg.workers == 0) g_proxy_cfg.workers = PROXY_DEFAULT_WORKERS;
+    if (g_proxy_cfg.health_cooldown_ms <= 0)
+        g_proxy_cfg.health_cooldown_ms = PROXY_DEFAULT_HEALTH_COOLDOWN_MS;
+    if (g_proxy_cfg.health_fail_threshold == 0)
+        g_proxy_cfg.health_fail_threshold = PROXY_DEFAULT_HEALTH_FAIL_THRESHOLD;
+    if (g_proxy_cfg.health_check_interval_ms <= 0)
+        g_proxy_cfg.health_check_interval_ms = PROXY_DEFAULT_HEALTH_CHECK_INTERVAL_MS;
     if (!g_proxy_cfg.cert_path || !g_proxy_cfg.key_path) {
         g_proxy_cfg.cert_path = NULL;
         g_proxy_cfg.key_path = NULL;
     }
+}
+
+/* --- Active upstream health checker ----------------------------------------- */
+
+static pthread_mutex_t g_proxy_health_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_proxy_health_cv = PTHREAD_COND_INITIALIZER;
+static pthread_t g_proxy_health_tid;
+static bool g_proxy_health_running;
+static bool g_proxy_health_stop_req;
+
+static size_t proxy_health_discard_cb(void *data, size_t size, size_t nmemb, void *userp) {
+    (void)data;
+    (void)userp;
+    return size * nmemb;
+}
+
+static void *proxy_health_thread(void *arg) {
+    (void)arg;
+    const char *hpath = g_proxy_cfg.health_check_path;
+    if (!hpath || !hpath[0]) return NULL;
+    CURL *curl = curl_easy_init();
+    if (!curl) return NULL;
+    int probe_timeout = g_proxy_cfg.connect_timeout_ms < 2000 ? g_proxy_cfg.connect_timeout_ms : 2000;
+    if (probe_timeout <= 0) probe_timeout = 1000;
+
+    for (;;) {
+        for (size_t i = 0; i < g_proxy_rule_count; i++) {
+            proxy_rule *r = &g_proxy_rules[i];
+            for (size_t j = 0; j < r->upstream_count; j++) {
+                pthread_mutex_lock(&g_proxy_health_mu);
+                bool stop = g_proxy_health_stop_req;
+                pthread_mutex_unlock(&g_proxy_health_mu);
+                if (stop) goto out;
+
+                proxy_upstream *u = &r->upstreams[j];
+                if (!u->target_base) continue;
+                size_t ulen = strlen(u->target_base) + strlen(hpath) + 1;
+                char *url = (char *)cwist_alloc(ulen);
+                if (!url) continue;
+                snprintf(url, ulen, "%s%s", u->target_base, hpath);
+
+                curl_easy_reset(curl);
+                curl_easy_setopt(curl, CURLOPT_URL, url);
+                curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, proxy_upstream_http_version_for(url));
+                curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+                curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+                curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, (long)probe_timeout);
+                curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)probe_timeout);
+                curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxy_health_discard_cb);
+                if (g_proxy_cfg.upstream_ca_path) {
+                    curl_easy_setopt(curl, CURLOPT_CAINFO, g_proxy_cfg.upstream_ca_path);
+                }
+                CURLcode cc = curl_easy_perform(curl);
+                long code = 0;
+                if (cc == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+                cwist_free(url);
+
+                if (cc == CURLE_OK && code >= 200 && code < 400) {
+                    atomic_store_explicit(&u->active_unhealthy, false, memory_order_release);
+                    proxy_upstream_record_success(u);
+                } else {
+                    atomic_store_explicit(&u->active_unhealthy, true, memory_order_release);
+                }
+            }
+        }
+
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        long long add_ns = (long long)g_proxy_cfg.health_check_interval_ms * 1000000LL;
+        ts.tv_sec += (time_t)(add_ns / 1000000000LL);
+        ts.tv_nsec += (long)(add_ns % 1000000000LL);
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_sec++;
+            ts.tv_nsec -= 1000000000L;
+        }
+        pthread_mutex_lock(&g_proxy_health_mu);
+        while (!g_proxy_health_stop_req) {
+            int rc = pthread_cond_timedwait(&g_proxy_health_cv, &g_proxy_health_mu, &ts);
+            if (rc == ETIMEDOUT) break;
+        }
+        bool stop = g_proxy_health_stop_req;
+        pthread_mutex_unlock(&g_proxy_health_mu);
+        if (stop) break;
+    }
+out:
+    curl_easy_cleanup(curl);
+    return NULL;
+}
+
+static void proxy_health_start(void) {
+    if (!g_proxy_cfg.health_check_path || g_proxy_cfg.health_check_path[0] != '/') return;
+    if (!cwist_proxy_path_is_safe(g_proxy_cfg.health_check_path)) return;
+    pthread_mutex_lock(&g_proxy_health_mu);
+    if (!g_proxy_health_running) {
+        g_proxy_health_stop_req = false;
+        if (pthread_create(&g_proxy_health_tid, NULL, proxy_health_thread, NULL) == 0) {
+            g_proxy_health_running = true;
+        }
+    }
+    pthread_mutex_unlock(&g_proxy_health_mu);
+}
+
+static void proxy_health_stop(void) {
+    pthread_mutex_lock(&g_proxy_health_mu);
+    if (!g_proxy_health_running) {
+        pthread_mutex_unlock(&g_proxy_health_mu);
+        return;
+    }
+    g_proxy_health_stop_req = true;
+    pthread_cond_broadcast(&g_proxy_health_cv);
+    pthread_mutex_unlock(&g_proxy_health_mu);
+    pthread_join(g_proxy_health_tid, NULL);
+    pthread_mutex_lock(&g_proxy_health_mu);
+    g_proxy_health_running = false;
+    g_proxy_health_stop_req = false;
+    pthread_mutex_unlock(&g_proxy_health_mu);
 }
 
 static void proxy_clear_started(void) {
@@ -3078,6 +3682,7 @@ int cwist_proxy_listen(void) {
 
     cwist_curl_global_acquire();
     cwist_app_internal_set_fallback(proxy_fallback_match, proxy_handler);
+    proxy_health_start();
 
     int rc;
     if (port_count == 1) {
@@ -3087,6 +3692,7 @@ int cwist_proxy_listen(void) {
         rc = cwist_app_multiport(&root, ports[0], extra);
     }
 
+    proxy_health_stop();
     cwist_proxy_transport_stop();
     cwist_app_internal_set_fallback(NULL, NULL);
     proxy_scheduler_shutdown();

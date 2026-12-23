@@ -376,6 +376,27 @@ pub const graphql = struct {
             c.cwist_graphql_ws_set_max_operations(self.raw, max);
         }
 
+        /// Registers an authentication callback invoked on `connection_init`
+        /// with the client's `connection_params` JSON payload. Returning
+        /// true accepts and sends `connection_ack`; returning false rejects
+        /// with close code 4401. The context is borrowed and must outlive
+        /// the endpoint.
+        pub fn setAuthCallback(self: Subscriptions, context: anytype, comptime auth_fn: anytype) void {
+            const Context = @TypeOf(context);
+            checkContext(Context);
+            const T = struct {
+                fn call(connection_params: [*c]const c.cJSON, ctx: ?*anyopaque) callconv(.c) bool {
+                    return auth_fn(ctxCast(Context, ctx), Value.fromC(connection_params));
+                }
+            };
+            c.cwist_graphql_ws_set_auth_cb(self.raw, &T.call, ctxPtr(context));
+        }
+
+        /// Clears any previously registered authentication callback.
+        pub fn clearAuthCallback(self: Subscriptions) void {
+            c.cwist_graphql_ws_set_auth_cb(self.raw, null, null);
+        }
+
         /// Registers or replaces a subscription field. The resolver is
         /// `fn (Context, args: ?Value, variables: ?Value) !EventSource`
         /// (or `?EventSource`), runs on the reactor thread once per

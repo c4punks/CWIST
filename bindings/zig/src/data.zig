@@ -108,11 +108,29 @@ pub const Db = struct {
         if (!consume(c.cwist_db_exec(self.raw, try z(sql)))) return error.Rejected;
     }
 
+    /// Runs a parameterized statement that returns no rows (at most 64
+    /// parameters; null is SQL NULL).
+    pub fn execParams(self: Db, sql: [:0]const u8, params: []const ?[:0]const u8) Error!void {
+        var list: [max_params][*c]const u8 = undefined;
+        try paramList(params, &list);
+        if (!consume(c.cwist_db_exec_params(self.raw, try z(sql), @intCast(params.len), if (params.len == 0) null else &list))) return error.Rejected;
+    }
+
     /// Runs a query and returns an array of row objects. Every non-NULL
     /// column value is a JSON string, whatever its SQLite type.
     pub fn query(self: Db, sql: [:0]const u8) Error!Json {
         var rows: [*c]c.cJSON = null;
         const ok = consume(c.cwist_db_query(self.raw, try z(sql), &rows));
+        return takeRows(ok, rows);
+    }
+
+    /// Runs a parameterized query (at most 64 parameters; null is SQL
+    /// NULL) and returns an array of row objects.
+    pub fn queryParams(self: Db, sql: [:0]const u8, params: []const ?[:0]const u8) Error!Json {
+        var list: [max_params][*c]const u8 = undefined;
+        try paramList(params, &list);
+        var rows: [*c]c.cJSON = null;
+        const ok = consume(c.cwist_db_query_params(self.raw, try z(sql), @intCast(params.len), if (params.len == 0) null else &list, &rows));
         return takeRows(ok, rows);
     }
 
@@ -198,10 +216,26 @@ pub const DbPool = struct {
         if (!consume(c.cwist_db_pool_exec(self.raw, try z(sql)))) return error.Rejected;
     }
 
+    /// As `Db.execParams`, on a pooled connection.
+    pub fn execParams(self: DbPool, sql: [:0]const u8, params: []const ?[:0]const u8) Error!void {
+        var list: [max_params][*c]const u8 = undefined;
+        try paramList(params, &list);
+        if (!consume(c.cwist_db_pool_exec_params(self.raw, try z(sql), @intCast(params.len), if (params.len == 0) null else &list))) return error.Rejected;
+    }
+
     /// As `Db.query`, on a pooled connection.
     pub fn query(self: DbPool, sql: [:0]const u8) Error!Json {
         var rows: [*c]c.cJSON = null;
         const ok = consume(c.cwist_db_pool_query(self.raw, try z(sql), &rows));
+        return takeRows(ok, rows);
+    }
+
+    /// As `Db.queryParams`, on a pooled connection.
+    pub fn queryParams(self: DbPool, sql: [:0]const u8, params: []const ?[:0]const u8) Error!Json {
+        var list: [max_params][*c]const u8 = undefined;
+        try paramList(params, &list);
+        var rows: [*c]c.cJSON = null;
+        const ok = consume(c.cwist_db_pool_query_params(self.raw, try z(sql), @intCast(params.len), if (params.len == 0) null else &list, &rows));
         return takeRows(ok, rows);
     }
 };
@@ -340,6 +374,11 @@ fn SqlServer(
             return api.is_connected(self.raw);
         }
 
+        /// Checks that the connection is alive.
+        pub fn ping(self: Self) bool {
+            return api.ping(self.raw);
+        }
+
         /// Runs a statement without result rows.
         pub fn exec(self: Self, sql: [:0]const u8) Error!void {
             if (!consume(api.exec(self.raw, try z(sql)))) return error.Rejected;
@@ -382,29 +421,156 @@ fn SqlServer(
 }
 
 /// A PostgreSQL connection (libpq).
-pub const Pg = SqlServer(c.cwist_pg_t, struct {
-    const connect = c.cwist_pg_connect;
-    const disconnect = c.cwist_pg_disconnect;
-    const is_connected = c.cwist_pg_is_connected;
-    const exec = c.cwist_pg_exec;
-    const exec_params = c.cwist_pg_exec_params;
-    const begin = c.cwist_pg_begin;
-    const commit = c.cwist_pg_commit;
-    const rollback = c.cwist_pg_rollback;
-    const last_error = c.cwist_pg_last_error;
-});
+pub const Pg = struct {
+    raw: *c.cwist_pg_t,
+
+    const Base = SqlServer(c.cwist_pg_t, struct {
+        const connect = c.cwist_pg_connect;
+        const disconnect = c.cwist_pg_disconnect;
+        const is_connected = c.cwist_pg_is_connected;
+        const ping = c.cwist_pg_ping;
+        const exec = c.cwist_pg_exec;
+        const exec_params = c.cwist_pg_exec_params;
+        const begin = c.cwist_pg_begin;
+        const commit = c.cwist_pg_commit;
+        const rollback = c.cwist_pg_rollback;
+        const last_error = c.cwist_pg_last_error;
+    });
+
+    fn base(self: Pg) Base {
+        return .{ .raw = self.raw };
+    }
+
+    pub fn connect(conninfo: [:0]const u8) Error!Pg {
+        return .{ .raw = (try Base.connect(conninfo)).raw };
+    }
+
+    pub fn disconnect(self: Pg) void {
+        self.base().disconnect();
+    }
+
+    pub fn isConnected(self: Pg) bool {
+        return self.base().isConnected();
+    }
+
+    pub fn ping(self: Pg) bool {
+        return self.base().ping();
+    }
+
+    /// Sets the per-query timeout in milliseconds.
+    pub fn setTimeoutMs(self: Pg, query_timeout_ms: u31) void {
+        c.cwist_pg_set_timeout_ms(self.raw, query_timeout_ms);
+    }
+
+    pub fn exec(self: Pg, sql: [:0]const u8) Error!void {
+        return self.base().exec(sql);
+    }
+
+    pub fn execParams(self: Pg, sql: [:0]const u8, params: []const ?[:0]const u8) Error!?Json {
+        return self.base().execParams(sql, params);
+    }
+
+    pub fn begin(self: Pg) Error!void {
+        return self.base().begin();
+    }
+
+    pub fn commit(self: Pg) Error!void {
+        return self.base().commit();
+    }
+
+    pub fn rollback(self: Pg) Error!void {
+        return self.base().rollback();
+    }
+
+    pub fn lastError(self: Pg) [:0]const u8 {
+        return self.base().lastError();
+    }
+};
 
 /// A MySQL or MariaDB connection.
 pub const MySql = SqlServer(c.cwist_mysql_t, struct {
     const connect = c.cwist_mysql_connect;
     const disconnect = c.cwist_mysql_disconnect;
     const is_connected = c.cwist_mysql_is_connected;
+    const ping = c.cwist_mysql_ping;
     const exec = c.cwist_mysql_exec;
     const exec_params = c.cwist_mysql_exec_params;
     const begin = c.cwist_mysql_begin;
     const commit = c.cwist_mysql_commit;
     const rollback = c.cwist_mysql_rollback;
     const last_error = c.cwist_mysql_last_error;
+});
+
+fn SqlPool(
+    comptime PoolHandle: type,
+    comptime ConnType: type,
+    comptime api: anytype,
+) type {
+    return struct {
+        raw: *PoolHandle,
+
+        const Self = @This();
+
+        /// A connection checked out of the pool; `release` it exactly once.
+        pub const Lease = struct {
+            pool: *PoolHandle,
+            conn: ConnType,
+
+            pub fn release(self: Lease) void {
+                api.release(self.pool, self.conn.raw);
+            }
+        };
+
+        pub fn init(conninfo: [:0]const u8, size: usize) Error!Self {
+            return .{ .raw = api.create(try z(conninfo), size) orelse return error.Rejected };
+        }
+
+        pub fn deinit(self: Self) void {
+            api.destroy(self.raw);
+        }
+
+        pub fn acquire(self: Self) ?Lease {
+            const conn = api.acquire(self.raw) orelse return null;
+            return .{ .pool = self.raw, .conn = .{ .raw = conn } };
+        }
+
+        pub fn exec(self: Self, sql: [:0]const u8) Error!void {
+            if (!consume(api.exec(self.raw, try z(sql)))) return error.Rejected;
+        }
+
+        pub fn execParams(self: Self, sql: [:0]const u8, params: []const ?[:0]const u8) Error!?Json {
+            var list: [max_params][*c]const u8 = undefined;
+            try paramList(params, &list);
+            var rows: [*c]c.cJSON = null;
+            const ok = consume(api.exec_params(self.raw, try z(sql), @intCast(params.len), if (params.len == 0) null else &list, &rows));
+            const tree = Json.take(rows);
+            if (!ok) {
+                if (tree) |t| t.deinit();
+                return error.Rejected;
+            }
+            return tree;
+        }
+    };
+}
+
+/// A pool of PostgreSQL connections. Thread safe.
+pub const PgPool = SqlPool(c.cwist_pg_pool_t, Pg, struct {
+    const create = c.cwist_pg_pool_create;
+    const destroy = c.cwist_pg_pool_destroy;
+    const acquire = c.cwist_pg_pool_acquire;
+    const release = c.cwist_pg_pool_release;
+    const exec = c.cwist_pg_pool_exec;
+    const exec_params = c.cwist_pg_pool_exec_params;
+});
+
+/// A pool of MySQL or MariaDB connections. Thread safe.
+pub const MySqlPool = SqlPool(c.cwist_mysql_pool_t, MySql, struct {
+    const create = c.cwist_mysql_pool_create;
+    const destroy = c.cwist_mysql_pool_destroy;
+    const acquire = c.cwist_mysql_pool_acquire;
+    const release = c.cwist_mysql_pool_release;
+    const exec = c.cwist_mysql_pool_exec;
+    const exec_params = c.cwist_mysql_pool_exec_params;
 });
 
 /// The ORM over a SQL socket.
@@ -623,15 +789,15 @@ pub const Orm = struct {
     }
 
     /// One text column of the first matching row. Owned by the caller
-    /// (libc memory).
-    pub fn selectOneString(self: Orm, table: [:0]const u8, column: [:0]const u8, where: ?[:0]const u8) Error!MallocBytes {
+    /// (`cwist_free` memory).
+    pub fn selectOneString(self: Orm, table: [:0]const u8, column: [:0]const u8, where: ?[:0]const u8) Error!CwistString {
         var out: [*c]u8 = null;
         const ok = consume(c.cwist_orm_select_one_string(self.raw, try z(table), try z(column), try zOpt(where), &out));
         if (!ok or out == null) {
-            if (out != null) std.c.free(out);
+            if (out != null) c.cwist_free(out);
             return error.Rejected;
         }
-        return .{ .ptr = @ptrCast(out), .len = std.mem.len(@as([*:0]u8, @ptrCast(out))) };
+        return CwistString.take(out) orelse error.Rejected;
     }
 
     pub fn selectOneJson(self: Orm, table: [:0]const u8, column: [:0]const u8, where: ?[:0]const u8) Error!Json {
@@ -832,6 +998,25 @@ pub const Redis = struct {
         };
         return check(c.cwist_redis_subscribe(self.raw, &list, &T.call, ctxPtr(context)));
     }
+
+    /// Subscribes to up to 16 channel patterns (PSUBSCRIBE) and blocks,
+    /// calling `on_message(context, channel, payload)` with binary-safe
+    /// payload bytes for every matching message. Stop by calling `close`
+    /// from another thread or from `on_message`.
+    pub fn psubscribe(self: Redis, patterns: []const [:0]const u8, context: anytype, comptime on_message: anytype) Error!void {
+        const Context = @TypeOf(context);
+        checkContext(Context);
+        var list: [16][*c]const u8 = undefined;
+        if (patterns.len == 0 or patterns.len > list.len) return error.Config;
+        for (patterns, 0..) |pat, i| list[i] = try z(pat);
+        const T = struct {
+            fn call(channel: [*c]const u8, payload: [*c]const u8, payload_len: usize, ctx: ?*anyopaque) callconv(.c) void {
+                const bytes: []const u8 = if (payload == null) "" else payload[0..payload_len];
+                on_message(ctxCast(Context, ctx), support.cString(channel) orelse "", bytes);
+            }
+        };
+        return check(c.cwist_redis_psubscribe(self.raw, &list, patterns.len, &T.call, ctxPtr(context)));
+    }
 };
 
 /// A pool of Redis connections. Thread safe. A view from `App.redisPool`
@@ -845,6 +1030,18 @@ pub const RedisPool = struct {
 
     pub fn deinit(self: RedisPool) void {
         c.cwist_redis_pool_destroy(self.raw);
+    }
+
+    /// Configures an AUTH password automatically applied to pooled and
+    /// reconnected connections. Passing null clears the stored password.
+    pub fn setAuth(self: RedisPool, password: ?[:0]const u8) Error!void {
+        return check(c.cwist_redis_pool_set_auth(self.raw, try zOpt(password)));
+    }
+
+    /// Configures the logical database index (SELECT) automatically applied
+    /// to pooled and reconnected connections.
+    pub fn setDb(self: RedisPool, db_index: u31) Error!void {
+        return check(c.cwist_redis_pool_set_db(self.raw, db_index));
     }
 
     fn check(err: c.cwist_error_t) Error!void {
@@ -947,6 +1144,22 @@ pub const Nats = struct {
         if (!consume(c.cwist_nats_publish_string(self.raw, try z(subject), try z(data)))) return error.Rejected;
     }
 
+    /// Publishes binary-safe `data` to `subject`.
+    pub fn publishBytes(self: Nats, subject: [:0]const u8, data: []const u8) Error!void {
+        const ptr: ?*const anyopaque = if (data.len == 0) null else data.ptr;
+        if (!consume(c.cwist_nats_publish_bytes(self.raw, try z(subject), ptr, data.len))) return error.Rejected;
+    }
+
+    /// Flushes pending outbound messages, waiting up to `timeout_ms`.
+    pub fn flush(self: Nats, timeout_ms: u31) Error!void {
+        if (!consume(c.cwist_nats_flush(self.raw, timeout_ms))) return error.Rejected;
+    }
+
+    /// Cancels the active subscription on this connection.
+    pub fn unsubscribe(self: Nats) Error!void {
+        if (!consume(c.cwist_nats_unsubscribe(self.raw))) return error.Rejected;
+    }
+
     /// Processes incoming messages (see the C documentation of
     /// `cwist_nats_dispatch`).
     pub fn dispatch(self: Nats) void {
@@ -1035,13 +1248,55 @@ pub const JobQueue = struct {
         if (!consume(c.cwist_job_queue_enqueue(self.raw, payload.ptr, payload.len, try zOpt(kind)))) return error.Rejected;
     }
 
+    /// Persists a job scheduled to become claimable after `delay_ms`.
+    /// When `out_id` is provided, writes the scheduled job identifier into
+    /// it and returns the NUL-trimmed slice.
+    pub fn enqueueDelayed(
+        self: JobQueue,
+        kind: ?[:0]const u8,
+        payload: []const u8,
+        delay_ms: u64,
+        out_id: ?[]u8,
+    ) Error!?[]const u8 {
+        const id_ptr: [*c]u8 = if (out_id) |buf| buf.ptr else null;
+        const id_cap: usize = if (out_id) |buf| buf.len else 0;
+        if (out_id) |buf| {
+            if (buf.len > 0) buf[0] = 0;
+        }
+        if (!consume(c.cwist_job_queue_enqueue_delayed(
+            self.raw,
+            try zOpt(kind),
+            payload.ptr,
+            payload.len,
+            delay_ms,
+            id_ptr,
+            id_cap,
+        ))) return error.Rejected;
+        if (out_id) |buf| return std.mem.sliceTo(buf, 0);
+        return null;
+    }
+
+    /// Refreshes the visibility lease of an in-flight claimed job by
+    /// `extra_ms` milliseconds.
+    pub fn extendLease(self: JobQueue, job: Job, extra_ms: u64) Error!void {
+        if (!consume(c.cwist_job_queue_extend_lease(self.raw, job.raw, extra_ms))) return error.Rejected;
+    }
+
+    /// Moves up to `max_count` dead-lettered jobs back onto the ready queue
+    /// and returns how many were replayed.
+    pub fn replayDead(self: JobQueue, max_count: usize) Error!usize {
+        var replayed: usize = 0;
+        if (!consume(c.cwist_job_queue_replay_dead(self.raw, max_count, &replayed))) return error.Rejected;
+        return replayed;
+    }
+
     /// Claims one job, waiting up to `timeout_ms` (0: one poll). Null
     /// when none appeared.
     pub fn claim(self: JobQueue, timeout_ms: u64) Error!?Job {
         var job: ?*c.cwist_job_t = null;
         var err = c.cwist_job_queue_claim(self.raw, timeout_ms, &job);
         const ok = c.cwist_error_is_ok_extern(&err);
-        const timed_out = !ok and err.@"error".err_i16 == c.CWIST_ERROR_TIMEOUT;
+        const timed_out = !ok and err.errtype == c.CWIST_ERR_INT16 and err.@"error".err_i16 == c.CWIST_ERROR_TIMEOUT;
         c.cwist_error_dispose(&err);
         if (job) |j| {
             if (ok) return .{ .raw = j };

@@ -1459,10 +1459,16 @@ static void test_r8_framing_sanitization_and_chunked_413(void) {
         assert(!cwist_error_is_ok(&err));
         cwist_error_dispose(&err);
     }
-    /* Outbound serializer also drops CTL values added via generic header_add. */
+    /* #1927: cwist_http_header_add() now rejects CTL values upfront, matching
+     * cwist_http_response_header_add() and serialize_headers(). */
     err = cwist_http_header_add(&res->headers, "X-Ctrl-Drop", "bad\x01val");
+    assert(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    /* Defense-in-depth: outbound serializer also drops CTL values mutated in place. */
+    err = cwist_http_header_add(&res->headers, "X-Ctrl-Drop", "ok-val");
     assert(cwist_error_is_ok(&err));
     cwist_error_dispose(&err);
+    res->headers->value->data[2] = '\x01';
     wire = cwist_http_stringify_response(res);
     assert(wire != NULL && wire->data != NULL);
     assert(strstr(wire->data, "X-Ctrl-Drop") == NULL);
@@ -1583,6 +1589,101 @@ static void test_multi_value_query_params(void) {
     printf("Passed multi-value query parameters.\n");
 }
 
+/* #1927 Findings 4 & 6: serialize_headers() framing consistency, request
+ * parser chunked/truncation/size enforcement, and header CTL rejection. */
+static void test_r10_framing_parse_and_header_ctl(void) {
+    printf("Testing R10 framing, parser, and header CTL hardening...\n");
+    char hdr[4096];
+
+    /* 1. stream_mode + caller Content-Length on HTTP/1.1 -> chunked, no CL. */
+    {
+        cwist_http_response *res = cwist_http_response_create();
+        assert(res != NULL);
+        cwist_error_t e = cwist_http_header_add(&res->headers, "Content-Length", "5");
+        assert(cwist_error_is_ok(&e));
+        assert(cwist_http_response_stream_begin(res) == 0);
+        assert(cwist_http_response_stream_write(res, "hello", 5) == 0);
+        assert(cwist_http_response_stream_end(res) == 0);
+        size_t n = cwist_http_serialize_headers(res, hdr, sizeof(hdr) - 1);
+        assert(n > 0);
+        hdr[n] = '\0';
+        assert(strstr(hdr, "Transfer-Encoding: chunked\r\n") != NULL);
+        assert(strstr(hdr, "Content-Length:") == NULL);
+        cwist_http_response_destroy(res);
+    }
+
+    /* 2. Both Transfer-Encoding and Content-Length in res->headers -> TE only. */
+    {
+        cwist_http_response *res = cwist_http_response_create();
+        assert(res != NULL);
+        cwist_error_t e1 = cwist_http_header_add(&res->headers, "Content-Length", "5");
+        cwist_error_t e2 = cwist_http_header_add(&res->headers, "Transfer-Encoding", "chunked");
+        assert(cwist_error_is_ok(&e1) && cwist_error_is_ok(&e2));
+        size_t n = cwist_http_serialize_headers(res, hdr, sizeof(hdr) - 1);
+        assert(n > 0);
+        hdr[n] = '\0';
+        assert(strstr(hdr, "Transfer-Encoding: chunked\r\n") != NULL);
+        assert(strstr(hdr, "Content-Length:") == NULL);
+        cwist_http_response_destroy(res);
+    }
+
+    /* 3. HTTP/1.0 strips Transfer-Encoding (RFC 9112 section 6.1). */
+    {
+        cwist_http_response *res = cwist_http_response_create();
+        assert(res != NULL);
+        cwist_sstring_assign(res->version, "HTTP/1.0");
+        cwist_sstring_assign(res->body, "abc");
+        cwist_error_t e = cwist_http_header_add(&res->headers, "Transfer-Encoding", "chunked");
+        assert(cwist_error_is_ok(&e));
+        size_t n = cwist_http_serialize_headers(res, hdr, sizeof(hdr) - 1);
+        assert(n > 0);
+        hdr[n] = '\0';
+        assert(strstr(hdr, "Transfer-Encoding:") == NULL);
+        assert(strstr(hdr, "Content-Length: 3\r\n") != NULL);
+        cwist_http_response_destroy(res);
+    }
+
+    /* 4. cwist_http_parse_request* decodes chunked bodies & rejects truncated CL. */
+    {
+        const char *chunked_req =
+            "POST /chunk HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
+            "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+        cwist_http_request *req = cwist_http_parse_request(chunked_req);
+        assert(req != NULL);
+        assert(req->body->size == 11);
+        assert(memcmp(req->body->data, "hello world", 11) == 0);
+        assert(req->content_length == 11);
+        cwist_http_request_destroy(req);
+
+        const char *bad_chunked =
+            "POST /chunk HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
+            "5\r\nhel";
+        assert(cwist_http_parse_request(bad_chunked) == NULL);
+
+        const char *truncated_cl =
+            "POST /trunc HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\nabc";
+        assert(cwist_http_parse_request(truncated_cl) == NULL);
+    }
+
+    /* 5. cwist_http_header_add() rejects CTLs 0x01..0x1f (except HTAB). */
+    {
+        cwist_http_header_node *headers = NULL;
+        const char ctl_val[] = {'o', 'k', 0x0b, 'x', '\0'};
+        cwist_error_t bad = cwist_http_header_add(&headers, "X-Test", ctl_val);
+        assert(!cwist_error_is_ok(&bad));
+        cwist_error_dispose(&bad);
+        assert(headers == NULL);
+
+        cwist_error_t good = cwist_http_header_add(&headers, "X-Test", "a\tb");
+        assert(cwist_error_is_ok(&good));
+        cwist_error_dispose(&good);
+        assert(headers != NULL);
+        cwist_http_header_free_all(headers);
+    }
+
+    printf("Passed R10 framing, parser, and header CTL hardening.\n");
+}
+
 int main() {
     test_methods();
     test_client_ip_validation();
@@ -1619,6 +1720,7 @@ int main() {
     test_request_target_escapes();
     test_r8_framing_sanitization_and_chunked_413();
     test_multi_value_query_params();
+    test_r10_framing_parse_and_header_ctl();
     printf("All HTTP tests passed!\n");
     return 0;
 }

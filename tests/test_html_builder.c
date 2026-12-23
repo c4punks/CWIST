@@ -161,6 +161,40 @@ static void test_raw_text_end_tag_delimiters(void) {
     assert(strcmp(rendered->data, "<script></scripture> <\\/script> </scriptx></script>") == 0);
     cwist_sstring_destroy(rendered);
     cwist_html_element_destroy(script);
+
+    /* #1925-3: escape <!-- and <script inside <script> raw text (HTML5 double-escaped state). */
+    script = cwist_html_element_create("script");
+    assert(script != NULL);
+    cwist_html_element_set_text(script, "var s = '<!-- <script>x</script>'; var t = '<!--<SCRIPT >';");
+    rendered = cwist_html_render(script);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data,
+                  "<script>var s = '<\\!-- <\\script>x<\\/script>'; "
+                  "var t = '<\\!--<\\SCRIPT >';</script>") == 0);
+    cwist_sstring_destroy(rendered);
+    cwist_html_element_destroy(script);
+
+    /* Child elements attached to raw-text elements (<script>, <style>) must not be rendered. */
+    script = cwist_html_element_create("script");
+    cwist_html_element_t *nested = cwist_html_element_create("script");
+    cwist_html_element_set_text(nested, "evil()");
+    cwist_html_element_add_child(script, nested);
+    cwist_html_element_set_text(script, "ok();");
+    rendered = cwist_html_render(script);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data, "<script>ok();</script>") == 0);
+    cwist_sstring_destroy(rendered);
+    cwist_html_element_destroy(script);
+
+    cwist_html_element_t *style = cwist_html_element_create("style");
+    cwist_html_element_t *child = cwist_html_element_create("style");
+    cwist_html_element_add_child(style, child);
+    cwist_html_element_set_text(style, "body{color:red}");
+    rendered = cwist_html_render(style);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data, "<style>body{color:red}</style>") == 0);
+    cwist_sstring_destroy(rendered);
+    cwist_html_element_destroy(style);
 }
 
 int main(void) {

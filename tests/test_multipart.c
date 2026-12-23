@@ -4,7 +4,9 @@
  */
 
 #include <cwist/net/http/multipart.h>
+#include <cwist/core/mem/gc.h>
 #include <assert.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -410,6 +412,448 @@ static void test_rfc5987_filename_star(void) {
     printf("  Passed.\n");
 }
 
+static void test_embedded_nul_in_headers_rejected(void) {
+    printf("Testing embedded NUL rejection in part headers...\n");
+
+    static const char nul_disp[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"a\"\0; name=\"b\"\r\n"
+        "\r\n"
+        "val\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(nul_disp, sizeof(nul_disp) - 1, B) == NULL);
+
+    static const char nul_ct[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"a\"\r\n"
+        "Content-Type: text/plain\0; extra=1\r\n"
+        "\r\n"
+        "val\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(nul_ct, sizeof(nul_ct) - 1, B) == NULL);
+
+    static const char nul_field[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"a\"\r\n"
+        "X-Bad\0Name: value\r\n"
+        "\r\n"
+        "val\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(nul_field, sizeof(nul_field) - 1, B) == NULL);
+
+    printf("  Passed.\n");
+}
+
+/* =========================================================================
+ * Streaming Multipart Parser Tests
+ * ========================================================================= */
+
+typedef struct {
+    char name[256];
+    char filename[256];
+    bool has_filename;
+    char content_type[256];
+    bool has_content_type;
+    char *data;
+    size_t data_len;
+    size_t data_cap;
+    bool ended;
+} stream_part_record_t;
+
+typedef struct {
+    stream_part_record_t parts[16];
+    size_t count;
+    bool in_part;
+    int abort_on_begin;
+    int abort_on_data;
+    int abort_on_end;
+} stream_collector_t;
+
+static void collector_free(stream_collector_t *c) {
+    for (size_t i = 0; i < c->count; i++) {
+        free(c->parts[i].data);
+        c->parts[i].data = NULL;
+    }
+    memset(c, 0, sizeof(*c));
+}
+
+static int collector_on_begin(const cwist_multipart_part_meta_t *meta, void *user_ctx) {
+    stream_collector_t *c = (stream_collector_t *)user_ctx;
+    if (c->abort_on_begin) return 1;
+    assert(!c->in_part);
+    assert(c->count < 16);
+    stream_part_record_t *p = &c->parts[c->count++];
+    memset(p, 0, sizeof(*p));
+    assert(meta && meta->name);
+    snprintf(p->name, sizeof(p->name), "%s", meta->name);
+    if (meta->filename) {
+        p->has_filename = true;
+        snprintf(p->filename, sizeof(p->filename), "%s", meta->filename);
+    }
+    if (meta->content_type) {
+        p->has_content_type = true;
+        snprintf(p->content_type, sizeof(p->content_type), "%s", meta->content_type);
+    }
+    c->in_part = true;
+    return 0;
+}
+
+static int collector_on_data(const char *data, size_t len, void *user_ctx) {
+    stream_collector_t *c = (stream_collector_t *)user_ctx;
+    if (c->abort_on_data) return 1;
+    assert(c->in_part && c->count > 0);
+    stream_part_record_t *p = &c->parts[c->count - 1];
+    if (p->data_len + len + 1 > p->data_cap) {
+        size_t new_cap = p->data_cap ? p->data_cap * 2 : 64;
+        while (new_cap < p->data_len + len + 1) new_cap *= 2;
+        char *nb = (char *)realloc(p->data, new_cap);
+        assert(nb != NULL);
+        p->data = nb;
+        p->data_cap = new_cap;
+    }
+    if (len > 0) memcpy(p->data + p->data_len, data, len);
+    p->data_len += len;
+    p->data[p->data_len] = '\0';
+    return 0;
+}
+
+static int collector_on_end(void *user_ctx) {
+    stream_collector_t *c = (stream_collector_t *)user_ctx;
+    if (c->abort_on_end) return 1;
+    assert(c->in_part && c->count > 0);
+    c->parts[c->count - 1].ended = true;
+    c->in_part = false;
+    return 0;
+}
+
+static const cwist_multipart_stream_callbacks_t g_collector_cbs = {
+    .on_part_begin = collector_on_begin,
+    .on_part_data = collector_on_data,
+    .on_part_end = collector_on_end,
+};
+
+static void test_stream_arbitrary_chunk_sizes(void) {
+    printf("Testing streaming parser across arbitrary chunk sizes (including 1-byte)...\n");
+    static const char body[] =
+        "ignored preamble\r\n"
+        "--" B "_not_a_boundary\r\n"
+        "--" B "-\r\n"
+        "--" B "  \r\n"
+        "Content-Disposition: form-data; name=\"greeting\"\r\n"
+        "X-Empty:\r\n"
+        "\r\n"
+        "hello\r\n--" B "_fake\r\n--" B "-x\r\n--" B "  nope\r\n--" B "\rX\r\n"
+        "--" B "\t\r\n"
+        "Content-Disposition: form-data; name=\"doc\"; filename=\"fallback.txt\"; "
+        "filename*=UTF-8''%E2%9C%93%20report.txt\r\n"
+        "Content-Type: text/plain; charset=utf-8\r\n"
+        "\r\n"
+        "line1\r\nline2\r\n"
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"empty\"\r\n"
+        "\r\n"
+        "\r\n"
+        "--" B "--  \r\n"
+        "epilogue text ignored";
+
+    static const char expected_p0[] =
+        "hello\r\n--" B "_fake\r\n--" B "-x\r\n--" B "  nope\r\n--" B "\rX";
+    static const char expected_p1[] = "line1\r\nline2";
+
+    static const size_t chunk_sizes[] = {1, 2, 3, 5, 7, 13, 64, sizeof(body) - 1};
+    for (size_t ci = 0; ci < sizeof(chunk_sizes) / sizeof(chunk_sizes[0]); ci++) {
+        size_t step = chunk_sizes[ci];
+        stream_collector_t col = {0};
+        cwist_multipart_stream_t *s = cwist_multipart_stream_create(
+            "multipart/form-data; boundary=" B, &g_collector_cbs, &col, 0, 0);
+        assert(s != NULL);
+
+        size_t total = sizeof(body) - 1;
+        for (size_t off = 0; off < total; off += step) {
+            size_t n = (off + step <= total) ? step : (total - off);
+            assert(cwist_multipart_stream_feed(s, body + off, n) == 0);
+        }
+        assert(cwist_multipart_stream_finish(s) == 0);
+        cwist_multipart_stream_destroy(s);
+
+        assert(!col.in_part);
+        assert(col.count == 3);
+        assert(strcmp(col.parts[0].name, "greeting") == 0);
+        assert(!col.parts[0].has_filename);
+        assert(!col.parts[0].has_content_type);
+        assert(col.parts[0].ended);
+        assert(col.parts[0].data_len == sizeof(expected_p0) - 1);
+        assert(memcmp(col.parts[0].data, expected_p0, sizeof(expected_p0) - 1) == 0);
+
+        assert(strcmp(col.parts[1].name, "doc") == 0);
+        assert(col.parts[1].has_filename &&
+               strcmp(col.parts[1].filename, "\xE2\x9C\x93 report.txt") == 0);
+        assert(col.parts[1].has_content_type &&
+               strcmp(col.parts[1].content_type, "text/plain; charset=utf-8") == 0);
+        assert(col.parts[1].ended);
+        assert(col.parts[1].data_len == sizeof(expected_p1) - 1);
+        assert(memcmp(col.parts[1].data, expected_p1, sizeof(expected_p1) - 1) == 0);
+
+        assert(strcmp(col.parts[2].name, "empty") == 0);
+        assert(col.parts[2].ended);
+        assert(col.parts[2].data_len == 0);
+
+        collector_free(&col);
+    }
+    printf("  Passed.\n");
+}
+
+static void test_stream_binary_nul_payload(void) {
+    printf("Testing streaming parser with binary NUL payloads...\n");
+    static const char prefix[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"bin\"; filename=\"data.bin\"\r\n"
+        "Content-Type: application/octet-stream\r\n"
+        "\r\n";
+    static const char bin_payload[] = {
+        '\x00', '\x01', '\x02', '\r', '\n', '-', '-', '\x00', '\xFF', '\xFE',
+        '\r', '\n', '-', '-', 'X', 'b', 'O', 'u', '\x00', 'n', 'd', '\r', '\n', '\x00'
+    };
+    static const char suffix[] = "\r\n--" B "--";
+
+    size_t total = (sizeof(prefix) - 1) + sizeof(bin_payload) + (sizeof(suffix) - 1);
+    char *body = (char *)malloc(total);
+    assert(body != NULL);
+    size_t pos = 0;
+    memcpy(body + pos, prefix, sizeof(prefix) - 1);
+    pos += sizeof(prefix) - 1;
+    memcpy(body + pos, bin_payload, sizeof(bin_payload));
+    pos += sizeof(bin_payload);
+    memcpy(body + pos, suffix, sizeof(suffix) - 1);
+
+    static const size_t steps[] = {1, 4, 11, 1024};
+    for (size_t si = 0; si < sizeof(steps) / sizeof(steps[0]); si++) {
+        stream_collector_t col = {0};
+        cwist_multipart_stream_t *s = cwist_multipart_stream_create(
+            "multipart/form-data; boundary=\"" B "\"", &g_collector_cbs, &col, 0, 0);
+        assert(s != NULL);
+        for (size_t off = 0; off < total; off += steps[si]) {
+            size_t n = (off + steps[si] <= total) ? steps[si] : (total - off);
+            assert(cwist_multipart_stream_feed(s, body + off, n) == 0);
+        }
+        assert(cwist_multipart_stream_finish(s) == 0);
+        cwist_multipart_stream_destroy(s);
+
+        assert(col.count == 1);
+        assert(col.parts[0].ended);
+        assert(col.parts[0].data_len == sizeof(bin_payload));
+        assert(memcmp(col.parts[0].data, bin_payload, sizeof(bin_payload)) == 0);
+        collector_free(&col);
+    }
+    free(body);
+    printf("  Passed.\n");
+}
+
+static void test_stream_empty_and_zero_parts(void) {
+    printf("Testing streaming parser with zero-part bodies and edge cases...\n");
+    static const char *zero_bodies[] = {
+        "--" B "--",
+        "--" B "--\r\n",
+        "preamble\r\n--" B "--\r\nepilogue",
+    };
+    for (size_t i = 0; i < sizeof(zero_bodies) / sizeof(zero_bodies[0]); i++) {
+        stream_collector_t col = {0};
+        cwist_multipart_stream_t *s = cwist_multipart_stream_create(
+            "multipart/form-data; boundary=" B, &g_collector_cbs, &col, 0, 0);
+        assert(s != NULL);
+        assert(cwist_multipart_stream_feed(s, NULL, 0) == 0);
+        for (size_t j = 0; j < strlen(zero_bodies[i]); j++) {
+            assert(cwist_multipart_stream_feed(s, zero_bodies[i] + j, 1) == 0);
+        }
+        assert(cwist_multipart_stream_finish(s) == 0);
+        cwist_multipart_stream_destroy(s);
+        assert(col.count == 0);
+        collector_free(&col);
+    }
+
+    assert(cwist_multipart_stream_finish(NULL) == -1);
+    assert(cwist_multipart_stream_feed(NULL, "a", 1) == -1);
+    cwist_multipart_stream_destroy(NULL);
+    printf("  Passed.\n");
+}
+
+static void test_stream_security_and_limits(void) {
+    printf("Testing streaming parser security hardening, limits, and truncation...\n");
+
+    /* Invalid / duplicate boundary Content-Type rejected. */
+    assert(cwist_multipart_stream_create(NULL, &g_collector_cbs, NULL, 0, 0) == NULL);
+    assert(cwist_multipart_stream_create("text/plain; boundary=" B, &g_collector_cbs, NULL, 0, 0) ==
+           NULL);
+    assert(cwist_multipart_stream_create(
+               "multipart/form-data; boundary=" B "; boundary=" B, &g_collector_cbs, NULL, 0, 0) ==
+           NULL);
+
+    /* Duplicate parameters / duplicate headers / embedded NUL / bare LF rejected. */
+    static const char *bad_bodies[] = {
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"; name=\"b\"\r\n\r\nv\r\n--" B "--\r\n",
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"; filename=\"1\"; filename=\"2\"\r\n\r\nv\r\n--" B "--\r\n",
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\nv\r\n--" B "--\r\n",
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain\r\nContent-Type: text/html\r\n\r\nv\r\n--" B "--\r\n",
+        "--" B "\r\nContent-Disposition: attachment; name=\"a\"\r\n\r\nv\r\n--" B "--\r\n",
+        "--" B "\r\nContent-Type: text/plain\r\n\r\nv\r\n--" B "--\r\n",
+        "--" B "\r\nBad Header: x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--" B "--\r\n",
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\n\nv\r\n--" B "--\r\n",
+    };
+    for (size_t i = 0; i < sizeof(bad_bodies) / sizeof(bad_bodies[0]); i++) {
+        cwist_multipart_stream_t *s =
+            cwist_multipart_stream_create("multipart/form-data; boundary=" B, NULL, NULL, 0, 0);
+        assert(s != NULL);
+        assert(cwist_multipart_stream_feed(s, bad_bodies[i], strlen(bad_bodies[i])) == -1);
+        assert(cwist_multipart_stream_finish(s) == -1);
+        cwist_multipart_stream_destroy(s);
+    }
+
+    /* Embedded NUL in header rejected. */
+    static const char nul_hdr[] =
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\0\r\n\r\nv\r\n--" B "--\r\n";
+    cwist_multipart_stream_t *s =
+        cwist_multipart_stream_create("multipart/form-data; boundary=" B, NULL, NULL, 0, 0);
+    assert(s != NULL);
+    assert(cwist_multipart_stream_feed(s, nul_hdr, sizeof(nul_hdr) - 1) == -1);
+    cwist_multipart_stream_destroy(s);
+
+    /* NULL chunk with len > 0 rejected. */
+    s = cwist_multipart_stream_create("multipart/form-data; boundary=" B, NULL, NULL, 0, 0);
+    assert(s != NULL);
+    assert(cwist_multipart_stream_feed(s, NULL, 5) == -1);
+    cwist_multipart_stream_destroy(s);
+
+    /* Truncated streams rejected by finish(). */
+    static const char *truncated[] = {
+        "only preamble",
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\r\n",
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nno closing boundary",
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\ndata\r\n--" B "-",
+    };
+    for (size_t i = 0; i < sizeof(truncated) / sizeof(truncated[0]); i++) {
+        s = cwist_multipart_stream_create("multipart/form-data; boundary=" B, NULL, NULL, 0, 0);
+        assert(s != NULL);
+        assert(cwist_multipart_stream_feed(s, truncated[i], strlen(truncated[i])) == 0);
+        assert(cwist_multipart_stream_finish(s) == -1);
+        cwist_multipart_stream_destroy(s);
+    }
+
+    /* max_part_headers_bytes enforcement. */
+    static const char hdr_body[] =
+        "--" B "\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--" B "--\r\n";
+    s = cwist_multipart_stream_create("multipart/form-data; boundary=" B, NULL, NULL, 20, 0);
+    assert(s != NULL);
+    assert(cwist_multipart_stream_feed(s, hdr_body, sizeof(hdr_body) - 1) == -1);
+    cwist_multipart_stream_destroy(s);
+
+    /* max_parts enforcement (allow 1 part, reject 2nd). */
+    static const char two_parts[] =
+        "--" B "\r\nContent-Disposition: form-data; name=\"p1\"\r\n\r\n1\r\n"
+        "--" B "\r\nContent-Disposition: form-data; name=\"p2\"\r\n\r\n2\r\n"
+        "--" B "--\r\n";
+    s = cwist_multipart_stream_create("multipart/form-data; boundary=" B, NULL, NULL, 0, 1);
+    assert(s != NULL);
+    assert(cwist_multipart_stream_feed(s, two_parts, sizeof(two_parts) - 1) == -1);
+    assert(cwist_multipart_stream_finish(s) == -1);
+    cwist_multipart_stream_destroy(s);
+
+    /* Callback abort propagation. */
+    for (int mode = 0; mode < 3; mode++) {
+        stream_collector_t col = {0};
+        if (mode == 0) col.abort_on_begin = 1;
+        if (mode == 1) col.abort_on_data = 1;
+        if (mode == 2) col.abort_on_end = 1;
+        s = cwist_multipart_stream_create(
+            "multipart/form-data; boundary=" B, &g_collector_cbs, &col, 0, 0);
+        assert(s != NULL);
+        assert(cwist_multipart_stream_feed(s, hdr_body, sizeof(hdr_body) - 1) == -1);
+        assert(cwist_multipart_stream_finish(s) == -1);
+        cwist_multipart_stream_destroy(s);
+        collector_free(&col);
+    }
+    printf("  Passed.\n");
+}
+
+static void test_stream_linear_time_adversarial(void) {
+    printf("Testing streaming parser linear-time adversarial near-matches...\n");
+    static const char prefix[] =
+        "--" B "\r\nContent-Disposition: form-data; name=\"big\"\r\n\r\n";
+    static const char near_match[] = "\r\n--" B "!";
+    static const char suffix[] = "\r\n--" B "--\r\n";
+    const size_t reps = 4096;
+
+    stream_collector_t col = {0};
+    cwist_multipart_stream_t *s = cwist_multipart_stream_create(
+        "multipart/form-data; boundary=" B, &g_collector_cbs, &col, 0, 0);
+    assert(s != NULL);
+    assert(cwist_multipart_stream_feed(s, prefix, sizeof(prefix) - 1) == 0);
+    for (size_t i = 0; i < reps; i++) {
+        assert(cwist_multipart_stream_feed(s, near_match, sizeof(near_match) - 1) == 0);
+    }
+    assert(cwist_multipart_stream_feed(s, suffix, sizeof(suffix) - 1) == 0);
+    assert(cwist_multipart_stream_finish(s) == 0);
+    cwist_multipart_stream_destroy(s);
+
+    assert(col.count == 1);
+    assert(col.parts[0].ended);
+    assert(col.parts[0].data_len == reps * (sizeof(near_match) - 1));
+    collector_free(&col);
+    printf("  Passed.\n");
+}
+
+static void test_stream_full_gc(void) {
+    printf("Testing streaming parser under full-GC mode...\n");
+    cwist_full_gc(true);
+    assert(cwist_full_gc_enabled());
+
+    static const char body[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"gc_field\"; filename=\"gc.bin\"\r\n"
+        "X-Padding: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"
+        "Content-Type: application/octet-stream\r\n"
+        "\r\n"
+        "payload-survives-gc-flush\r\n"
+        "--" B "--\r\n";
+
+    size_t pending_before = cwist_gc_scope_pending_count();
+    stream_collector_t col = {0};
+    cwist_multipart_stream_t *s = cwist_multipart_stream_create(
+        "multipart/form-data; boundary=" B, &g_collector_cbs, &col, 0, 0);
+    assert(s != NULL);
+    assert(cwist_gc_scope_pending_count() == pending_before);
+
+    size_t total = sizeof(body) - 1;
+    size_t half = total / 2;
+    for (size_t i = 0; i < half; i += 3) {
+        size_t n = (i + 3 <= half) ? 3 : (half - i);
+        assert(cwist_multipart_stream_feed(s, body + i, n) == 0);
+    }
+
+    /* All stream-owned allocations must be disowned so a scope flush mid-stream
+     * cannot reclaim live parser state. */
+    assert(cwist_gc_scope_pending_count() == pending_before);
+    /* cwist-ack: cwist_gc_scope_flush */
+    cwist_gc_scope_flush();
+
+    for (size_t i = half; i < total; i += 3) {
+        size_t n = (i + 3 <= total) ? 3 : (total - i);
+        assert(cwist_multipart_stream_feed(s, body + i, n) == 0);
+    }
+    assert(cwist_multipart_stream_finish(s) == 0);
+    cwist_multipart_stream_destroy(s);
+
+    assert(col.count == 1);
+    assert(strcmp(col.parts[0].name, "gc_field") == 0);
+    assert(col.parts[0].has_filename && strcmp(col.parts[0].filename, "gc.bin") == 0);
+    assert(col.parts[0].data_len == 25 &&
+           memcmp(col.parts[0].data, "payload-survives-gc-flush", 25) == 0);
+    collector_free(&col);
+    printf("  Passed.\n");
+}
+
 int main(void) {
     test_preamble_and_padding();
     test_basic_two_fields();
@@ -418,8 +862,15 @@ int main(void) {
     test_malformed_input_returns_null();
     test_long_disposition_parameters();
     test_disposition_parameter_forms();
+    test_embedded_nul_in_headers_rejected();
     test_extract_boundary();
     test_rfc5987_filename_star();
+    test_stream_arbitrary_chunk_sizes();
+    test_stream_binary_nul_payload();
+    test_stream_empty_and_zero_parts();
+    test_stream_security_and_limits();
+    test_stream_linear_time_adversarial();
+    test_stream_full_gc();
     printf("All multipart tests passed.\n");
     return 0;
 }

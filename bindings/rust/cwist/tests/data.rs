@@ -786,14 +786,16 @@ fn redis_subscribe_delivers_until_the_connection_ends() {
     let mut redis = Redis::connect("127.0.0.1", port).unwrap();
     redis.set_timeout(Duration::from_secs(5)).unwrap();
     let mut seen = Vec::new();
-    redis
+    // The mock server abruptly closes the socket after delivering the final
+    // message, so subscribe() reports the unexpected peer disconnect (#1931).
+    assert!(redis
         .subscribe(&["news", "sport"], |channel, message| {
             // A panic is contained and the loop goes on.
             assert_ne!(message, "boom", "callback failure");
             seen.push(format!("{channel}:{message}"));
             ControlFlow::Continue(())
         })
-        .unwrap();
+        .is_err());
     assert_eq!(seen, ["news:first", "sport:last"]);
 
     let redis = Redis::connect("127.0.0.1", port).unwrap();

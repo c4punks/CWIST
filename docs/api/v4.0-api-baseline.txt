@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (947) ==
+== functions (959) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -393,6 +393,7 @@ cwist_http_async_send_response
 cwist_http_client_create
 cwist_http_client_destroy
 cwist_http_client_enable_altsvc
+cwist_http_client_get_pool_size
 cwist_http_client_request
 cwist_http_client_set_altsvc_db
 cwist_http_client_set_ca_bundle
@@ -400,6 +401,7 @@ cwist_http_client_set_client_cert
 cwist_http_client_set_connect_timeout_ms
 cwist_http_client_set_file_root
 cwist_http_client_set_follow_redirects
+cwist_http_client_set_pool_size
 cwist_http_client_set_proxy
 cwist_http_client_set_timeout_ms
 cwist_http_coalesce_append
@@ -480,6 +482,7 @@ cwist_http_string_to_method
 cwist_http_string_to_method_len
 cwist_http_stringify_response
 cwist_https_accept
+cwist_https_add_sni_cert
 cwist_https_close_connection
 cwist_https_conn_idle
 cwist_https_connection_protocol
@@ -493,9 +496,13 @@ cwist_https_park
 cwist_https_pending_handshakes
 cwist_https_receive_request
 cwist_https_reload_context
+cwist_https_rotate_ticket_key
 cwist_https_send_response
 cwist_https_send_response_head
 cwist_https_server_loop
+cwist_https_set_client_ca
+cwist_https_set_ocsp_response
+cwist_https_set_ticket_rotation_sec
 cwist_https_tls_ciphers_aes128_gcm_total
 cwist_https_tls_ciphers_aes256_gcm_total
 cwist_https_tls_ciphers_chacha20_total
@@ -612,6 +619,10 @@ cwist_migrate_version
 cwist_multipart_extract_boundary
 cwist_multipart_parse
 cwist_multipart_result_destroy
+cwist_multipart_stream_create
+cwist_multipart_stream_destroy
+cwist_multipart_stream_feed
+cwist_multipart_stream_finish
 cwist_multiport_get_app
 cwist_mux_find_route
 cwist_mux_group_create
@@ -751,6 +762,7 @@ cwist_proxy_listen
 cwist_proxy_port_forward
 cwist_proxy_reset
 cwist_proxy_route
+cwist_proxy_route_add_upstream
 cwist_proxy_tcp_forward
 cwist_proxy_udp_forward
 cwist_query_map_clear
@@ -953,7 +965,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (948) ==
+== function signatures (960) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1343,6 +1355,7 @@ cwist_http_async_send_response: void (int, cwist_http_response *, cwist_reactor_
 cwist_http_client_create: cwist_http_client * (void)
 cwist_http_client_destroy: void (cwist_http_client *)
 cwist_http_client_enable_altsvc: void (cwist_http_client *, int)
+cwist_http_client_get_pool_size: size_t (cwist_http_client *)
 cwist_http_client_request: cwist_error_t (cwist_http_client *, const char *, cwist_http_method_t, cwist_http_header_node *, const char *, size_t, cwist_http_response **)
 cwist_http_client_set_altsvc_db: void (cwist_http_client *, const char *)
 cwist_http_client_set_ca_bundle: void (cwist_http_client *, const char *)
@@ -1350,6 +1363,7 @@ cwist_http_client_set_client_cert: cwist_error_t (cwist_http_client *, const cha
 cwist_http_client_set_connect_timeout_ms: void (cwist_http_client *, long)
 cwist_http_client_set_file_root: int (cwist_http_client *, const char *)
 cwist_http_client_set_follow_redirects: void (cwist_http_client *, int)
+cwist_http_client_set_pool_size: int (cwist_http_client *, size_t)
 cwist_http_client_set_proxy: cwist_error_t (cwist_http_client *, const char *)
 cwist_http_client_set_timeout_ms: void (cwist_http_client *, int)
 cwist_http_coalesce_append: int (cwist_http_async_conn_t *, const void *, size_t)
@@ -1430,6 +1444,7 @@ cwist_http_string_to_method: cwist_http_method_t (const char *)
 cwist_http_string_to_method_len: cwist_http_method_t (const char *, size_t)
 cwist_http_stringify_response: cwist_sstring * (cwist_http_response *)
 cwist_https_accept: cwist_error_t (cwist_https_context *, int, cwist_https_connection **)
+cwist_https_add_sni_cert: cwist_error_t (cwist_https_context *, const char *, const char *, const char *)
 cwist_https_close_connection: void (cwist_https_connection *)
 cwist_https_conn_idle: bool (cwist_https_connection *)
 cwist_https_connection_protocol: cwist_https_protocol (const cwist_https_connection *)
@@ -1443,9 +1458,13 @@ cwist_https_park: bool (cwist_https_connection *, uint64_t, cwist_https_park_cla
 cwist_https_pending_handshakes: long (void)
 cwist_https_receive_request: cwist_http_request * (cwist_https_connection *)
 cwist_https_reload_context: cwist_error_t (cwist_https_context *, const char *, const char *, cwist_app *)
+cwist_https_rotate_ticket_key: cwist_error_t (cwist_https_context *)
 cwist_https_send_response: cwist_error_t (cwist_https_connection *, cwist_http_response *)
 cwist_https_send_response_head: cwist_error_t (cwist_https_connection *, cwist_http_response *)
 cwist_https_server_loop: cwist_error_t (int, cwist_https_context *, void (*)(cwist_https_connection *conn, void *), void *)
+cwist_https_set_client_ca: cwist_error_t (cwist_https_context *, const char *, bool)
+cwist_https_set_ocsp_response: cwist_error_t (cwist_https_context *, const uint8_t *, size_t)
+cwist_https_set_ticket_rotation_sec: cwist_error_t (cwist_https_context *, uint64_t)
 cwist_https_tls_ciphers_aes128_gcm_total: long (void)
 cwist_https_tls_ciphers_aes256_gcm_total: long (void)
 cwist_https_tls_ciphers_chacha20_total: long (void)
@@ -1562,6 +1581,10 @@ cwist_migrate_version: int (sqlite3 *)
 cwist_multipart_extract_boundary: char * (const char *)
 cwist_multipart_parse: cwist_multipart_result * (const char *, size_t, const char *)
 cwist_multipart_result_destroy: void (cwist_multipart_result *)
+cwist_multipart_stream_create: cwist_multipart_stream_t * (const char *, const cwist_multipart_stream_callbacks_t *, void *, size_t, size_t)
+cwist_multipart_stream_destroy: void (cwist_multipart_stream_t *)
+cwist_multipart_stream_feed: int (cwist_multipart_stream_t *, const char *, size_t)
+cwist_multipart_stream_finish: int (cwist_multipart_stream_t *)
 cwist_multiport_get_app: cwist_app * (cwist_app **, unsigned short)
 cwist_mux_find_route: cwist_mux_route * (cwist_mux_router *, cwist_http_method_t, const char *)
 cwist_mux_group_create: cwist_mux_group * (cwist_mux_router *, const char *)
@@ -1701,6 +1724,7 @@ cwist_proxy_listen: int (void)
 cwist_proxy_port_forward: cwist_error_t (unsigned short, unsigned short)
 cwist_proxy_reset: void (void)
 cwist_proxy_route: cwist_error_t (const char *, const char *, const char *, const char *)
+cwist_proxy_route_add_upstream: cwist_error_t (const char *, const char *, const char *, const char *, unsigned int)
 cwist_proxy_tcp_forward: cwist_error_t (unsigned short, const char *, unsigned short)
 cwist_proxy_udp_forward: cwist_error_t (unsigned short, const char *, unsigned short)
 cwist_query_map_clear: void (cwist_query_map *)
@@ -1927,7 +1951,7 @@ cwist_wasm_component_dispose: void (void *)
 cwist_wasm_dispatch_memory: const char * (cwist_app *, const char *, size_t, size_t *)
 cwist_wasm_free: void (void *)
 
-== types (struct/union/enum names) (167) ==
+== types (struct/union/enum names) (171) ==
 __natsConnection
 bdr_blob_t
 bdr_entry_t
@@ -2031,7 +2055,10 @@ cwist_metrics_registry
 cwist_middleware_node
 cwist_migration_t
 cwist_multipart_field
+cwist_multipart_part_meta
 cwist_multipart_result
+cwist_multipart_stream
+cwist_multipart_stream_callbacks
 cwist_multiport_t
 cwist_mux_group
 cwist_mux_middleware_node
@@ -2053,6 +2080,7 @@ cwist_pb_writer
 cwist_pg
 cwist_pg_pool
 cwist_proxy_config
+cwist_proxy_upstream_http
 cwist_query_bucket
 cwist_query_map
 cwist_rdbms_provider
@@ -2096,7 +2124,7 @@ prim__cwist_error_t
 quic_conn_fc
 quic_stream_fc
 
-== typedefs (232) ==
+== typedefs (237) ==
 bdr_blob_t
 bdr_entry_t
 custom
@@ -2234,7 +2262,10 @@ cwist_middleware_func_ex
 cwist_middleware_node
 cwist_migration_t
 cwist_multipart_field
+cwist_multipart_part_meta_t
 cwist_multipart_result
+cwist_multipart_stream_callbacks_t
+cwist_multipart_stream_t
 cwist_multiport_t
 cwist_mux_group
 cwist_mux_middleware_node
@@ -2259,6 +2290,7 @@ cwist_pb_writer
 cwist_pg_pool_t
 cwist_pg_t
 cwist_proxy_config
+cwist_proxy_upstream_http_t
 cwist_query_bucket
 cwist_query_map
 cwist_query_map_iter_func
@@ -2325,12 +2357,13 @@ cwist_zod_error_t
 cwist_zod_result_t
 natsConnection
 on_conn_open
+on_part_begin
 prim__cwist_error_t
 quic_conn_fc_t
 quic_net_quality_t
 quic_stream_fc_t
 
-== enum constants (251) ==
+== enum constants (254) ==
 CWIST_ASYNC_CLOSE
 CWIST_ASYNC_DEFER
 CWIST_ASYNC_DETACH
@@ -2554,6 +2587,9 @@ CWIST_PB_32BIT
 CWIST_PB_64BIT
 CWIST_PB_LEN
 CWIST_PB_VARINT
+CWIST_PROXY_UPSTREAM_HTTP1_1
+CWIST_PROXY_UPSTREAM_HTTP2_PRIOR
+CWIST_PROXY_UPSTREAM_HTTP_AUTO
 CWIST_RDBMS_MARIADB
 CWIST_RDBMS_MSSQL
 CWIST_RDBMS_MYSQL
@@ -2586,7 +2622,7 @@ CWIST_WS_FRAME_TEXT
 == globals (extern) (1) ==
 cwist_proxy
 
-== layouts (87) ==
+== layouts (89) ==
 enum cwist_async_action_t [0] CWIST_ASYNC_CLOSE = 0
 enum cwist_async_action_t [1] CWIST_ASYNC_REARM
 enum cwist_async_action_t [2] CWIST_ASYNC_DETACH
@@ -3062,7 +3098,13 @@ struct cwist_multipart_field [2] char *content_type
 struct cwist_multipart_field [3] char *data
 struct cwist_multipart_field [4] size_t data_len
 struct cwist_multipart_field [5] struct cwist_multipart_field *next
+struct cwist_multipart_part_meta_t [0] const char *name
+struct cwist_multipart_part_meta_t [1] const char *filename
+struct cwist_multipart_part_meta_t [2] const char *content_type
 struct cwist_multipart_result [0] cwist_multipart_field *fields
+struct cwist_multipart_stream_callbacks_t [0] int (*on_part_begin)(const cwist_multipart_part_meta_t *meta, void *user_ctx)
+struct cwist_multipart_stream_callbacks_t [1] int (*on_part_data)(const char *data, size_t len, void *user_ctx)
+struct cwist_multipart_stream_callbacks_t [2] int (*on_part_end)(void *user_ctx)
 struct cwist_multiport_t [0] unsigned short ports[CWIST_MULTIPORT_MAX_PORTS]
 struct cwist_multiport_t [1] size_t count
 struct cwist_multiport_t [2] bool valid

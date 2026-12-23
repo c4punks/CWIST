@@ -147,7 +147,8 @@ static void test_pubsub_consumes_nested_extras(void) {
     const char *channels[] = {"x", NULL};
     subscription_capture capture = {0};
     cwist_error_t err = cwist_redis_subscribe(redis, channels, capture_message, &capture);
-    assert(err.error.err_i16 == 0);
+    /* Mock closes the socket without cwist_redis_close(), so peer EOF is an error (#1931). */
+    assert(err.error.err_i16 == -EIO);
     assert(capture.count == 2);
     assert(strcmp(capture.messages[0], "one") == 0);
     assert(strcmp(capture.messages[1], "two") == 0);
@@ -467,7 +468,7 @@ static void test_subscribe_closed_during_confirm(void) {
 
 static void test_resp_node_budget(void) {
     /* *2 where first child claims 1048576 elements: nodes becomes 1 + 2 = 3,
-     * then child's count (1048576) exceeds remaining budget (1048576 - 2). */
+     * then child's count (1048576) exceeds remaining budget (1048576 - 3). */
     static const char wire[] = "*2\r\n*1048576\r\n";
     mock_server server;
     mock_start(&server, wire);
@@ -476,6 +477,21 @@ static void test_resp_node_budget(void) {
     size_t lens[] = {3, 1};
     cwist_redis_reply_t *reply = (cwist_redis_reply_t *)1;
     cwist_error_t err = cwist_redis_command_argv_reply(redis, 2, args, lens, &reply);
+    assert(err.error.err_i16 != 0 && reply == NULL);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    /* #1931: 16 nested huge array headers followed by EOF must be rejected via
+     * cumulative slot reservation without allocating 128 MiB of pointer arrays. */
+    static const char nested_dos[] =
+        "*1048575\r\n*1048574\r\n*1048573\r\n*1048572\r\n"
+        "*1048571\r\n*1048570\r\n*1048569\r\n*1048568\r\n"
+        "*1048567\r\n*1048566\r\n*1048565\r\n*1048564\r\n"
+        "*1048563\r\n*1048562\r\n*1048561\r\n*1048560\r\n";
+    mock_start(&server, nested_dos);
+    redis = mock_connect(&server);
+    reply = (cwist_redis_reply_t *)1;
+    err = cwist_redis_command_argv_reply(redis, 2, args, lens, &reply);
     assert(err.error.err_i16 != 0 && reply == NULL);
     cwist_redis_close(redis);
     mock_join(&server);
@@ -557,7 +573,8 @@ static void test_subscribe_idle_beyond_rcvtimeo(void) {
     const char *channels[] = {"x", NULL};
     subscription_capture capture = {0};
     cwist_error_t err = cwist_redis_subscribe(redis, channels, capture_message, &capture);
-    assert(err.error.err_i16 == 0);
+    /* Server closes socket after delivering the delayed message (#1931). */
+    assert(err.error.err_i16 == -EIO);
     assert(capture.count == 1 && strcmp(capture.messages[0], "after") == 0);
     cwist_redis_close(redis);
     assert(pthread_join(s.thread, NULL) == 0);
@@ -851,6 +868,42 @@ static void test_psubscribe_binary_safe(void) {
     memset(&cap, 0, sizeof(cap));
     err = cwist_redis_psubscribe(redis, pats, 2, capture_bin_message, &cap);
     assert(err.error.err_i16 == -EPROTO && cap.count == 0);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    /* #1931: unexpected peer disconnect or corrupt frame during subscribe/psubscribe
+     * must return a non-zero error instead of 0. */
+    static const char psub_eof[] =
+        "*3\r\n$10\r\npsubscribe\r\n$8\r\nevents:*\r\n:1\r\n";
+    mock_start(&server, psub_eof);
+    redis = mock_connect(&server);
+    memset(&cap, 0, sizeof(cap));
+    const char *one_pat[] = {"events:*"};
+    err = cwist_redis_psubscribe(redis, one_pat, 1, capture_bin_message, &cap);
+    assert(err.error.err_i16 == -EIO && cap.count == 0);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    static const char psub_corrupt[] =
+        "*3\r\n$10\r\npsubscribe\r\n$8\r\nevents:*\r\n:1\r\n"
+        "*4\r\n$8\r\npmessage\r\n$8\r\nevents:*\r\n$11\r\nevents:user\r\n$99\r\ntrunc";
+    mock_start(&server, psub_corrupt);
+    redis = mock_connect(&server);
+    memset(&cap, 0, sizeof(cap));
+    err = cwist_redis_psubscribe(redis, one_pat, 1, capture_bin_message, &cap);
+    assert(err.error.err_i16 != 0 && cap.count == 0);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    static const char sub_corrupt[] =
+        "*3\r\n$9\r\nsubscribe\r\n$1\r\nx\r\n:1\r\n"
+        "*3\r\n$7\r\nmessage\r\n$1\r\nx\r\n$50\r\nshort";
+    mock_start(&server, sub_corrupt);
+    redis = mock_connect(&server);
+    const char *sub_ch[] = {"x", NULL};
+    subscription_capture sub_cap = {0};
+    err = cwist_redis_subscribe(redis, sub_ch, capture_message, &sub_cap);
+    assert(err.error.err_i16 != 0 && sub_cap.count == 0);
     cwist_redis_close(redis);
     mock_join(&server);
 }

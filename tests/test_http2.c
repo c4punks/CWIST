@@ -1,6 +1,7 @@
 #include <cwist/net/http/http2.h>
 #include <cwist/net/http/https.h>
 #include <cwist/net/http/async.h>
+#include <cwist/net/http/sse.h>
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/seq/seq.h>
 
@@ -4686,6 +4687,700 @@ static void test_http2_peer_max_header_list_size(void) {
     printf("Passed HTTP/2 peer SETTINGS_MAX_HEADER_LIST_SIZE enforcement.\n");
 }
 
+static void http2_seq_echo_handler(void *ctx, cwist_http_request *req, cwist_http_response *res) {
+    (void)ctx;
+    res->status_code = CWIST_HTTP_OK;
+    cwist_http_header_add(&res->headers, "content-type", "text/plain");
+    if (req->body && req->body->data && req->body->size > 0) {
+        cwist_sstring_assign_len(res->body, req->body->data, req->body->size);
+    } else {
+        cwist_sstring_assign(res->body, "<empty>");
+    }
+}
+
+/* #1921: when sequenced_data is enabled, DATA frames accumulated in
+ * s->body_assembler must be assembled and validated against Content-Length
+ * even when END_STREAM arrives on trailing HEADERS or trailing CONTINUATION. */
+static void test_http2_sequenced_data_trailing_headers(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* POST / with content-length: 10 (index 28 -> 0x0f 0x0d, len 2, "10") */
+    static const unsigned char post_cl10[] = {0x83, 0x87, 0x84, 0x01, 0x01, 'h',
+                                              0x0f, 0x0d, 0x02, '1',  '0'};
+    /* POST / with content-length: 99 (mismatch) */
+    static const unsigned char post_cl99[] = {0x83, 0x87, 0x84, 0x01, 0x01, 'h',
+                                              0x0f, 0x0d, 0x02, '9',  '9'};
+    static const unsigned char tr1[] = {0x00, 4, 'x', '-', 't', '1', 1, 'a'};
+    static const unsigned char tr2[] = {0x00, 4, 'x', '-', 't', '2', 1, 'b'};
+    static const uint8_t body_bytes[10] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+
+    cwist_seq_message_t seq_msg;
+    assert(cwist_seq_split(body_bytes, sizeof(body_bytes), 5, &seq_msg));
+    assert(seq_msg.count == 2);
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    /* standard_data=false enables hc->sequenced_data=true */
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_seq_echo_handler, .standard_data = false};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+
+    /* Stream 1: sequenced chunks + single trailing HEADERS(END_HEADERS|END_STREAM) */
+    test_http2_write_frame(client, 0x1, 0x4, 1, post_cl10, sizeof(post_cl10));
+    test_http2_write_frame(client, 0x0, 0x0, 1, seq_msg.chunks[1], seq_msg.chunk_lens[1]);
+    test_http2_write_frame(client, 0x0, 0x0, 1, seq_msg.chunks[0], seq_msg.chunk_lens[0]);
+    test_http2_write_frame(client, 0x1, 0x5, 1, tr1, sizeof(tr1));
+
+    /* Stream 3: sequenced chunks + split trailing HEADERS(END_STREAM) + CONTINUATION(END_HEADERS) */
+    test_http2_write_frame(client, 0x1, 0x4, 3, post_cl10, sizeof(post_cl10));
+    test_http2_write_frame(client, 0x0, 0x0, 3, seq_msg.chunks[0], seq_msg.chunk_lens[0]);
+    test_http2_write_frame(client, 0x0, 0x0, 3, seq_msg.chunks[1], seq_msg.chunk_lens[1]);
+    test_http2_write_frame(client, 0x1, 0x1, 3, tr1, sizeof(tr1));
+    test_http2_write_frame(client, 0x9, 0x4, 3, tr2, sizeof(tr2));
+
+    /* Stream 5: incomplete sequenced body (only 1 of 2 chunks) + trailing HEADERS -> REFUSED_STREAM */
+    test_http2_write_frame(client, 0x1, 0x4, 5, post_cl10, sizeof(post_cl10));
+    test_http2_write_frame(client, 0x0, 0x0, 5, seq_msg.chunks[0], seq_msg.chunk_lens[0]);
+    test_http2_write_frame(client, 0x1, 0x5, 5, tr1, sizeof(tr1));
+
+    /* Stream 7: complete sequenced body but Content-Length mismatch + trailing HEADERS -> PROTOCOL_ERROR */
+    test_http2_write_frame(client, 0x1, 0x4, 7, post_cl99, sizeof(post_cl99));
+    test_http2_write_frame(client, 0x0, 0x0, 7, seq_msg.chunks[0], seq_msg.chunk_lens[0]);
+    test_http2_write_frame(client, 0x0, 0x0, 7, seq_msg.chunks[1], seq_msg.chunk_lens[1]);
+    test_http2_write_frame(client, 0x1, 0x5, 7, tr1, sizeof(tr1));
+
+    char body1[64] = {0}, body3[64] = {0};
+    size_t body1_len = 0, body3_len = 0;
+    bool done1 = false, done3 = false, rst5 = false, rst7 = false;
+
+    for (int i = 0; i < 64 && !(done1 && done3 && rst5 && rst7); i++) {
+        unsigned char fh[9];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t sid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                       ((uint32_t)fh[7] << 8) | fh[8];
+        unsigned char payload[4096];
+        assert(flen <= sizeof(payload));
+        if (flen) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7);
+        if (sid == 1 && fh[3] == 0x0) {
+            assert(http2_read_seq_payload(payload, flen, body1, sizeof(body1), &body1_len));
+            if (fh[4] & 0x1) done1 = true;
+        }
+        if (sid == 3 && fh[3] == 0x0) {
+            assert(http2_read_seq_payload(payload, flen, body3, sizeof(body3), &body3_len));
+            if (fh[4] & 0x1) done3 = true;
+        }
+        if (sid == 5 && fh[3] == 0x3 && flen == 4) {
+            uint32_t err = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
+                           ((uint32_t)payload[2] << 8) | payload[3];
+            assert(err == 0x7); /* REFUSED_STREAM */
+            rst5 = true;
+        }
+        if (sid == 7 && fh[3] == 0x3 && flen == 4) {
+            uint32_t err = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
+                           ((uint32_t)payload[2] << 8) | payload[3];
+            assert(err == 0x1); /* PROTOCOL_ERROR */
+            rst7 = true;
+        }
+    }
+    assert(done1 && body1_len == 10 && memcmp(body1, "0123456789", 10) == 0);
+    assert(done3 && body3_len == 10 && memcmp(body3, "0123456789", 10) == 0);
+    assert(rst5 && rst7);
+
+    cwist_seq_message_free(&seq_msg);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 sequenced_data assembly on trailing HEADERS and CONTINUATION.\n");
+}
+
+static void http2_push_hold_handler(void *ctx, cwist_http_request *req, cwist_http_response *res) {
+    (void)ctx;
+    if (req->path && req->path->data && strcmp(req->path->data, "/push-big") == 0) {
+        static unsigned char big[70000];
+        memset(big, 'p', sizeof(big));
+        assert(cwist_http2_push_resource(req, "/pushed", "text/plain", big, sizeof(big)) == 0);
+    }
+    res->status_code = CWIST_HTTP_OK;
+    cwist_sstring_assign(res->body, "ok");
+}
+
+/* #1921: server-initiated push streams (even IDs) must be counted separately
+ * from client-initiated streams (odd IDs) against SETTINGS_MAX_CONCURRENT_STREAMS
+ * (RFC 9113 section 5.1.2). */
+static void test_http2_push_does_not_count_against_client_concurrency(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* SETTINGS_ENABLE_PUSH=1, SETTINGS_INITIAL_WINDOW_SIZE=1024 (keeps push stream open) */
+    static const unsigned char settings[] = {0x00, 0x02, 0x00, 0x00, 0x00, 0x01,
+                                             0x00, 0x04, 0x00, 0x00, 0x04, 0x00};
+    static const unsigned char get_push[] = {0x82, 0x87, 0x04, 0x09, '/', 'p', 'u', 's',
+                                             'h',  '-',  'b',  'i',  'g', 0x01, 0x01, 'h'};
+    static const unsigned char post_root[] = {0x83, 0x87, 0x84, 0x01, 0x01, 'h'};
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_push_hold_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, settings, sizeof(settings));
+
+    /* Trigger server push on stream 1; pushed stream 2 pauses at 1024-byte window
+     * and stays open in hc->streams while stream 1 finishes. */
+    test_http2_write_frame(client, 0x1, 0x5, 1, get_push, sizeof(get_push));
+    bool saw_push = false, done1 = false;
+    for (int i = 0; i < 64 && !(saw_push && done1); i++) {
+        unsigned char fh[9], payload[4096];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t sid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                       ((uint32_t)fh[7] << 8) | fh[8];
+        assert(flen <= sizeof(payload));
+        if (flen) assert(ssl_read_exact(client, payload, flen) == 0);
+        if (fh[3] == 0x5 && sid == 1) saw_push = true;
+        if (fh[3] == 0x0 && sid == 1 && (fh[4] & 0x1)) done1 = true;
+    }
+    assert(saw_push && done1);
+
+    /* Now open CWIST_HTTP2_MAX_CONCURRENT_STREAMS (100) concurrent client streams
+     * (IDs 3, 5, ..., 201) without END_STREAM. All 100 must be accepted despite
+     * server-initiated push stream 2 still being open; only stream 203 is refused. */
+    uint32_t sid = 3;
+    for (int i = 0; i < 100; i++, sid += 2) {
+        test_http2_write_frame(client, 0x1, 0x4, sid, post_root, sizeof(post_root));
+    }
+    uint32_t refused_sid = sid;
+    test_http2_write_frame(client, 0x1, 0x4, refused_sid, post_root, sizeof(post_root));
+
+    bool saw_rst_203 = false;
+    for (int i = 0; i < 256 && !saw_rst_203; i++) {
+        unsigned char fh[9], payload[4096];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t fsid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                        ((uint32_t)fh[7] << 8) | fh[8];
+        assert(flen <= sizeof(payload));
+        if (flen) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7);
+        if (fh[3] == 0x3) {
+            uint32_t err = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
+                           ((uint32_t)payload[2] << 8) | payload[3];
+            assert(fsid == refused_sid && err == 0x7); /* ONLY the 101st client stream refused */
+            saw_rst_203 = true;
+        }
+    }
+    assert(saw_rst_203);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 push stream count separate from client concurrency limit.\n");
+}
+
+typedef struct {
+    cwist_h2_stream *stream;
+    pthread_t tid;
+    bool started;
+} h2_max_hdr_hook_stream_t;
+
+static void *h2_max_hdr_sender(void *arg) {
+    h2_max_hdr_hook_stream_t *hs = (h2_max_hdr_hook_stream_t *)arg;
+    /* Build ~18 KiB of headers so HEADERS fills peer_max_frame_size (16384)
+     * and splits into CONTINUATION. */
+    static char val[1000];
+    memset(val, 'v', sizeof(val) - 1);
+    val[sizeof(val) - 1] = '\0';
+    cwist_http2_header pairs[20];
+    for (int i = 0; i < 20; i++) {
+        pairs[i].name = "x-big";
+        pairs[i].value = val;
+    }
+    (void)cwist_http2_stream_send_headers(hs->stream, 200, pairs, 20, 1);
+    return NULL;
+}
+
+static void *h2_max_hdr_on_headers(void *conn_ctx, cwist_http_request *req,
+                                   cwist_h2_stream *stream) {
+    (void)conn_ctx;
+    cwist_http_request_destroy(req);
+    h2_max_hdr_hook_stream_t *hs = calloc(1, sizeof(*hs));
+    assert(hs != NULL);
+    hs->stream = stream;
+    if (pthread_create(&hs->tid, NULL, h2_max_hdr_sender, hs) == 0) hs->started = true;
+    return hs;
+}
+
+static void h2_max_hdr_on_close(void *conn_ctx, void *stream_ctx) {
+    (void)conn_ctx;
+    h2_max_hdr_hook_stream_t *hs = (h2_max_hdr_hook_stream_t *)stream_ctx;
+    if (!hs) return;
+    if (hs->started) pthread_join(hs->tid, NULL);
+    free(hs);
+}
+
+/* #1921: concurrent SETTINGS_HEADER_TABLE_SIZE=0 while hook handler threads
+ * send max-size HEADERS blocks must never produce a HEADERS frame larger than
+ * peer_max_frame_size (16384 bytes). */
+static void test_http2_concurrent_settings_header_table_size_frame_limit(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char get_root[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    static const unsigned char table_zero[] = {0x00, 0x01, 0x00, 0x00, 0x00, 0x00};
+
+    cwist_http2_stream_hooks hooks = {0};
+    hooks.on_headers = h2_max_hdr_on_headers;
+    hooks.on_close = h2_max_hdr_on_close;
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {.fd = sv[0],
+                                    .handler = http2_test_handler,
+                                    .hooks = &hooks,
+                                    .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+
+    /* Open multiple streams and race SETTINGS_HEADER_TABLE_SIZE=0 concurrently. */
+    const int nstreams = 8;
+    for (int i = 0; i < nstreams; i++) {
+        uint32_t sid = (uint32_t)(1 + i * 2);
+        test_http2_write_frame(client, 0x1, 0x5, sid, get_root, sizeof(get_root));
+        if (i == 1) {
+            test_http2_write_frame(client, 0x4, 0, 0, table_zero, sizeof(table_zero));
+        }
+    }
+
+    int ended_headers = 0;
+    unsigned char *payload = malloc(20000);
+    assert(payload != NULL);
+    for (int i = 0; i < 128 && ended_headers < nstreams; i++) {
+        unsigned char fh[9];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        assert(flen <= 16384); /* MUST never exceed peer_max_frame_size */
+        if (flen) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7);
+        if ((fh[3] == 0x1 || fh[3] == 0x9) && (fh[4] & 0x4)) ended_headers++;
+    }
+    assert(ended_headers == nstreams);
+    free(payload);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 concurrent SETTINGS_HEADER_TABLE_SIZE frame-size check.\n");
+}
+
+/* --- RFC 8441 Extended CONNECT + Live HTTP/2 SSE tests --- */
+
+static size_t h2_test_encode_literal(unsigned char *dst, size_t cap, const char *name,
+                                     const char *value) {
+    size_t pos = 0;
+    assert(cap > 0);
+    dst[pos++] = 0x00; /* literal without indexing, new name */
+    size_t n = h2_encode_string(dst + pos, cap - pos, name);
+    assert(n > 0);
+    pos += n;
+    n = h2_encode_string(dst + pos, cap - pos, value);
+    assert(n > 0);
+    pos += n;
+    return pos;
+}
+
+static int h2_test_send_headers_frame(SSL *client, uint32_t stream_id, const unsigned char *block,
+                                      size_t block_len, uint8_t flags) {
+    unsigned char hdr[9];
+    hdr[0] = (unsigned char)((block_len >> 16) & 0xff);
+    hdr[1] = (unsigned char)((block_len >> 8) & 0xff);
+    hdr[2] = (unsigned char)(block_len & 0xff);
+    hdr[3] = 0x01; /* HEADERS */
+    hdr[4] = flags;
+    hdr[5] = (unsigned char)((stream_id >> 24) & 0x7f);
+    hdr[6] = (unsigned char)((stream_id >> 16) & 0xff);
+    hdr[7] = (unsigned char)((stream_id >> 8) & 0xff);
+    hdr[8] = (unsigned char)(stream_id & 0xff);
+    if (ssl_write_all(client, hdr, sizeof(hdr)) != 0) return -1;
+    if (block_len > 0 && ssl_write_all(client, block, block_len) != 0) return -1;
+    return 0;
+}
+
+static void h2_ext_connect_handler(void *user_ctx, cwist_http_request *req,
+                                   cwist_http_response *res) {
+    char *seen_proto = (char *)user_ctx;
+    const char *proto = cwist_http_request_header(req, ":protocol");
+    if (seen_proto && proto) {
+        snprintf(seen_proto, 64, "%s", proto);
+    }
+    assert(req->method == CWIST_HTTP_CONNECT);
+    assert(req->path && strcmp(req->path->data, "/chat") == 0);
+    cwist_http_header_add(&res->headers, "x-seen-protocol", proto ? proto : "none");
+    cwist_sstring_assign(res->body, "ext-connect-ok");
+}
+
+static void test_http2_rfc8441_extended_connect(void) {
+    printf("Testing HTTP/2 RFC 8441 Extended CONNECT...\n");
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+    /* 1. Server advertises SETTINGS_ENABLE_CONNECT_PROTOCOL (0x08 = 1),
+     * accepts peer 0x08=0 and 0x08=1, and handles valid Extended CONNECT
+     * (:method=CONNECT, :protocol=websocket, :scheme=https, :path=/chat,
+     * :authority=example.com without port). */
+    unsetenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL");
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        char seen_proto[64] = {0};
+        test_http2_server_ctx server_ctx = {.fd = sv[0],
+                                            .result = make_error(CWIST_ERR_INT16),
+                                            .handler = h2_ext_connect_handler,
+                                            .handler_ctx = seen_proto,
+                                            .standard_data = true};
+        pthread_t tid;
+        assert(pthread_create(&tid, NULL, http2_handler_server_thread, &server_ctx) == 0);
+
+        SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+        assert(client_ctx != NULL);
+        SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+        SSL *client = SSL_new(client_ctx);
+        assert(client != NULL && SSL_set_fd(client, sv[1]) == 1 && SSL_connect(client) == 1);
+
+        /* Peer sends SETTINGS with 0x08=0 then 0x08=1 (valid transition). */
+        static const unsigned char settings_08_0[] = {0x00, 0x00, 0x06, 0x04, 0x00, 0x00, 0x00,
+                                                      0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+                                                      0x00};
+        static const unsigned char settings_08_1[] = {0x00, 0x00, 0x06, 0x04, 0x00, 0x00, 0x00,
+                                                      0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+                                                      0x01};
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        assert(ssl_write_all(client, settings_08_0, sizeof(settings_08_0)) == 0);
+        assert(ssl_write_all(client, settings_08_1, sizeof(settings_08_1)) == 0);
+
+        /* Verify server initial SETTINGS advertises 0x08 = 1. */
+        bool saw_server_ext_connect = false;
+        int saw_settings_acks = 0;
+        for (int i = 0; i < 8 && (!saw_server_ext_connect || saw_settings_acks < 2); ++i) {
+            unsigned char hdr[9];
+            assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+            uint32_t flen = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            uint8_t ftype = hdr[3];
+            uint8_t fflags = hdr[4];
+            unsigned char payload[512] = {0};
+            assert(flen <= sizeof(payload));
+            if (flen > 0) assert(ssl_read_exact(client, payload, flen) == 0);
+            if (ftype == 0x04 && (fflags & 0x01)) {
+                saw_settings_acks++;
+            } else if (ftype == 0x04 && !(fflags & 0x01)) {
+                for (uint32_t off = 0; off + 6 <= flen; off += 6) {
+                    uint16_t sid = (uint16_t)(((uint16_t)payload[off] << 8) | payload[off + 1]);
+                    uint32_t sval = ((uint32_t)payload[off + 2] << 24) |
+                                    ((uint32_t)payload[off + 3] << 16) |
+                                    ((uint32_t)payload[off + 4] << 8) | payload[off + 5];
+                    if (sid == 0x08 && sval == 1) saw_server_ext_connect = true;
+                }
+            }
+        }
+        assert(saw_server_ext_connect);
+        assert(saw_settings_acks == 2);
+
+        /* Stream 1: valid Extended CONNECT. */
+        unsigned char blk[256];
+        size_t blen = 0;
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "CONNECT");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":protocol", "websocket");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/chat");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "example.com");
+        assert(h2_test_send_headers_frame(client, 1, blk, blen, 0x05) == 0);
+
+        /* Stream 3: Extended CONNECT missing :scheme -> RST_STREAM(PROTOCOL_ERROR). */
+        blen = 0;
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "CONNECT");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":protocol", "websocket");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/chat");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "example.com");
+        assert(h2_test_send_headers_frame(client, 3, blk, blen, 0x05) == 0);
+
+        /* Stream 5: :protocol on GET -> RST_STREAM(PROTOCOL_ERROR). */
+        blen = 0;
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "GET");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":protocol", "websocket");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/chat");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "example.com");
+        assert(h2_test_send_headers_frame(client, 5, blk, blen, 0x05) == 0);
+
+        bool saw_s1_data = false, saw_s3_rst = false, saw_s5_rst = false;
+        for (int i = 0; i < 20 && !(saw_s1_data && saw_s3_rst && saw_s5_rst); ++i) {
+            unsigned char hdr[9];
+            assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+            uint32_t flen = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            uint8_t ftype = hdr[3];
+            uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                           ((uint32_t)hdr[7] << 8) | hdr[8];
+            unsigned char payload[512] = {0};
+            assert(flen <= sizeof(payload));
+            if (flen > 0) assert(ssl_read_exact(client, payload, flen) == 0);
+            if (ftype == 0x00 && sid == 1) {
+                assert(flen == 14 && memcmp(payload, "ext-connect-ok", 14) == 0);
+                saw_s1_data = true;
+            } else if (ftype == 0x03 && sid == 3) {
+                uint32_t err = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
+                               ((uint32_t)payload[2] << 8) | payload[3];
+                assert(err == 0x01); /* PROTOCOL_ERROR */
+                saw_s3_rst = true;
+            } else if (ftype == 0x03 && sid == 5) {
+                uint32_t err = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
+                               ((uint32_t)payload[2] << 8) | payload[3];
+                assert(err == 0x01); /* PROTOCOL_ERROR */
+                saw_s5_rst = true;
+            }
+        }
+        assert(saw_s1_data && saw_s3_rst && saw_s5_rst);
+        assert(strcmp(seen_proto, "websocket") == 0);
+
+        SSL_shutdown(client);
+        SSL_free(client);
+        SSL_CTX_free(client_ctx);
+        close(sv[1]);
+        pthread_join(tid, NULL);
+    }
+
+    /* 2. Invalid SETTINGS_ENABLE_CONNECT_PROTOCOL value (2) -> GOAWAY(PROTOCOL_ERROR). */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server_ctx = {.fd = sv[0],
+                                            .result = make_error(CWIST_ERR_INT16),
+                                            .handler = http2_test_handler,
+                                            .standard_data = true};
+        pthread_t tid;
+        assert(pthread_create(&tid, NULL, http2_handler_server_thread, &server_ctx) == 0);
+
+        SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+        SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+        SSL *client = SSL_new(client_ctx);
+        assert(SSL_set_fd(client, sv[1]) == 1 && SSL_connect(client) == 1);
+
+        static const unsigned char bad_settings[] = {0x00, 0x00, 0x06, 0x04, 0x00, 0x00, 0x00, 0x00,
+                                                     0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x02};
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        assert(ssl_write_all(client, bad_settings, sizeof(bad_settings)) == 0);
+
+        bool saw_goaway_proto_err = false;
+        for (int i = 0; i < 8 && !saw_goaway_proto_err; ++i) {
+            unsigned char hdr[9];
+            if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
+            uint32_t flen = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            uint8_t ftype = hdr[3];
+            unsigned char payload[512] = {0};
+            assert(flen <= sizeof(payload));
+            if (flen > 0 && ssl_read_exact(client, payload, flen) != 0) break;
+            if (ftype == 0x07 && flen >= 8) {
+                uint32_t err = ((uint32_t)payload[4] << 24) | ((uint32_t)payload[5] << 16) |
+                               ((uint32_t)payload[6] << 8) | payload[7];
+                if (err == 0x01) saw_goaway_proto_err = true;
+            }
+        }
+        assert(saw_goaway_proto_err);
+        SSL_shutdown(client);
+        SSL_free(client);
+        SSL_CTX_free(client_ctx);
+        close(sv[1]);
+        pthread_join(tid, NULL);
+    }
+
+    /* 3. When CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL=0, server omits 0x08 and
+     * rejects :protocol with RST_STREAM(PROTOCOL_ERROR). */
+    setenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL", "0", 1);
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server_ctx = {.fd = sv[0],
+                                            .result = make_error(CWIST_ERR_INT16),
+                                            .handler = http2_test_handler,
+                                            .standard_data = true};
+        pthread_t tid;
+        assert(pthread_create(&tid, NULL, http2_handler_server_thread, &server_ctx) == 0);
+
+        SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+        SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+        SSL *client = SSL_new(client_ctx);
+        assert(SSL_set_fd(client, sv[1]) == 1 && SSL_connect(client) == 1);
+
+        static const unsigned char empty_settings[] = {0x00, 0x00, 0x00, 0x04, 0x00,
+                                                       0x00, 0x00, 0x00, 0x00};
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        assert(ssl_write_all(client, empty_settings, sizeof(empty_settings)) == 0);
+
+        unsigned char blk[256];
+        size_t blen = 0;
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "CONNECT");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":protocol", "websocket");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/chat");
+        blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "example.com");
+        assert(h2_test_send_headers_frame(client, 1, blk, blen, 0x05) == 0);
+
+        bool saw_server_settings = false;
+        bool saw_08 = false;
+        bool saw_s1_rst = false;
+        for (int i = 0; i < 12 && !(saw_server_settings && saw_s1_rst); ++i) {
+            unsigned char hdr[9];
+            assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+            uint32_t flen = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            uint8_t ftype = hdr[3];
+            uint8_t fflags = hdr[4];
+            uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                           ((uint32_t)hdr[7] << 8) | hdr[8];
+            unsigned char payload[512] = {0};
+            assert(flen <= sizeof(payload));
+            if (flen > 0) assert(ssl_read_exact(client, payload, flen) == 0);
+            if (ftype == 0x04 && !(fflags & 0x01)) {
+                saw_server_settings = true;
+                for (uint32_t off = 0; off + 6 <= flen; off += 6) {
+                    uint16_t id = (uint16_t)(((uint16_t)payload[off] << 8) | payload[off + 1]);
+                    if (id == 0x08) saw_08 = true;
+                }
+            } else if (ftype == 0x03 && sid == 1) {
+                uint32_t err = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
+                               ((uint32_t)payload[2] << 8) | payload[3];
+                assert(err == 0x01); /* PROTOCOL_ERROR */
+                saw_s1_rst = true;
+            }
+        }
+        assert(saw_server_settings && !saw_08 && saw_s1_rst);
+        SSL_shutdown(client);
+        SSL_free(client);
+        SSL_CTX_free(client_ctx);
+        close(sv[1]);
+        pthread_join(tid, NULL);
+    }
+    unsetenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL");
+    printf("Passed HTTP/2 RFC 8441 Extended CONNECT.\n");
+}
+
+static void *h2_sse_async_producer(void *arg) {
+    cwist_sse_stream_t *stream = (cwist_sse_stream_t *)arg;
+    struct timespec delay = {.tv_nsec = 40 * 1000000L};
+    nanosleep(&delay, NULL);
+    assert(cwist_sse_stream_send(stream, "tick", "1", 500, "hello-h2").error.err_i16 == 0);
+    assert(cwist_sse_stream_comment(stream, "ping-h2").error.err_i16 == 0);
+    assert(cwist_sse_stream_send(stream, "tick", "2", -1, "second-h2").error.err_i16 == 0);
+    cwist_sse_stream_close(stream);
+    return NULL;
+}
+
+static void h2_sse_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
+    (void)user_ctx;
+    (void)res;
+    cwist_sse_stream_t *stream = cwist_sse_stream_open(req);
+    assert(stream != NULL && req->upgraded);
+    if (req->method == CWIST_HTTP_HEAD) {
+        assert(cwist_sse_stream_send(stream, "head", NULL, -1, "nope").error.err_i16 != 0);
+        cwist_sse_stream_close(stream);
+        return;
+    }
+    pthread_t pt;
+    assert(pthread_create(&pt, NULL, h2_sse_async_producer, stream) == 0);
+    pthread_detach(pt);
+}
+
+static void test_http2_live_sse(void) {
+    printf("Testing HTTP/2 live SSE streaming...\n");
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server_ctx = {.fd = sv[0],
+                                        .result = make_error(CWIST_ERR_INT16),
+                                        .handler = h2_sse_handler,
+                                        .standard_data = true};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, http2_handler_server_thread, &server_ctx) == 0);
+
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL && SSL_set_fd(client, sv[1]) == 1 && SSL_connect(client) == 1);
+
+    /* Advertise small INITIAL_WINDOW_SIZE (32 bytes) to exercise HTTP/2 flow control! */
+    static const unsigned char settings_small_win[] = {0x00, 0x00, 0x06, 0x04, 0x00, 0x00, 0x00,
+                                                       0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+                                                       0x20};
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    assert(ssl_write_all(client, settings_small_win, sizeof(settings_small_win)) == 0);
+
+    /* Stream 1: GET /events */
+    unsigned char blk[128];
+    size_t blen = 0;
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "GET");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/events");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "localhost");
+    assert(h2_test_send_headers_frame(client, 1, blk, blen, 0x05) == 0);
+
+    /* Stream 3: HEAD /events */
+    blen = 0;
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "HEAD");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/events");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "localhost");
+    assert(h2_test_send_headers_frame(client, 3, blk, blen, 0x05) == 0);
+
+    bool s1_headers = false, s1_end = false, s3_headers_end = false;
+    char s1_body[1024] = {0};
+    size_t s1_body_len = 0;
+    for (int i = 0; i < 64 && !(s1_end && s3_headers_end); ++i) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t flen = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint8_t ftype = hdr[3];
+        uint8_t fflags = hdr[4];
+        uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                       ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[1024] = {0};
+        assert(flen < sizeof(payload));
+        if (flen > 0) assert(ssl_read_exact(client, payload, flen) == 0);
+        if (ftype == 0x01 && sid == 1) {
+            assert((fflags & 0x01) == 0); /* END_STREAM must be 0 for GET SSE */
+            assert(memmem(payload, flen, "text/event-stream", 17) != NULL);
+            assert(memmem(payload, flen, "no-cache", 8) != NULL);
+            assert(memmem(payload, flen, "connection", 10) == NULL);
+            assert(memmem(payload, flen, "transfer-encoding", 17) == NULL);
+            s1_headers = true;
+        } else if (ftype == 0x00 && sid == 1) {
+            assert(flen <= 32); /* respected INITIAL_WINDOW_SIZE = 32 */
+            assert(s1_body_len + flen < sizeof(s1_body));
+            if (flen > 0) {
+                memcpy(s1_body + s1_body_len, payload, flen);
+                s1_body_len += flen;
+                s1_body[s1_body_len] = '\0';
+                /* Replenish stream 1 window with WINDOW_UPDATE */
+                unsigned char wu[13] = {0x00, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01,
+                                        0x00, 0x00, 0x00, 0x20};
+                assert(ssl_write_all(client, wu, sizeof(wu)) == 0);
+            }
+            if (fflags & 0x01) s1_end = true;
+        } else if (ftype == 0x01 && sid == 3) {
+            assert((fflags & 0x01) != 0); /* END_STREAM = 1 for HEAD SSE */
+            assert(memmem(payload, flen, "text/event-stream", 17) != NULL);
+            s3_headers_end = true;
+        } else if (ftype == 0x00 && sid == 3) {
+            assert(false); /* HEAD must not emit DATA */
+        }
+    }
+    assert(s1_headers && s1_end && s3_headers_end);
+    assert(strcmp(s1_body,
+                  "id: 1\nevent: tick\nretry: 500\ndata: hello-h2\n\n"
+                  ": ping-h2\n\n"
+                  "id: 2\nevent: tick\ndata: second-h2\n\n") == 0);
+
+    SSL_shutdown(client);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(sv[1]);
+    pthread_join(tid, NULL);
+    printf("Passed HTTP/2 live SSE streaming.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     test_hpack_integer_boundaries();
@@ -4774,6 +5469,11 @@ int main(void) {
     test_http2_response_stream_and_sanitization();
     test_http2_split_trailer_headers_continuation();
     test_http2_peer_max_header_list_size();
+    test_http2_sequenced_data_trailing_headers();
+    test_http2_push_does_not_count_against_client_concurrency();
+    test_http2_concurrent_settings_header_table_size_frame_limit();
+    test_http2_rfc8441_extended_connect();
+    test_http2_live_sse();
     printf("All HTTP/2 tests passed!\n");
     return 0;
 }

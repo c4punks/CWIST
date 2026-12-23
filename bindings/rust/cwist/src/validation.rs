@@ -763,16 +763,18 @@ impl BindSchema {
                 }
                 rules.push(raw);
             }
-            let rules_ptr = if rules.is_empty() {
-                ptr::null()
+            let (rules_ptr, rule_count) = if rules.is_empty() {
+                (ptr::null(), 0)
             } else {
-                // The list ends with the sentinel type -1.
+                // The list ends with the sentinel type (cwist_bind_rule_type_t)-1.
+                // Using `(-1i32) as cwist_bind_rule_type_t` works whether the C
+                // enum is signed (i32 on MSVC) or unsigned (u32 on Unix).
                 // SAFETY: an all-zero rule is a valid value to fill in.
                 let mut end: sys::cwist_bind_rule_t = unsafe { std::mem::zeroed() };
-                end.type_ = sys::cwist_bind_rule_type_t::MAX;
+                end.type_ = (-1i32) as sys::cwist_bind_rule_type_t;
                 rules.push(end);
                 // The Vec's heap buffer does not move when the Vec does.
-                rules.as_ptr()
+                (rules.as_ptr(), rules.len())
             };
             schema.fields.push(sys::cwist_bind_field_t {
                 json_key: key.as_ptr(),
@@ -780,7 +782,7 @@ impl BindSchema {
                 target_offset: offset,
                 target_size: size,
                 rules: rules_ptr,
-                rule_count: 0,
+                rule_count,
             });
             schema._rules.push(rules);
             schema._strings.push(key);

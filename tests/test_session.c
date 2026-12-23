@@ -175,7 +175,7 @@ static void test_session_expiry_and_revocation(void) {
     assert(decoded_len > 2 && decoded[decoded_len - 1] == '=');
     static const char alphabet[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    char *last = strchr(alphabet, decoded[decoded_len - 2]);
+    const char *last = strchr(alphabet, decoded[decoded_len - 2]);
     assert(last != NULL);
     size_t index = (size_t)(last - alphabet);
     decoded[decoded_len - 2] = alphabet[(index & 0x3c) | ((index + 1) & 3)];
@@ -857,6 +857,124 @@ static void test_session_split_cookie_headers(void) {
     puts("[session] split HTTP/2 Cookie header nodes OK");
 }
 
+/* #1916: cwist_session_invalidate() clears live data and revoked session_id
+ * immediately, allows same-request re-creation via cwist_session_set(), and
+ * HTTPS default cookies consistently issue, load, and delete __Host-cwist_session. */
+static void test_session_invalidate_recreate_and_https_host_prefix(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_session(app, "r10-session-secret") == 0);
+    app->use_ssl = true;
+
+    /* 1. Commit on HTTPS with default name issues __Host-cwist_session. */
+    cwist_http_request *req1 = cwist_http_request_create();
+    cwist_http_response *res1 = cwist_http_response_create();
+    cwist_session_t *s1 = cwist_session_start(app, req1, res1);
+    assert(s1 != NULL);
+    assert(cwist_session_set(s1, "user", "alice") == 0);
+    assert(cwist_session_set(s1, "role", "admin") == 0);
+    assert(cwist_session_commit(s1, res1) == 0);
+    const char *set_hdr = cwist_http_header_get(res1->headers, "Set-Cookie");
+    assert(set_hdr != NULL);
+    assert(strncmp(set_hdr, "__Host-cwist_session=", 21) == 0);
+    assert(strstr(set_hdr, "Secure") && strstr(set_hdr, "Path=/") && strstr(set_hdr, "HttpOnly"));
+
+    char cookie_val[4096];
+    session_cookie_value(res1, cookie_val, sizeof(cookie_val));
+    assert(cookie_val[0] != '\0');
+    cwist_http_response_destroy(res1);
+    cwist_http_request_destroy(req1);
+
+    /* 2. Load __Host-cwist_session, invalidate -> immediate clear of data & id. */
+    cwist_http_request *req2 = cwist_http_request_create();
+    cwist_http_response *res2 = cwist_http_response_create();
+    char hdr[4200];
+    snprintf(hdr, sizeof(hdr), "__Host-cwist_session=%s", cookie_val);
+    cwist_http_header_add(&req2->headers, "Cookie", hdr);
+    cwist_session_t *s2 = cwist_session_start(app, req2, res2);
+    assert(s2 != NULL);
+    assert(strcmp(cwist_session_get(s2, "user"), "alice") == 0);
+    const char *old_id = cwist_session_internal_id(s2);
+    assert(old_id != NULL && old_id[0] != '\0');
+    char saved_old_id[128];
+    snprintf(saved_old_id, sizeof(saved_old_id), "%s", old_id);
+
+    cwist_session_invalidate(s2);
+    assert(cwist_session_get(s2, "user") == NULL);
+    assert(cwist_session_get(s2, "role") == NULL);
+    assert(cwist_session_internal_id(s2) == NULL);
+
+    /* Commit deletes __Host-cwist_session (not unprefixed cwist_session). */
+    assert(cwist_session_commit(s2, res2) == 0);
+    const char *del_hdr = cwist_http_header_get(res2->headers, "Set-Cookie");
+    assert(del_hdr != NULL);
+    assert(strncmp(del_hdr, "__Host-cwist_session=;", 22) == 0);
+    assert(strstr(del_hdr, "Max-Age=0") && strstr(del_hdr, "Secure"));
+    cwist_http_response_destroy(res2);
+    cwist_http_request_destroy(req2);
+
+    /* 3. Invalidate-then-login in the same request issues a fresh cookie & new jti. */
+    cwist_http_request *req3 = cwist_http_request_create();
+    cwist_http_response *res3 = cwist_http_response_create();
+    cwist_session_t *s3 = cwist_session_start(app, req3, res3);
+    assert(cwist_session_set(s3, "user", "olduser") == 0);
+    assert(cwist_session_set(s3, "role", "superadmin") == 0);
+    assert(cwist_session_commit(s3, res3) == 0);
+    char old_cookie2[4096];
+    session_cookie_value(res3, old_cookie2, sizeof(old_cookie2));
+    cwist_http_response_destroy(res3);
+    cwist_http_request_destroy(req3);
+
+    cwist_http_request *req4 = cwist_http_request_create();
+    cwist_http_response *res4 = cwist_http_response_create();
+    snprintf(hdr, sizeof(hdr), "__Host-cwist_session=%s", old_cookie2);
+    cwist_http_header_add(&req4->headers, "Cookie", hdr);
+    cwist_session_t *s4 = cwist_session_start(app, req4, res4);
+    assert(s4 != NULL && strcmp(cwist_session_get(s4, "user"), "olduser") == 0);
+    char prev_id[128];
+    snprintf(prev_id, sizeof(prev_id), "%s", cwist_session_internal_id(s4));
+
+    cwist_session_invalidate(s4);
+    assert(cwist_session_get(s4, "role") == NULL);
+    assert(cwist_session_set(s4, "user", "newuser") == 0);
+    assert(cwist_session_commit(s4, res4) == 0);
+    const char *new_hdr = cwist_http_header_get(res4->headers, "Set-Cookie");
+    assert(new_hdr != NULL);
+    assert(strncmp(new_hdr, "__Host-cwist_session=", 21) == 0);
+    assert(strstr(new_hdr, "Max-Age=0") == NULL);
+    const char *new_id = cwist_session_internal_id(s4);
+    assert(new_id != NULL && strcmp(new_id, prev_id) != 0);
+    char new_cookie[4096];
+    session_cookie_value(res4, new_cookie, sizeof(new_cookie));
+    cwist_http_response_destroy(res4);
+    cwist_http_request_destroy(req4);
+
+    /* Old cookie is revoked; new cookie loads cleanly without stale 'role'. */
+    cwist_http_request *req5 = cwist_http_request_create();
+    cwist_http_response *res5 = cwist_http_response_create();
+    snprintf(hdr, sizeof(hdr), "__Host-cwist_session=%s", old_cookie2);
+    cwist_http_header_add(&req5->headers, "Cookie", hdr);
+    cwist_session_t *s5 = cwist_session_start(app, req5, res5);
+    assert(cwist_session_get(s5, "user") == NULL);
+    cwist_http_response_destroy(res5);
+    cwist_http_request_destroy(req5);
+
+    cwist_http_request *req6 = cwist_http_request_create();
+    cwist_http_response *res6 = cwist_http_response_create();
+    snprintf(hdr, sizeof(hdr), "__Host-cwist_session=%s", new_cookie);
+    cwist_http_header_add(&req6->headers, "Cookie", hdr);
+    cwist_session_t *s6 = cwist_session_start(app, req6, res6);
+    assert(s6 != NULL);
+    assert(strcmp(cwist_session_get(s6, "user"), "newuser") == 0);
+    assert(cwist_session_get(s6, "role") == NULL);
+    cwist_http_response_destroy(res6);
+    cwist_http_request_destroy(req6);
+
+    app->use_ssl = false;
+    cwist_app_destroy(app);
+    puts("[session] invalidate/recreate and HTTPS __Host- prefix OK");
+}
+
 int main(void) {
     test_entropy_short_reads();
 #ifdef CWIST_TEST_WRAP
@@ -877,6 +995,7 @@ int main(void) {
     test_session_concurrent_lazy_init();
     test_session_shared_refcount_and_overflow();
     test_session_split_cookie_headers();
+    test_session_invalidate_recreate_and_https_host_prefix();
     printf("All session tests passed.\n");
     return 0;
 }

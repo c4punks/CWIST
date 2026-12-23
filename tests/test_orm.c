@@ -379,7 +379,18 @@ static void test_exact_i64(void) {
     cwist_orm_use_dialect(orm, CWIST_ORM_POSTGRES); /* RETURNING form */
     assert(rc(cwist_orm_insert_returning_i64(orm, "big", row, "id", &id)) == 0);
     assert(id == INT64_C(1152921504606846977));
+    /* #1924: insert_returning_long/llong must also accept 64-bit IDs outside +/-(2^53-1). */
+    long long id_ll = 0;
+    assert(rc(cwist_orm_insert_returning_llong(orm, "big", row, "id", &id_ll)) == 0);
+    assert(id_ll == 1152921504606846978LL);
+#if LONG_MAX >= 1152921504606846979L
+    long id_l = 0;
+    assert(rc(cwist_orm_insert_returning_long(orm, "big", row, "id", &id_l)) == 0);
+    assert(id_l == 1152921504606846979L);
+#endif
     cwist_orm_use_dialect(orm, CWIST_ORM_SQLITE);
+    assert(rc(cwist_orm_insert_returning_llong(orm, "big", row, "id", &id_ll)) == 0);
+    assert(id_ll >= 1152921504606846979LL);
     assert(rc(cwist_orm_insert_returning_i64(orm, "big", NULL, "id", &id)) ==
            CWIST_ERROR_INVALID_PARAM);
     cJSON_Delete(row);

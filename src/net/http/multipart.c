@@ -5,6 +5,7 @@
 
 #include <cwist/net/http/multipart.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -46,22 +47,24 @@ typedef struct {
 
 static int mp_parse_headers(mp_parse_ctx *ctx);
 
-/** Buffer one header-name fragment, rejecting over-limit metadata. */
+/** Buffer one header-name fragment, rejecting over-limit metadata and NUL bytes. */
 static int mp_on_header_field(multipart_parser *p, const char *at, size_t len) {
     mp_parse_ctx *ctx = (mp_parse_ctx *)multipart_parser_get_data(p);
     if (ctx->have_value && mp_parse_headers(ctx) != 0) return 1;
-    if (ctx->header_field_len + len >= sizeof(ctx->header_field)) return 1;
-    memcpy(ctx->header_field + ctx->header_field_len, at, len);
+    if (len > 0 && (!at || memchr(at, '\0', len) != NULL)) return 1;
+    if (len >= sizeof(ctx->header_field) - ctx->header_field_len) return 1;
+    if (len > 0) memcpy(ctx->header_field + ctx->header_field_len, at, len);
     ctx->header_field_len += len;
     return 0;
 }
 
-/** Buffer one header-value fragment, rejecting over-limit metadata. */
+/** Buffer one header-value fragment, rejecting over-limit metadata and NUL bytes. */
 static int mp_on_header_value(multipart_parser *p, const char *at, size_t len) {
     mp_parse_ctx *ctx = (mp_parse_ctx *)multipart_parser_get_data(p);
     ctx->have_value = true;
-    if (ctx->header_value_len + len >= sizeof(ctx->header_value)) return 1;
-    memcpy(ctx->header_value + ctx->header_value_len, at, len);
+    if (len > 0 && (!at || memchr(at, '\0', len) != NULL)) return 1;
+    if (len >= sizeof(ctx->header_value) - ctx->header_value_len) return 1;
+    if (len > 0) memcpy(ctx->header_value + ctx->header_value_len, at, len);
     ctx->header_value_len += len;
     return 0;
 }
@@ -757,4 +760,543 @@ char *cwist_multipart_extract_boundary(const char *content_type) {
         if (*p == ';') p++;
     }
     return found;
+}
+
+/* =========================================================================
+ * Incremental / Streaming Multipart Parser (cwist_multipart_stream_t)
+ * ========================================================================= */
+
+typedef enum {
+    MP_S_PREAMBLE = 0,
+    MP_S_PREAMBLE_AFTER_BOUNDARY,
+    MP_S_HEADER,
+    MP_S_PART_DATA,
+    MP_S_DATA_AFTER_BOUNDARY,
+    MP_S_EPILOGUE
+} mp_stream_state_t;
+
+typedef enum {
+    MP_AFTER_START = 0,
+    MP_AFTER_DASH,
+    MP_AFTER_PAD,
+    MP_AFTER_CR
+} mp_after_substate_t;
+
+struct cwist_multipart_stream {
+    cwist_multipart_stream_callbacks_t cbs;
+    void *user_ctx;
+
+    /* "\r\n--" + boundary (max 2 + 2 + 70 = 74 bytes). */
+    char crlf_boundary[76];
+    size_t lps[76];
+    size_t clen;
+
+    mp_stream_state_t state;
+    mp_after_substate_t after_sub;
+    size_t match_pos;
+
+    /* Transport padding / dash / CR lookahead after matching "\r\n--boundary". */
+    char after_buf[256];
+    size_t after_len;
+
+    /* Configurable security limits. */
+    size_t max_part_headers_bytes;
+    size_t max_parts;
+    size_t part_count;
+
+    /* Current part header parsing state. */
+    size_t header_bytes_seen;
+    bool header_expect_lf;
+    char *line_buf;
+    size_t line_len;
+    size_t line_cap;
+
+    bool have_disposition;
+    bool have_content_type;
+    char *cur_name;
+    char *cur_filename;
+    char cur_content_type[256];
+
+    bool failed;
+};
+
+static void mp_stream_reset_part_meta(cwist_multipart_stream_t *s) {
+    cwist_free(s->cur_name);
+    cwist_free(s->cur_filename);
+    s->cur_name = NULL;
+    s->cur_filename = NULL;
+    s->cur_content_type[0] = '\0';
+    s->have_disposition = false;
+    s->have_content_type = false;
+}
+
+static int mp_stream_begin_headers(cwist_multipart_stream_t *s) {
+    if (s->part_count >= s->max_parts) {
+        s->failed = true;
+        return -1;
+    }
+    s->part_count++;
+    mp_stream_reset_part_meta(s);
+    s->header_bytes_seen = 0;
+    s->header_expect_lf = false;
+    s->line_len = 0;
+    s->state = MP_S_HEADER;
+    return 0;
+}
+
+static int mp_stream_emit_data(cwist_multipart_stream_t *s, const char *data, size_t len) {
+    if (len == 0 || !s->cbs.on_part_data) return 0;
+    if (s->cbs.on_part_data(data, len, s->user_ctx) != 0) {
+        s->failed = true;
+        return -1;
+    }
+    return 0;
+}
+
+static int mp_stream_end_part(cwist_multipart_stream_t *s) {
+    int rc = 0;
+    if (s->cbs.on_part_end) {
+        rc = s->cbs.on_part_end(s->user_ctx);
+    }
+    mp_stream_reset_part_meta(s);
+    if (rc != 0) {
+        s->failed = true;
+        return -1;
+    }
+    return 0;
+}
+
+static int mp_stream_append_line_byte(cwist_multipart_stream_t *s, char c) {
+    if (s->line_len + 1 >= s->line_cap) {
+        size_t max_cap =
+            (s->max_part_headers_bytes < SIZE_MAX) ? (s->max_part_headers_bytes + 1) : SIZE_MAX;
+        size_t new_cap;
+        if (s->line_cap > SIZE_MAX / 2) {
+            new_cap = max_cap;
+        } else {
+            new_cap = s->line_cap ? s->line_cap * 2 : 256;
+            if (new_cap > max_cap) new_cap = max_cap;
+        }
+        if (new_cap <= s->line_len + 1) {
+            s->failed = true;
+            return -1;
+        }
+        char *nb = (char *)cwist_realloc(s->line_buf, new_cap);
+        if (!nb) {
+            s->failed = true;
+            return -1;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
+        s->line_buf = nb;
+        s->line_cap = new_cap;
+    }
+    s->line_buf[s->line_len++] = c;
+    return 0;
+}
+
+static int mp_stream_parse_header_line(cwist_multipart_stream_t *s, const char *line, size_t len) {
+    const char *colon = (const char *)memchr(line, ':', len);
+    if (!colon || colon == line) return -1;
+
+    size_t field_len = (size_t)(colon - line);
+    if (field_len >= 256) return -1;
+    for (size_t i = 0; i < field_len; i++) {
+        if (!mp_token_char((unsigned char)line[i])) return -1;
+    }
+
+    const char *val = colon + 1;
+    const char *end = line + len;
+    while (val < end && (*val == ' ' || *val == '\t')) val++;
+    while (end > val && (end[-1] == ' ' || end[-1] == '\t')) end--;
+    size_t val_len = (size_t)(end - val);
+
+    if (field_len == 19 && strncasecmp(line, "Content-Disposition", 19) == 0) {
+        if (s->have_disposition) return -1;
+        /* Copy trimmed value to a NUL-terminated buffer for parameter parsing. */
+        cwist_scratch_t val_s CWIST_SCRATCH_DEFER = {0};
+        char *val_copy = (char *)cwist_scratch_alloc(&val_s, val_len + 1);
+        if (!val_copy) return -1;
+        if (val_len > 0) memcpy(val_copy, val, val_len);
+        val_copy[val_len] = '\0';
+
+        const char *disposition = val_copy;
+        const char *semicolon = (const char *)memchr(disposition, ';', val_len);
+        const char *type_end = semicolon ? semicolon : (val_copy + val_len);
+        while (type_end > disposition && (type_end[-1] == ' ' || type_end[-1] == '\t')) {
+            type_end--;
+        }
+        if ((size_t)(type_end - disposition) != 9 ||
+            strncasecmp(disposition, "form-data", 9) != 0) {
+            return -1;
+        }
+
+        char *ext_filename = NULL;
+        int ext_rc = mp_disposition_param(val_copy, "filename*", &ext_filename);
+        if (mp_disposition_param(val_copy, "name", &s->cur_name) < 0 ||
+            mp_disposition_param(val_copy, "filename", &s->cur_filename) < 0 ||
+            ext_rc < 0) {
+            cwist_free(ext_filename);
+            return -1;
+        }
+        if (ext_rc > 0) {
+            char *decoded_ext = mp_decode_rfc5987(ext_filename);
+            cwist_free(ext_filename);
+            if (!decoded_ext) return -1;
+            cwist_free(s->cur_filename);
+            s->cur_filename = decoded_ext;
+        }
+        if (cwist_full_gc_enabled()) {
+            if (s->cur_name) cwist_gc_scope_disown(s->cur_name);
+            if (s->cur_filename) cwist_gc_scope_disown(s->cur_filename);
+        }
+        s->have_disposition = true;
+    } else if (field_len == 12 && strncasecmp(line, "Content-Type", 12) == 0) {
+        if (s->have_content_type) return -1;
+        if (val_len >= sizeof(s->cur_content_type)) return -1;
+        if (val_len > 0) memcpy(s->cur_content_type, val, val_len);
+        s->cur_content_type[val_len] = '\0';
+        s->have_content_type = true;
+    }
+    return 0;
+}
+
+cwist_multipart_stream_t *cwist_multipart_stream_create(
+    const char *content_type,
+    const cwist_multipart_stream_callbacks_t *cbs,
+    void *user_ctx,
+    size_t max_part_headers_bytes,
+    size_t max_parts) {
+    if (!content_type) return NULL;
+
+    const char *ct = content_type;
+    while (*ct == ' ' || *ct == '\t') ct++;
+    if (strncasecmp(ct, "multipart/", 10) != 0) return NULL;
+
+    char *boundary = cwist_multipart_extract_boundary(content_type);
+    if (!boundary) return NULL;
+
+    size_t blen = strlen(boundary);
+    if (blen == 0 || blen > 70) {
+        cwist_free(boundary);
+        return NULL;
+    }
+
+    cwist_multipart_stream_t *s =
+        (cwist_multipart_stream_t *)cwist_alloc(sizeof(cwist_multipart_stream_t));
+    if (!s) {
+        cwist_free(boundary);
+        return NULL;
+    }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(s);
+
+    if (cbs) {
+        s->cbs = *cbs;
+    }
+    s->user_ctx = user_ctx;
+
+    s->crlf_boundary[0] = '\r';
+    s->crlf_boundary[1] = '\n';
+    s->crlf_boundary[2] = '-';
+    s->crlf_boundary[3] = '-';
+    memcpy(s->crlf_boundary + 4, boundary, blen);
+    s->clen = blen + 4;
+    s->crlf_boundary[s->clen] = '\0';
+    cwist_free(boundary);
+
+    mp_build_lps(s->crlf_boundary, s->clen, s->lps);
+
+    /* Start in preamble with virtual "\r\n" already matched so a body beginning
+     * directly with "--boundary" at offset 0 is accepted alongside bodies with
+     * an RFC 2046 preamble before "\r\n--boundary". */
+    s->state = MP_S_PREAMBLE;
+    s->match_pos = 2;
+    s->max_part_headers_bytes =
+        max_part_headers_bytes ? max_part_headers_bytes : CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS;
+    s->max_parts = max_parts ? max_parts : CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS;
+    return s;
+}
+
+int cwist_multipart_stream_feed(cwist_multipart_stream_t *s, const char *chunk, size_t len) {
+    if (!s || s->failed) return -1;
+    if (len == 0) return 0;
+    if (!chunk) {
+        s->failed = true;
+        return -1;
+    }
+
+    size_t i = 0;
+    while (i < len) {
+        switch (s->state) {
+            case MP_S_EPILOGUE:
+                /* RFC 2046 section 5.1.1: ignore epilogue bytes after close delimiter. */
+                return 0;
+
+            case MP_S_PREAMBLE: {
+                if (s->match_pos == 0) {
+                    const char *hit = (const char *)memchr(chunk + i, '\r', len - i);
+                    if (!hit) return 0;
+                    i = (size_t)(hit - chunk) + 1;
+                    s->match_pos = 1;
+                    break;
+                }
+                char c = chunk[i++];
+                while (s->match_pos > 0 && c != s->crlf_boundary[s->match_pos]) {
+                    s->match_pos = s->lps[s->match_pos - 1];
+                }
+                if (c == s->crlf_boundary[s->match_pos]) {
+                    s->match_pos++;
+                    if (s->match_pos == s->clen) {
+                        s->match_pos = 0;
+                        s->state = MP_S_PREAMBLE_AFTER_BOUNDARY;
+                        s->after_sub = MP_AFTER_START;
+                        s->after_len = 0;
+                    }
+                }
+                break;
+            }
+
+            case MP_S_PREAMBLE_AFTER_BOUNDARY: {
+                char c = chunk[i++];
+                switch (s->after_sub) {
+                    case MP_AFTER_START:
+                        if (c == '-') {
+                            s->after_sub = MP_AFTER_DASH;
+                        } else if (c == ' ' || c == '\t') {
+                            s->after_sub = MP_AFTER_PAD;
+                            s->after_len = 1;
+                        } else if (c == '\r') {
+                            s->after_sub = MP_AFTER_CR;
+                        } else {
+                            s->state = MP_S_PREAMBLE;
+                            s->match_pos = 0;
+                        }
+                        break;
+                    case MP_AFTER_DASH:
+                        if (c == '-') {
+                            s->state = MP_S_EPILOGUE;
+                        } else {
+                            s->state = MP_S_PREAMBLE;
+                            s->match_pos = (c == '\r') ? 1u : 0u;
+                        }
+                        break;
+                    case MP_AFTER_PAD:
+                        if (c == ' ' || c == '\t') {
+                            if (s->after_len < sizeof(s->after_buf) - 1) {
+                                s->after_len++;
+                            } else {
+                                s->state = MP_S_PREAMBLE;
+                                s->match_pos = 0;
+                            }
+                        } else if (c == '\r') {
+                            s->after_sub = MP_AFTER_CR;
+                        } else {
+                            s->state = MP_S_PREAMBLE;
+                            s->match_pos = 0;
+                        }
+                        break;
+                    case MP_AFTER_CR:
+                        if (c == '\n') {
+                            if (mp_stream_begin_headers(s) != 0) return -1;
+                        } else {
+                            s->state = MP_S_PREAMBLE;
+                            s->match_pos = (c == '\r') ? 1u : 0u;
+                        }
+                        break;
+                }
+                break;
+            }
+
+            case MP_S_HEADER: {
+                char c = chunk[i++];
+                if (c == '\0') {
+                    s->failed = true;
+                    return -1;
+                }
+                if (s->header_bytes_seen >= s->max_part_headers_bytes) {
+                    s->failed = true;
+                    return -1;
+                }
+                s->header_bytes_seen++;
+
+                if (s->header_expect_lf) {
+                    if (c != '\n') {
+                        s->failed = true;
+                        return -1;
+                    }
+                    s->header_expect_lf = false;
+                    if (s->line_len == 0) {
+                        if (!s->have_disposition || !s->cur_name) {
+                            s->failed = true;
+                            return -1;
+                        }
+                        if (s->cbs.on_part_begin) {
+                            cwist_multipart_part_meta_t meta = {
+                                .name = s->cur_name,
+                                .filename = s->cur_filename,
+                                .content_type = s->have_content_type ? s->cur_content_type : NULL,
+                            };
+                            if (s->cbs.on_part_begin(&meta, s->user_ctx) != 0) {
+                                s->failed = true;
+                                return -1;
+                            }
+                        }
+                        s->state = MP_S_PART_DATA;
+                        s->match_pos = 0;
+                    } else {
+                        s->line_buf[s->line_len] = '\0';
+                        if (mp_stream_parse_header_line(s, s->line_buf, s->line_len) != 0) {
+                            s->failed = true;
+                            return -1;
+                        }
+                        s->line_len = 0;
+                    }
+                } else {
+                    if (c == '\r') {
+                        s->header_expect_lf = true;
+                    } else if (c == '\n') {
+                        s->failed = true;
+                        return -1;
+                    } else {
+                        if (mp_stream_append_line_byte(s, c) != 0) return -1;
+                    }
+                }
+                break;
+            }
+
+            case MP_S_PART_DATA: {
+                if (s->match_pos == 0) {
+                    const char *hit = (const char *)memchr(chunk + i, '\r', len - i);
+                    size_t emit_len = hit ? (size_t)(hit - (chunk + i)) : (len - i);
+                    if (emit_len > 0) {
+                        if (mp_stream_emit_data(s, chunk + i, emit_len) != 0) return -1;
+                        i += emit_len;
+                    }
+                    if (hit) {
+                        i++;
+                        s->match_pos = 1;
+                    }
+                    break;
+                }
+                char c = chunk[i++];
+                while (s->match_pos > 0 && c != s->crlf_boundary[s->match_pos]) {
+                    size_t old_pos = s->match_pos;
+                    size_t new_pos = s->lps[old_pos - 1];
+                    if (mp_stream_emit_data(s, s->crlf_boundary, old_pos - new_pos) != 0) {
+                        return -1;
+                    }
+                    s->match_pos = new_pos;
+                }
+                if (c == s->crlf_boundary[s->match_pos]) {
+                    s->match_pos++;
+                    if (s->match_pos == s->clen) {
+                        s->match_pos = 0;
+                        s->state = MP_S_DATA_AFTER_BOUNDARY;
+                        s->after_sub = MP_AFTER_START;
+                        s->after_len = 0;
+                    }
+                } else {
+                    if (mp_stream_emit_data(s, &c, 1) != 0) return -1;
+                }
+                break;
+            }
+
+            case MP_S_DATA_AFTER_BOUNDARY: {
+                char c = chunk[i++];
+                switch (s->after_sub) {
+                    case MP_AFTER_START:
+                        if (c == '-') {
+                            s->after_buf[0] = '-';
+                            s->after_len = 1;
+                            s->after_sub = MP_AFTER_DASH;
+                        } else if (c == ' ' || c == '\t') {
+                            s->after_buf[0] = c;
+                            s->after_len = 1;
+                            s->after_sub = MP_AFTER_PAD;
+                        } else if (c == '\r') {
+                            s->after_buf[0] = '\r';
+                            s->after_len = 1;
+                            s->after_sub = MP_AFTER_CR;
+                        } else {
+                            if (mp_stream_emit_data(s, s->crlf_boundary, s->clen) != 0) return -1;
+                            if (mp_stream_emit_data(s, &c, 1) != 0) return -1;
+                            s->state = MP_S_PART_DATA;
+                            s->match_pos = 0;
+                        }
+                        break;
+                    case MP_AFTER_DASH:
+                        if (c == '-') {
+                            if (mp_stream_end_part(s) != 0) return -1;
+                            s->state = MP_S_EPILOGUE;
+                        } else {
+                            if (mp_stream_emit_data(s, s->crlf_boundary, s->clen) != 0) return -1;
+                            if (mp_stream_emit_data(s, s->after_buf, s->after_len) != 0) return -1;
+                            s->state = MP_S_PART_DATA;
+                            if (c == '\r') {
+                                s->match_pos = 1;
+                            } else {
+                                s->match_pos = 0;
+                                if (mp_stream_emit_data(s, &c, 1) != 0) return -1;
+                            }
+                        }
+                        break;
+                    case MP_AFTER_PAD:
+                        if (c == ' ' || c == '\t') {
+                            if (s->after_len < sizeof(s->after_buf) - 1) {
+                                s->after_buf[s->after_len++] = c;
+                            } else {
+                                if (mp_stream_emit_data(s, s->crlf_boundary, s->clen) != 0) {
+                                    return -1;
+                                }
+                                if (mp_stream_emit_data(s, s->after_buf, s->after_len) != 0) {
+                                    return -1;
+                                }
+                                if (mp_stream_emit_data(s, &c, 1) != 0) return -1;
+                                s->state = MP_S_PART_DATA;
+                                s->match_pos = 0;
+                            }
+                        } else if (c == '\r') {
+                            s->after_buf[s->after_len++] = '\r';
+                            s->after_sub = MP_AFTER_CR;
+                        } else {
+                            if (mp_stream_emit_data(s, s->crlf_boundary, s->clen) != 0) return -1;
+                            if (mp_stream_emit_data(s, s->after_buf, s->after_len) != 0) return -1;
+                            if (mp_stream_emit_data(s, &c, 1) != 0) return -1;
+                            s->state = MP_S_PART_DATA;
+                            s->match_pos = 0;
+                        }
+                        break;
+                    case MP_AFTER_CR:
+                        if (c == '\n') {
+                            if (mp_stream_end_part(s) != 0) return -1;
+                            if (mp_stream_begin_headers(s) != 0) return -1;
+                        } else {
+                            if (mp_stream_emit_data(s, s->crlf_boundary, s->clen) != 0) return -1;
+                            if (mp_stream_emit_data(s, s->after_buf, s->after_len) != 0) return -1;
+                            s->state = MP_S_PART_DATA;
+                            if (c == '\r') {
+                                s->match_pos = 1;
+                            } else {
+                                s->match_pos = 0;
+                                if (mp_stream_emit_data(s, &c, 1) != 0) return -1;
+                            }
+                        }
+                        break;
+                }
+                break;
+            }
+        }
+    }
+    return 0;
+}
+
+int cwist_multipart_stream_finish(cwist_multipart_stream_t *s) {
+    if (!s || s->failed || s->state != MP_S_EPILOGUE) return -1;
+    return 0;
+}
+
+void cwist_multipart_stream_destroy(cwist_multipart_stream_t *s) {
+    if (!s) return;
+    mp_stream_reset_part_meta(s);
+    cwist_free(s->line_buf);
+    cwist_free(s);
 }

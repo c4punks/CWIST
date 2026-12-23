@@ -150,6 +150,24 @@ struct QueryMap
         return raw is null ? null : cstr(cwist_query_map_get(raw, cz(key)));
     }
 
+    /// All values stored for `key` in parse order (copied). Empty when absent.
+    string[] getAll(scope const(char)[] key) @trusted
+    {
+        if (raw is null)
+            return null;
+        auto k = cz(key);
+        const total = cwist_query_map_get_all(raw, k, null, 0);
+        if (total == 0)
+            return null;
+        auto ptrs = new const(char)*[total];
+        const got = cwist_query_map_get_all(raw, k, ptrs.ptr, ptrs.length);
+        const count = got < ptrs.length ? got : ptrs.length;
+        auto values = new string[count];
+        foreach (i; 0 .. count)
+            values[i] = cstr(ptrs[i]).idup;
+        return values;
+    }
+
     /// Sets `key` to a copy of `value`.
     void set(scope const(char)[] key, scope const(char)[] value) @trusted
     {
@@ -409,6 +427,12 @@ struct Request
         return cstr(cwist_http_request_query_param(raw, cz(name)));
     }
 
+    /// All decoded values for query parameter `name` in parse order.
+    string[] queryParamAll(scope const(char)[] name) @safe
+    {
+        return queryParams().getAll(name);
+    }
+
     /// `:param` path segment of the matched route, or null.
     const(char)[] pathParam(scope const(char)[] name) @trusted
     {
@@ -517,11 +541,15 @@ struct Request
      * Defers the response: the handler returns without answering and the
      * returned handle completes the exchange later, from any thread. After
      * this call the handler must not touch this request or `res` again.
-     * Throws when the exchange cannot be deferred.
+     * Throws when the exchange cannot be deferred (including during in-memory
+     * dispatch such as `App.dispatch`, `App.dispatchStream`, `TestClient`,
+     * and `Router.serve`).
      */
     Async defer(Response res) @trusted
     {
-        auto a = cwist_async_defer(raw, res.raw);
+        if (inMemoryDispatch)
+            throw new CwistException("cannot defer an in-memory dispatch");
+        auto a = cwist_async_defer(raw, res.live());
         if (a is null)
             throw new CwistException("cwist_async_defer failed");
         // The first reference is dropped by completion; this one keeps the
@@ -605,6 +633,30 @@ struct SseEvent
     }
 }
 
+// Thread-local flag set while an in-memory dispatcher runs handlers on this
+// thread. Those paths destroy req/res on return without calling
+// cwist_async_dispatch_ack(), so Request.defer must reject them.
+private bool inMemoryDispatch;
+
+package struct InMemoryDispatch
+{
+    private bool outer;
+
+    @disable this(this);
+
+    static InMemoryDispatch enter() @trusted nothrow @nogc
+    {
+        const prev = inMemoryDispatch;
+        inMemoryDispatch = true;
+        return InMemoryDispatch(prev);
+    }
+
+    ~this() @trusted nothrow @nogc
+    {
+        inMemoryDispatch = outer;
+    }
+}
+
 private extern (C) void releasePinnedBody(const(void)* ptr, size_t len, void* ctx) nothrow
 {
     unrootBox(ctx);
@@ -620,26 +672,45 @@ struct Response
         return raw;
     }
 
+    /// True once `Request.defer` has handed this response to an `Async` handle.
+    bool isDeferred() const @trusted pure nothrow @nogc
+    {
+        return raw !is null && raw.deferred;
+    }
+
+    package cwist_http_response* live() @trusted
+    {
+        if (raw is null)
+            throw new CwistException("response is null");
+        if (raw.deferred)
+            throw new CwistException("response has been deferred");
+        return raw;
+    }
+
     int status() @trusted
     {
+        if (raw is null || raw.deferred)
+            return 0;
         return cast(int) cwist_http_response_status(raw);
     }
 
     void status(int code) @trusted
     {
-        cwist_http_response_set_status(raw, cast(cwist_http_status_t) code);
+        cwist_http_response_set_status(live(), cast(cwist_http_status_t) code);
     }
 
     /// Copies `data` into the body.
     void body(scope const(void)[] data) @trusted
     {
-        if (cwist_http_response_set_body(raw, data.ptr, data.length) != 0)
+        if (cwist_http_response_set_body(live(), data.ptr, data.length) != 0)
             throw new CwistException("cwist_http_response_set_body failed");
     }
 
     /// Current body bytes.
     const(ubyte)[] body() @trusted
     {
+        if (raw is null || raw.deferred)
+            return null;
         size_t n;
         auto p = cwist_http_response_body(raw, &n);
         return p is null ? null : (cast(const(ubyte)*) p)[0 .. n];
@@ -652,9 +723,17 @@ struct Response
      */
     void bodyPinned(immutable(void)[] data) @trusted
     {
-        if (raw is null || (data.ptr is null && data.length > 0))
+        auto r = live();
+        if (data.ptr is null && data.length > 0)
             return;
-        cwist_http_response_set_body_ptr_managed(raw, data.ptr, data.length, &releasePinnedBody,
+        // C skips ptr_body_cleanup when ptr_body is NULL, so do not root
+        // anything for null/empty slices.
+        if (data.length == 0 || data.ptr is null)
+        {
+            cwist_http_response_set_body_ptr(r, null, 0);
+            return;
+        }
+        cwist_http_response_set_body_ptr_managed(r, data.ptr, data.length, &releasePinnedBody,
                 rootBox(data));
     }
 
@@ -664,26 +743,28 @@ struct Response
      */
     void bodyBorrowed(const(void)[] data) @system
     {
-        cwist_http_response_set_body_ptr(raw, data.ptr, data.length);
+        cwist_http_response_set_body_ptr(live(), data.ptr, data.length);
     }
 
     /// Adds a header (the name and value are copied).
     void header(scope const(char)[] name, scope const(char)[] value) @trusted
     {
-        check(cwist_http_response_header_add(raw, cz(name), cz(value)),
+        check(cwist_http_response_header_add(live(), cz(name), cz(value)),
                 "cannot add header " ~ name.idup);
     }
 
     /// First header named `name`, or null.
     const(char)[] header(scope const(char)[] name) @trusted
     {
+        if (raw is null || raw.deferred)
+            return null;
         return cstr(cwist_http_response_header(raw, cz(name)));
     }
 
     /// Removes every header named `name`; returns how many were removed.
     size_t removeHeader(scope const(char)[] name) @trusted
     {
-        return raw is null ? 0 : cwist_http_header_remove(&raw.headers, cz(name));
+        return cwist_http_header_remove(&live().headers, cz(name));
     }
 
     /// Sets status, Content-Type and body in one call.
@@ -702,7 +783,7 @@ struct Response
     size_t sendFile(scope const(char)[] filePath, scope const(char)[] contentTypeHint = null) @trusted
     {
         size_t size;
-        check(cwist_http_response_send_file(raw, cz(filePath), czOpt(contentTypeHint), &size),
+        check(cwist_http_response_send_file(live(), cz(filePath), czOpt(contentTypeHint), &size),
                 "cannot send file " ~ filePath.idup);
         return size;
     }
@@ -710,19 +791,19 @@ struct Response
     /// Sets the Alt-Svc value advertised with this response.
     void altSvc(scope const(char)[] value) @trusted
     {
-        cwist_http_response_set_alt_svc(raw, cz(value));
+        cwist_http_response_set_alt_svc(live(), cz(value));
     }
 
     /// Adds the default security headers (CSP, X-Frame-Options, ...) that are missing.
     void addSecurityHeaders() @trusted
     {
-        cwist_http_response_add_security_headers(raw);
+        cwist_http_response_add_security_headers(live());
     }
 
     /// Adds Strict-Transport-Security; call on TLS responses only.
     void addHsts() @trusted
     {
-        cwist_http_response_add_hsts(raw);
+        cwist_http_response_add_hsts(live());
     }
 
     /// Adds a Set-Cookie header; the value is percent-encoded.
@@ -730,14 +811,27 @@ struct Response
             CookieOptions opts = CookieOptions.init) @trusted
     {
         auto o = opts.toC();
-        if (cwist_cookie_set(raw, cz(name), cz(value), &o) != 0)
+        if (cwist_cookie_set(live(), cz(name), cz(value), &o) != 0)
             throw new CwistException("cwist_cookie_set failed");
+    }
+
+    /**
+     * Adds a Set-Cookie header with optional RFC 6265 `Expires` (HTTP-date)
+     * and CHIPS `Partitioned` attributes. `partitioned` requires `opts.secure`.
+     */
+    void setCookieEx(scope const(char)[] name, scope const(char)[] value,
+            CookieOptions opts = CookieOptions.init,
+            scope const(char)[] expiresHttpDate = null, bool partitioned = false) @trusted
+    {
+        auto o = opts.toC();
+        check(cwist_cookie_set_ex(live(), cz(name), cz(value), &o, czOpt(expiresHttpDate), partitioned),
+                "cwist_cookie_set_ex failed");
     }
 
     /// Adds a Set-Cookie header that deletes cookie `name` (default path).
     void deleteCookie(scope const(char)[] name) @trusted
     {
-        if (cwist_cookie_delete(raw, cz(name)) != 0)
+        if (cwist_cookie_delete(live(), cz(name)) != 0)
             throw new CwistException("cwist_cookie_delete failed");
     }
 
@@ -745,7 +839,7 @@ struct Response
     void deleteCookie(scope const(char)[] name, CookieOptions opts) @trusted
     {
         auto o = opts.toC();
-        if (cwist_cookie_delete_ex(raw, cz(name), &o) != 0)
+        if (cwist_cookie_delete_ex(live(), cz(name), &o) != 0)
             throw new CwistException("cwist_cookie_delete_ex failed");
     }
 
@@ -757,21 +851,21 @@ struct Response
      */
     void streamBegin() @trusted
     {
-        if (cwist_http_response_stream_begin(raw) != 0)
+        if (cwist_http_response_stream_begin(live()) != 0)
             throw new CwistException("cwist_http_response_stream_begin failed");
     }
 
     /// Writes one chunk. Throws when the stream is not open or the client is gone.
     void streamWrite(scope const(void)[] chunk) @trusted
     {
-        if (cwist_http_response_stream_write(raw, cast(const(char)*) chunk.ptr, chunk.length) != 0)
+        if (cwist_http_response_stream_write(live(), cast(const(char)*) chunk.ptr, chunk.length) != 0)
             throw new CwistException("cwist_http_response_stream_write failed");
     }
 
     /// Ends the chunked body. Returning from the handler ends it too.
     void streamEnd() @trusted
     {
-        if (cwist_http_response_stream_end(raw) != 0)
+        if (cwist_http_response_stream_end(live()) != 0)
             throw new CwistException("cwist_http_response_stream_end failed");
     }
 
@@ -780,28 +874,28 @@ struct Response
     /// Adds the SSE headers; the events appended afterwards go out when the handler returns.
     void sseInit() @trusted
     {
-        check(cwist_sse_response_init(raw), "cwist_sse_response_init");
+        check(cwist_sse_response_init(live()), "cwist_sse_response_init");
     }
 
     /// Appends one event to the body.
     void sseEvent(SseEvent ev) @trusted
     {
         auto e = ev.toC();
-        check(cwist_sse_response_write(raw, &e), "cwist_sse_response_write");
+        check(cwist_sse_response_write(live(), &e), "cwist_sse_response_write");
     }
 
     /// Appends one event given field by field; null `event`/`id` are omitted.
     void sseEvent(scope const(char)[] event, scope const(char)[] id, int retryMs,
             scope const(char)[] data) @trusted
     {
-        check(cwist_sse_response_event(raw, czOpt(event), czOpt(id), retryMs, cz(data)),
+        check(cwist_sse_response_event(live(), czOpt(event), czOpt(id), retryMs, cz(data)),
                 "cwist_sse_response_event");
     }
 
     /// Appends an SSE comment line (keep-alive).
     void sseComment(scope const(char)[] text) @trusted
     {
-        check(cwist_sse_response_comment(raw, cz(text)), "cwist_sse_response_comment");
+        check(cwist_sse_response_comment(live(), cz(text)), "cwist_sse_response_comment");
     }
 
     // --- HTML over the wire (raw element trees, then `cwist.html` values) ---
@@ -812,6 +906,12 @@ struct Response
      */
     void setHtml(cwist_html_element_t* root, bool document) @system
     {
+        if (raw is null || raw.deferred)
+        {
+            if (root !is null)
+                cwist_html_element_destroy(root);
+            live();
+        }
         if (cwist_http_response_set_html(raw, root, document) != 0)
             throw new CwistException("cwist_http_response_set_html failed");
     }
@@ -824,6 +924,12 @@ struct Response
     void setView(Request req, cwist_html_element_t* content, cwist_html_component_t* layout = null,
             const(void)* layoutProps = null) @system
     {
+        if (raw is null || raw.deferred)
+        {
+            if (content !is null)
+                cwist_html_element_destroy(content);
+            live();
+        }
         if (cwist_http_response_set_view(req.raw, raw, content, layout, layoutProps) != 0)
             throw new CwistException("cwist_http_response_set_view failed");
     }
@@ -834,6 +940,12 @@ struct Response
      */
     void addOob(Request req, cwist_html_element_t* el) @system
     {
+        if (raw is null || raw.deferred)
+        {
+            if (el !is null)
+                cwist_html_element_destroy(el);
+            live();
+        }
         if (cwist_http_response_add_oob(req.raw, raw, el) != 0)
             throw new CwistException("cwist_http_response_add_oob failed");
     }
@@ -869,7 +981,7 @@ struct Response
     /// Redirects so that both plain navigation and htmx requests follow (303 or HX-Redirect).
     void htmlRedirect(Request req, scope const(char)[] location) @trusted
     {
-        if (cwist_http_response_html_redirect(req.raw, raw, cz(location)) != 0)
+        if (cwist_http_response_html_redirect(req.raw, live(), cz(location)) != 0)
             throw new CwistException("cwist_http_response_html_redirect failed");
     }
 
@@ -880,7 +992,7 @@ struct Response
     {
         char* buf;
         size_t len;
-        if (cwist_http_response_serialize(raw, &buf, &len) != 0)
+        if (cwist_http_response_serialize(live(), &buf, &len) != 0)
             throw new CwistException("cwist_http_response_serialize failed");
         scope (exit)
             cwist_free(buf);
@@ -890,7 +1002,7 @@ struct Response
     /// Text form of the whole response, for logging and debugging.
     string stringify() @trusted
     {
-        auto s = cwist_http_stringify_response(raw);
+        auto s = cwist_http_stringify_response(live());
         if (s is null)
             throw new CwistException("cwist_http_stringify_response failed");
         return takeSString(s);
@@ -1243,9 +1355,13 @@ unittest
     destroy(inArena);
 
     QueryMap none;
-    assert(none.get("a") is null && none.length == 0);
+    assert(none.get("a") is null && none.getAll("a").length == 0 && none.length == 0);
     foreach (k, v; none)
         assert(0);
+
+    auto multi = QueryMap.parse("tag=a&tag=b&other=1");
+    assert(multi.getAll("tag") == ["a", "b"]);
+    assert(multi.getAll("missing").length == 0);
 }
 
 unittest
@@ -1326,6 +1442,13 @@ unittest
     auto setCookie = res.header("Set-Cookie");
     assert(setCookie.canFind("sid=a%20b") && setCookie.canFind("Max-Age=60")
             && setCookie.canFind("HttpOnly") && setCookie.canFind("SameSite=Lax"), setCookie);
+    auto resEx = OwnedResponse.create();
+    resEx.setCookieEx("part", "v 1", CookieOptions("/", null, 60, true, true, "None"),
+            "Sun, 06 Nov 1994 08:49:37 GMT", true);
+    auto setCookieEx = resEx.header("Set-Cookie");
+    assert(setCookieEx.canFind("part=v%201") && setCookieEx.canFind("Expires=Sun, 06 Nov 1994 08:49:37 GMT")
+            && setCookieEx.canFind("Partitioned"), setCookieEx);
+    assertThrown!CwistException(resEx.setCookieEx("bad", "v", CookieOptions.init, null, true));
     res.deleteCookie("old");
     res.deleteCookie("scoped", CookieOptions("/app"));
     res.addSecurityHeaders();
@@ -1342,11 +1465,27 @@ unittest
     auto pinned = OwnedResponse.create();
     pinned.bodyPinned("zero copy".idup);
     assert(cast(const(char)[]) pinned.body == "zero copy");
+    pinned.bodyPinned(null);
+    assert(pinned.body.length == 0);
+    pinned.bodyPinned("");
+    assert(pinned.body.length == 0);
     pinned.body = "copied"; // runs the cleanup hook of the pinned body
     assert(cast(const(char)[]) pinned.body == "copied");
     static immutable borrowed = "static bytes";
     pinned.bodyBorrowed(borrowed);
     assert(pinned.body.length == borrowed.length);
+
+    // Deferred responses reject reads and mutations to prevent races with completion.
+    auto defRes = OwnedResponse.create();
+    defRes.status = 200;
+    defRes.view.raw.deferred = true;
+    assert(defRes.isDeferred);
+    assert(defRes.status == 0 && defRes.body is null && defRes.header("X-A") is null);
+    assertThrown!CwistException(defRes.status = 201);
+    assertThrown!CwistException(defRes.body = "late");
+    assertThrown!CwistException(defRes.header("X-Late", "1"));
+    assertThrown!CwistException(defRes.bodyPinned("late"));
+    defRes.view.raw.deferred = false;
 
     auto arena = Arena.create();
     auto inArena = OwnedResponse.createIn(arena);

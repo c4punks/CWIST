@@ -516,6 +516,62 @@ static void test_concurrent_context_reload(void) {
     printf("[PASS] concurrent cwist_https_reload_context().\n");
 }
 
+typedef struct {
+    cwist_app *app;
+    int iters;
+    int tid_idx;
+} app_reload_worker_arg_t;
+
+static void *app_reload_worker(void *arg) {
+    app_reload_worker_arg_t *w = (app_reload_worker_arg_t *)arg;
+    for (int i = 0; i < w->iters; i++) {
+        bool use_a = ((i + w->tid_idx) % 2) == 0;
+        const char *cert = use_a ? g_cert_a : g_cert_b;
+        const char *key = use_a ? g_key_a : g_key_b;
+        cwist_error_t err = cwist_app_reload_tls(w->app, cert, key);
+        assert(cwist_error_is_ok(&err));
+    }
+    return NULL;
+}
+
+static void test_concurrent_app_reload_tls(void) {
+    printf("Testing concurrent cwist_app_reload_tls() (HTTPS + HTTPS/3)...\n");
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    cwist_error_t err = cwist_app_use_https(app, g_cert_a, g_key_a);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_app_use_https3(app, true);
+    assert(cwist_error_is_ok(&err));
+
+    enum { NTHREADS = 4, ITERS = 8 };
+    pthread_t threads[NTHREADS];
+    app_reload_worker_arg_t args[NTHREADS];
+    for (int i = 0; i < NTHREADS; i++) {
+        args[i].app = app;
+        args[i].iters = ITERS;
+        args[i].tid_idx = i;
+        assert(pthread_create(&threads[i], NULL, app_reload_worker, &args[i]) == 0);
+    }
+    for (int i = 0; i < NTHREADS; i++) {
+        assert(pthread_join(threads[i], NULL) == 0);
+    }
+
+    /* Reloading with missing files must keep prior cert_path / key_path intact. */
+    char prev_cert[256];
+    snprintf(prev_cert, sizeof(prev_cert), "%s", app->cert_path);
+    err = cwist_app_reload_tls(app, "/nonexistent/cert.pem", "/nonexistent/key.pem");
+    assert(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    assert(strcmp(app->cert_path, prev_cert) == 0);
+
+    /* Reloading in place using app->cert_path / app->key_path must not UAF. */
+    err = cwist_app_reload_tls(app, app->cert_path, app->key_path);
+    assert(cwist_error_is_ok(&err));
+
+    cwist_app_destroy(app);
+    printf("[PASS] concurrent cwist_app_reload_tls().\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     if (!run_cmd("command -v openssl >/dev/null 2>&1")) {
@@ -526,6 +582,7 @@ int main(void) {
     test_reload_rejects_unconfigured_app();
     test_context_level_reload();
     test_concurrent_context_reload();
+    test_concurrent_app_reload_tls();
     test_https_hot_reload();
     test_http3_hot_reload();
     remove_fixtures();

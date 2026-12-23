@@ -96,6 +96,14 @@ int main(void) {
     for (size_t i = 0; i < 2048; i++) assert(long_value[i] == 'y');
     assert(strcmp(cwist_config_get(cfg, "after"), "loaded") == 0);
 
+    /* #1926: cwist_config_load_env must handle environ == NULL (e.g. after clearenv). */
+    extern char **environ;
+    char **saved_environ = environ;
+    environ = NULL;
+    cwist_config_load_env(cfg, "CWIST_");
+    cwist_config_load_env(cfg, NULL);
+    environ = saved_environ;
+
     cwist_config_destroy(cfg);
     assert(unlink(path) == 0);
     assert(unlink(long_path) == 0);

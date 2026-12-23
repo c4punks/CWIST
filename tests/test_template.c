@@ -696,6 +696,67 @@ static void test_raw_block(void) {
     assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
 }
 
+static void test_nested_block_super_and_extends_hardening(void) {
+    char dir[] = "/tmp/cwist-tmpl-r10-XXXXXX";
+    assert(mkdtemp(dir) != NULL);
+
+    char base_path[PATH_MAX], layout_path[PATH_MAX], child_path[PATH_MAX], unov_path[PATH_MAX];
+    snprintf(base_path, sizeof(base_path), "%s/base.html", dir);
+    snprintf(layout_path, sizeof(layout_path), "%s/layout.html", dir);
+    snprintf(child_path, sizeof(child_path), "%s/child.html", dir);
+    snprintf(unov_path, sizeof(unov_path), "%s/unoverridden.html", dir);
+
+    /* #1925-2a: 3-level inheritance with nested block + block.super must not
+     * duplicate layout's body or recurse infinitely into base's page. */
+    write_text(base_path,
+               "{% block page %}BASE_PAGE{% block body %}BASE_BODY{% endblock %}{% endblock %}");
+    write_text(layout_path,
+               "{% extends \"base.html\" %}"
+               "{% block page %}LAYOUT_PAGE[{% block body %}LAYOUT_BODY({{ block.super }}){% endblock %}]{% endblock %}");
+    write_text(child_path,
+               "{% extends \"layout.html\" %}"
+               "{% block body %}CHILD_BODY({{ block.super }}){% endblock %}");
+
+    cJSON *ctx = cJSON_CreateObject();
+    cwist_template_error_t error;
+    cwist_sstring *rendered = cwist_template_render_file_ex(child_path, ctx, &error);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data, "LAYOUT_PAGE[CHILD_BODY(LAYOUT_BODY())]") == 0);
+    cwist_sstring_destroy(rendered);
+
+    /* #1925-2b: unoverridden nested block inside an overridden outer block must
+     * not inherit the outer block's super_ctx and recurse. */
+    write_text(unov_path,
+               "{% extends \"base.html\" %}"
+               "{% block page %}L[{% block inner %}{{ block.super }}{% endblock %}]{% endblock %}");
+    rendered = cwist_template_render_file_ex(unov_path, ctx, &error);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data, "L[]") == 0);
+    cwist_sstring_destroy(rendered);
+
+    /* #1925-2c: leading non-extends tag between 256 and 511 bytes must succeed. */
+    char long_tag[400];
+    strcpy(long_tag, "{% if ");
+    memset(long_tag + 6, ' ', 300);
+    strcpy(long_tag + 306, "true %}ok{% endif %}");
+    rendered = cwist_template_render_ex(long_tag, ctx, &error);
+    assert(rendered != NULL && strcmp(rendered->data, "ok") == 0);
+    cwist_sstring_destroy(rendered);
+
+    /* Stray {% extends %} after literal or comment must report an error. */
+    assert(cwist_template_render_ex("hello {% extends \"base.html\" %}", ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+    assert(cwist_template_render_ex("{# c #}{% extends \"base.html\" %}", ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+
+    cJSON_Delete(ctx);
+    assert(unlink(unov_path) == 0);
+    assert(unlink(child_path) == 0);
+    assert(unlink(layout_path) == 0);
+    assert(unlink(base_path) == 0);
+    assert(rmdir(dir) == 0);
+}
+
 int main(void) {
     test_loop_variable_shadows_context();
     test_tag_whitespace();
@@ -860,6 +921,7 @@ int main(void) {
     test_elif_and_expressions();
     test_loop_metadata();
     test_block_super();
+    test_nested_block_super_and_extends_hardening();
     test_raw_block();
     puts("test_template: all passed");
     return 0;

@@ -495,6 +495,46 @@ pub const health = struct {
     pub fn respond(res: Response) void {
         c.cwist_app_healthz(res.raw);
     }
+
+    /// Probe kind bitmask for liveness and readiness filtering.
+    pub const Kind = enum(c_int) {
+        liveness = c.CWIST_HEALTHZ_LIVENESS,
+        readiness = c.CWIST_HEALTHZ_READINESS,
+        all = c.CWIST_HEALTHZ_ALL,
+    };
+
+    /// Registers a probe tagged with liveness/readiness kind flags on the
+    /// default process-wide registry. `name` is copied by CWIST and may be
+    /// removed with `unregister`. `context` is borrowed until `unregister`.
+    pub fn registerKind(comptime name: [:0]const u8, kind: Kind, context: anytype, comptime probe: anytype) Error!void {
+        const Context = @TypeOf(context);
+        support.checkContext(Context);
+        const Tramp = struct {
+            fn call(ctx: ?*anyopaque) callconv(.c) c.cwist_health_probe_t {
+                const report: Report = probe(support.ctxCast(Context, ctx));
+                return .{
+                    .name = name.ptr,
+                    .status = report.status.toC(),
+                    .message = if (report.message) |m| m.ptr else null,
+                };
+            }
+        };
+        if (!consume(c.cwist_healthz_add_probe_ex(null, try z(name), &Tramp.call, support.ctxPtr(context), @backingInt(kind)))) {
+            return error.Config;
+        }
+    }
+
+    /// Evaluates probes matching `kind` on the default registry and
+    /// optionally writes the JSON summary payload into `out_json`. Returns
+    /// true when the overall status is `.ok` (and JSON serialization
+    /// succeeded if `out_json` was provided).
+    pub fn checkKind(kind: Kind, out_json: ?[]u8) bool {
+        if (out_json) |buf| {
+            if (buf.len > 0) buf[0] = 0;
+            return c.cwist_healthz_check_kind(null, @backingInt(kind), buf.ptr, buf.len);
+        }
+        return c.cwist_healthz_check_kind(null, @backingInt(kind), null, 0);
+    }
 };
 
 // --- Metrics ------------------------------------------------------------
@@ -559,10 +599,9 @@ pub const metrics = struct {
 
     /// All metrics in Prometheus text format, allocated with `allocator`.
     pub fn renderPrometheus(allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u8 {
-        // This one C function allocates with malloc, not with cwist_alloc.
         const text = c.cwist_metrics_render_prometheus(c.cwist_metrics_registry());
         if (text == null) return error.NoMemory;
-        defer std.c.free(text);
+        defer c.cwist_free(text);
         return allocator.dupe(u8, std.mem.span(@as([*:0]const u8, @ptrCast(text))));
     }
 
@@ -819,6 +858,18 @@ pub const Bdr = struct {
 /// script patterns). A tripwire, not a security boundary.
 pub fn wafIsSafe(input: []const u8) bool {
     return c.cwist_waf_is_safe(input.ptr, input.len);
+}
+
+/// Registers a custom case-insensitive WAF signature pattern.
+pub fn wafAddRule(pattern: [:0]const u8) Error!void {
+    if (c.cwist_waf_add_rule(try z(pattern)) != 0) return error.Config;
+}
+
+/// Toggles WAF audit (detect-only) mode. When `audit_only` is true,
+/// flagged requests are logged and marked with `X-WAF-Audit: flagged`
+/// instead of being blocked.
+pub fn wafSetAuditMode(audit_only: bool) void {
+    c.cwist_waf_set_audit_mode(audit_only);
 }
 
 /// `input` with HTML special characters escaped; owned by the caller.

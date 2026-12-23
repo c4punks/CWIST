@@ -426,16 +426,12 @@ impl Orm {
         column: &str,
         where_clause: Option<&str>,
     ) -> Result<String, Error> {
-        unsafe extern "C" fn libc_free(p: *mut std::ffi::c_void) {
-            // SAFETY: p is the strdup result owned by the guard.
-            unsafe { sys::free(p) }
-        }
         let table = sql_cstr(table, "table name")?;
         let column = sql_cstr(column, "column name")?;
         let filter = opt_sql(where_clause, "WHERE clause")?;
         let mut out = std::ptr::null_mut();
-        // SAFETY: the session and strings are live; out receives a malloc
-        // string this call owns.
+        // SAFETY: the session and strings are live; out receives a
+        // cwist_strdup string this call owns and releases with cwist_free.
         let err = unsafe {
             sys::cwist_orm_select_one_string(
                 self.raw.as_ptr(),
@@ -445,7 +441,7 @@ impl Orm {
                 &mut out,
             )
         };
-        let buf = crate::support::CBuf::new(out.cast(), libc_free);
+        let buf = crate::support::CBuf::new(out.cast(), sys::cwist_free);
         db_result(err)?;
         let buf = buf.ok_or(Error::Database)?;
         // SAFETY: the buffer is a C string until the guard drops.

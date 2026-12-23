@@ -137,6 +137,8 @@ struct WebSocket
  */
 bool wsUpgradeResponse(Request req, Response res, scope const(string)[] origins = null) @trusted
 {
+    if (res.isDeferred)
+        return false;
     if (origins is null)
         return cwist_websocket_upgrade_response(req.ptr, res.ptr);
     return cwist_websocket_upgrade_response_ex(req.ptr, res.ptr, czArray(origins), origins.length);

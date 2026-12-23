@@ -4,7 +4,9 @@
 #endif
 #elif !defined(__FreeBSD__) && !defined(__NetBSD__) && !defined(__OpenBSD__) && \
     !defined(__DragonFly__)
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #endif
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/https.h>
@@ -1431,6 +1433,7 @@ static cwist_recv_status_t http_nb_receive_timeout(cwist_http_async_conn_t *conn
 
 static void http_async_conn_release(cwist_http_async_conn_t *conn) {
     if (!conn) return;
+    cwist_http_coalesce_clear_broken(conn);
     /* The fd is closed (or handed off) by now; give up the RX slot before the
      * event loop runs again, so a stale event cannot reach a connection that
      * reuses the fd number on another reactor (issue #950). */
@@ -1610,9 +1613,13 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
         return;
     }
     if (action == CWIST_ASYNC_DETACH || action == CWIST_ASYNC_DETACH_HELD) {
-        /* The handler owns fd now (h2c preface, protocol upgrade).  Free the
-         * shell but never touch the fd. DETACH_HELD keeps the inflight slot
-         * counted until the handler calls cwist_http_inflight_release(). */
+        /* The handler owns fd now (h2c preface, protocol upgrade). Release the
+         * RX-epoll slot so a detached fd never retains a dangling slot->conn or
+         * stays armed in this reactor's epoll_fd (#1927), then free the shell
+         * without touching the fd. DETACH_HELD keeps the inflight slot counted
+         * until the handler calls cwist_http_inflight_release(). */
+        if (conn->fd >= 0 && conn->reactor) cwist_reactor_rx_release(conn->reactor, conn->fd);
+        cwist_http_coalesce_clear_broken(conn);
         http_reap_unlink(conn);
         http_nb_state_discard(conn);
         if (g_worker_loads && conn->worker_id < (uint32_t)g_http_thread_count) {
@@ -1977,12 +1984,24 @@ static bool http_pool_submit_async_common(int client_fd, cwist_https_connection 
     conn->virgin = true;
     __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
     conn->stash_grown_sec = __atomic_load_n(&conn->last_active_sec, __ATOMIC_ACQUIRE);
-    if (https && !http_async_stash_grow(conn, CWIST_ASYNC_TLS_STASH_IDLE)) {
-        cwist_free(conn);
-        atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
-        return false;
+    if (https) {
+        size_t init_cap = CWIST_ASYNC_TLS_STASH_IDLE;
+        if (https->read_buf && https->buf_len > 0 && https->buf_len + 1 > init_cap) {
+            init_cap = https->buf_len + 1;
+        }
+        if (!http_async_stash_grow(conn, init_cap)) {
+            cwist_free(conn);
+            atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
+            return false;
+        }
+        if (https->read_buf && https->buf_len > 0) {
+            memcpy(conn->rbuf, https->read_buf, https->buf_len);
+            conn->len = https->buf_len;
+            conn->rbuf[conn->len] = '\0';
+            conn->virgin = false;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(conn->rbuf);
     }
-    if (https && cwist_full_gc_enabled()) cwist_gc_scope_disown(conn->rbuf);
 
     size_t worker_idx;
     if (g_worker_loads && g_http_thread_count > 1) {
@@ -2016,7 +2035,18 @@ static bool http_pool_submit_async_common(int client_fd, cwist_https_connection 
                 .cb = http_async_continue,
                 .ctx = continuation,
             };
-            if (cwist_reactor_post(w->reactor, &continuation->post)) return true;
+            /* Detach https->read_buf before posting: once posted, the reactor
+             * worker owns https and may close/free it before we return (#1911). */
+            char *saved_read_buf = https->read_buf;
+            size_t saved_buf_len = https->buf_len;
+            https->read_buf = NULL;
+            https->buf_len = 0;
+            if (cwist_reactor_post(w->reactor, &continuation->post)) {
+                cwist_free(saved_read_buf);
+                return true;
+            }
+            https->read_buf = saved_read_buf;
+            https->buf_len = saved_buf_len;
             cwist_free(continuation);
         }
     } else if (http_async_arm_wait(client_fd, conn, handler, ctx, w->reactor)) {
@@ -2049,6 +2079,22 @@ bool cwist_http_pool_submit_https_async(cwist_https_connection *https,
 
 /* --- End Async Connection Path --- */
 #endif /* !CWIST_PLATFORM_NO_SOCKETS (socket worker runtime) */
+
+static __thread const cwist_http_async_conn_t *t_broken_coalesce_conn = NULL;
+
+void cwist_http_coalesce_clear_broken(const cwist_http_async_conn_t *conn) {
+    if (!conn || t_broken_coalesce_conn == conn) {
+        t_broken_coalesce_conn = NULL;
+    }
+}
+
+bool cwist_http_coalesce_take_broken(const cwist_http_async_conn_t *conn) {
+    if (conn && t_broken_coalesce_conn == conn) {
+        t_broken_coalesce_conn = NULL;
+        return true;
+    }
+    return false;
+}
 
 /**
  * @file http.c
@@ -2418,15 +2464,6 @@ static bool cwist_http_header_value_is_safe(const char *value) {
     return cwist_http_header_value_is_safe_len(value, strlen(value));
 }
 
-/** @brief True when generic header text contains no CR, LF, or DEL. */
-static bool cwist_http_header_text_is_safe(const char *text) {
-    if (!text) return true;
-    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
-        if (*p == '\r' || *p == '\n' || *p == 0x7f) return false;
-    }
-    return true;
-}
-
 /** @brief True when an Alt-Svc value contains no ASCII control bytes except HTAB. */
 static bool cwist_http_alt_svc_is_safe(const char *text) {
     return cwist_http_header_value_is_safe(text);
@@ -2438,14 +2475,25 @@ static bool cwist_http_alt_svc_is_safe(const char *text) {
  * @param key Header name to store.
  * @param value Header value to store.
  * @return Tagged CWIST error: INT16 0 on success, INT16 -1 when head is NULL,
- *         key is not a valid field-name token, or value contains CR/LF/DEL
- *         (nothing is added), or a JSON error on allocation failure.
+ *         key is not a valid field-name token, or value contains control bytes
+ *         other than HTAB (nothing is added), or a JSON error on allocation failure.
  */
 cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *key,
                                     const char *value) {
-    /* The serializer writes key and value verbatim around ": " and CRLF, so an
-     * invalid token name or CR/LF/DEL in value would corrupt header framing. */
-    if (!head || !cwist_http_header_name_is_safe(key) || !cwist_http_header_text_is_safe(value)) {
+    /* Match serialize_headers() and cwist_http_response_header_add(): reject
+     * invalid token names and CTL bytes (0x00..0x1f except HTAB, and 0x7f). */
+    if (!head || !cwist_http_header_name_is_safe(key) || !cwist_http_header_value_is_safe(value)) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
+    return cwist_http_header_add_ex(head, NULL, key, value);
+}
+
+cwist_error_t cwist_http_header_add_pseudo(cwist_http_header_node **head, const char *key,
+                                           const char *value) {
+    if (!head || !key || key[0] != ':' || !cwist_http_header_name_is_safe(key + 1) ||
+        !cwist_http_header_value_is_safe(value)) {
         cwist_error_t err = make_error(CWIST_ERR_INT16);
         err.error.err_i16 = -1;
         return err;
@@ -3363,6 +3411,22 @@ general_headers:
     // Headers: memcpy with known sstring lengths (no snprintf/strlen overhead),
     // detecting Date/Content-Length/Connection in the same single pass with a
     // length + first-byte filter before falling back to strcasecmp.
+    // RFC 9112 sections 6.1 & 6.3: never emit Transfer-Encoding for HTTP/1.0,
+    // never emit both Transfer-Encoding and Content-Length, and always suppress
+    // Content-Length on streamed responses (whose wire framing is chunked on
+    // HTTP/1.1 or close-delimited on HTTP/1.0).
+    bool list_has_te = false;
+    if (!bodyless && !http10 && !res->stream_mode) {
+        for (cwist_http_header_node *h = res->headers; h; h = h->next) {
+            if (h->key && h->key->data && h->value && h->value->data && h->key->size == 17 &&
+                cwist_http_header_name_is_safe_len(h->key->data, h->key->size) &&
+                cwist_http_header_value_is_safe_len(h->value->data, h->value->size) &&
+                strcasecmp(h->key->data, "transfer-encoding") == 0) {
+                list_has_te = true;
+                break;
+            }
+        }
+    }
     bool have_date = false, have_clen = false, have_conn = false, have_te = false;
     cwist_http_header_node *curr = res->headers;
     while (curr) {
@@ -3374,10 +3438,14 @@ general_headers:
                 curr = curr->next;
                 continue;
             }
-            bool suppress_cl = bodyless && res->status_code != 304 && klen == 14 &&
-                               strcasecmp(curr->key->data, "content-length") == 0;
-            bool suppress_te =
-                bodyless && klen == 17 && strcasecmp(curr->key->data, "transfer-encoding") == 0;
+            char k0 = curr->key->data[0];
+            bool is_cl = klen == 14 && (k0 == 'C' || k0 == 'c') &&
+                         strcasecmp(curr->key->data, "content-length") == 0;
+            bool is_te = klen == 17 && (k0 == 'T' || k0 == 't') &&
+                         strcasecmp(curr->key->data, "transfer-encoding") == 0;
+            bool suppress_cl = is_cl && ((bodyless && res->status_code != 304) ||
+                                         (!bodyless && (res->stream_mode || list_has_te)));
+            bool suppress_te = is_te && (bodyless || http10);
             if (suppress_cl || suppress_te) {
                 curr = curr->next;
                 continue;
@@ -3390,15 +3458,14 @@ general_headers:
             buf[offset + klen + 2 + vlen] = '\r';
             buf[offset + klen + 2 + vlen + 1] = '\n';
             offset += klen + vlen + 4;
-            char k0 = curr->key->data[0];
             if (klen == 4 && (k0 == 'D' || k0 == 'd')) {
                 if (strcasecmp(curr->key->data, "date") == 0) have_date = true;
-            } else if (klen == 14 && (k0 == 'C' || k0 == 'c')) {
-                if (strcasecmp(curr->key->data, "content-length") == 0) have_clen = true;
+            } else if (is_cl) {
+                have_clen = true;
             } else if (klen == 10 && (k0 == 'C' || k0 == 'c')) {
                 if (strcasecmp(curr->key->data, "connection") == 0) have_conn = true;
-            } else if (klen == 17 && (k0 == 'T' || k0 == 't')) {
-                if (strcasecmp(curr->key->data, "transfer-encoding") == 0) have_te = true;
+            } else if (is_te) {
+                have_te = true;
             }
         }
         curr = curr->next;
@@ -3414,7 +3481,7 @@ general_headers:
         offset += 37;
     }
 
-    if (!bodyless && res->stream_mode && !http10 && !have_te && !have_clen) {
+    if (!bodyless && res->stream_mode && !http10 && !have_te) {
         static const char te_chunked[] = "Transfer-Encoding: chunked\r\n";
         if (offset + sizeof(te_chunked) - 1 > buf_size) return 0;
         memcpy(buf + offset, te_chunked, sizeof(te_chunked) - 1);
@@ -3485,50 +3552,28 @@ general_headers:
 /**
  * @brief Header block that stands in for one that cannot be serialized.
  *
- * Status 500 with Connection: close, framed for the body the caller is
- * about to send anyway (callers compute the body independently), so the
- * client gets a delimited error instead of an empty reply (#1585).
+ * Status 500 with Content-Length: 0 and Connection: close. Clears/releases the
+ * response body so a bare 500 fallback never transmits the original payload
+ * after stripping Content-Type, CSP, Set-Cookie, or CORS headers (#1927).
  */
 static size_t http_serialize_headers_overflow(cwist_http_response *res, char *buf,
                                               size_t buf_size) {
-    const bool http10 = res->version && res->version->data && res->version->size == 8 &&
-                        memcmp(res->version->data, "HTTP/1.0", 8) == 0;
-    const bool bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
-    size_t body_len = 0;
-    if (!bodyless) {
-        if (res->use_file_stream) {
-            body_len = res->file_stream_len;
-        } else if (res->is_ptr_body) {
-            body_len = res->ptr_body_len;
-        } else if (res->body) {
-            body_len = res->body->size;
-        }
+    cwist_http_response_release_ptr_body(res);
+    cwist_http_response_release_file_stream(res);
+    if (res->body) res->body->size = 0;
+    if (res->stream_buf) {
+        res->stream_buf->size = 0;
+        res->stream_flushed = 0;
     }
-    int n;
-    if (!bodyless && res->stream_mode && !http10) {
-        n = snprintf(buf, buf_size,
-                     "HTTP/1.1 500 Internal Server Error\r\nTransfer-Encoding: chunked\r\n"
-                     "Connection: close\r\n\r\n");
-    } else if (!bodyless && res->stream_mode) {
-        n = snprintf(buf, buf_size,
-                     "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
-    } else {
-        n = snprintf(buf, buf_size,
-                     "HTTP/1.1 500 Internal Server Error\r\nContent-Length: %zu\r\n"
-                     "Connection: close\r\n\r\n",
-                     body_len);
-    }
-    if (n < 0 || (size_t)n >= buf_size) return 0;
+    res->stream_mode = false;
+    res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+    static const char k_500[] =
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    size_t len = sizeof(k_500) - 1;
+    if (len > buf_size) return 0;
+    memcpy(buf, k_500, len);
     res->keep_alive = false;
-    return (size_t)n;
-}
-
-/* Headers that fit @p buf, else the overflow stand-in above (logged). */
-static size_t http_serialize_headers_or_500(cwist_http_response *res, char *buf, size_t buf_size) {
-    size_t n = serialize_headers(res, buf, buf_size);
-    if (n) return n;
-    CWIST_LOG_WARN("[HTTP/1] response header block does not fit %zu bytes; sending 500", buf_size);
-    return http_serialize_headers_overflow(res, buf, buf_size);
+    return len;
 }
 
 size_t cwist_http_serialize_headers_alloc(cwist_http_response *res, char *buf, size_t buf_size,
@@ -4101,6 +4146,7 @@ static cwist_write_status_t http_async_write_speculative(cwist_http_async_conn_t
         while (off < iov[i].iov_len) {
             size_t left = iov[i].iov_len - off;
             int chunk = left > 16384 ? 16384 : (int)left;
+            ERR_clear_error();
             int n = SSL_write(https->ssl, (const char *)iov[i].iov_base + off, chunk);
             if (n > 0) {
                 off += (size_t)n;
@@ -4182,6 +4228,7 @@ static void http_parked_write_cb(int fd, void *ctx);
  *         caller must finish the write path itself.
  */
 static bool http_parked_rearm(int fd, http_parked_write_t *w) {
+    if (!w || !w->reactor || !w->conn) return false;
     if (cwist_fast_monotonic_sec() > w->deadline_sec) return false;
     if (cwist_full_gc_enabled()) {
         if (w->buf) cwist_gc_scope_disown(w->buf);
@@ -4346,9 +4393,8 @@ static void http_parked_write_cb(int fd, void *ctx) {
  *
  * On success, BODYREF mode transfers pointer-body ownership (including the
  * cleanup hook) to the park state; the caller's release calls become no-ops.
- * On failure nothing is parked and body ownership stays with the caller,
- * except that a BODYREF cleanup whose ownership already moved runs here so
- * the body is still released exactly once.
+ * On failure nothing is parked and body ownership stays with the caller so
+ * fallback deep-copy paths can still read and release the body once (#1927).
  *
  * @return true when parked (conn handed to the reactor slot), false when
  *         nothing was parked and the caller must finish another way.
@@ -4381,18 +4427,12 @@ static bool http_park_streamed_body(int client_fd, cwist_reactor_t *reactor,
 #endif
     } else {
         size_t body_sent = header_sent > header_len ? header_sent - header_len : 0;
+        if (body_sent > body_len) body_sent = body_len;
         st->body = (const char *)body_ptr;
         st->body_off = body_sent;
         st->body_left = body_len - body_sent;
         st->body_cleanup = res->ptr_body_cleanup;
         st->body_cleanup_ctx = res->ptr_body_cleanup_ctx;
-        /* Ownership of the pointer body (and its cleanup hook) moves to the
-         * park state; the caller's release becomes a no-op. */
-        res->is_ptr_body = false;
-        res->ptr_body = NULL;
-        res->ptr_body_len = 0;
-        res->ptr_body_cleanup = NULL;
-        res->ptr_body_cleanup_ctx = NULL;
     }
 
     http_parked_write_t w = {
@@ -4413,23 +4453,24 @@ static bool http_park_streamed_body(int client_fd, cwist_reactor_t *reactor,
         memcpy(w.buf, header_buf + header_sent, hd_left);
         w.len = hd_left;
     }
-    if (http_parked_rearm(client_fd, &w)) return true;
+    if (http_parked_rearm(client_fd, &w)) {
+        if (!file_mode) {
+            /* Ownership of the pointer body (and its cleanup hook) moved to the
+             * park state; the caller's release becomes a no-op. */
+            res->is_ptr_body = false;
+            res->ptr_body = NULL;
+            res->ptr_body_len = 0;
+            res->ptr_body_cleanup = NULL;
+            res->ptr_body_cleanup_ctx = NULL;
+        }
+        return true;
+    }
 
 fail:
     cwist_free(w.buf);
 #if defined(__linux__)
     if (st->close_file_fd && st->file_fd >= 0) close(st->file_fd);
 #endif
-    if (!file_mode && st->body_cleanup && st->body) {
-        /* Park failed after ownership moved: run the cleanup here so the
-         * body is still released exactly once. */
-        st->body_cleanup((void *)st->body, st->body_off + st->body_left, st->body_cleanup_ctx);
-        res->is_ptr_body = false;
-        res->ptr_body = NULL;
-        res->ptr_body_len = 0;
-        res->ptr_body_cleanup = NULL;
-        res->ptr_body_cleanup_ctx = NULL;
-    }
     cwist_free(st);
     return false;
 }
@@ -4472,8 +4513,15 @@ static cwist_file_begin_result_t cwist_http_file_begin(int client_fd, cwist_http
     return CWIST_FILE_BEGIN_FALLBACK;
 #else
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
-    if (header_len == 0) return CWIST_FILE_BEGIN_FALLBACK;
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
+    if (header_len == 0) {
+        cwist_free(header_heap);
+        return CWIST_FILE_BEGIN_FALLBACK;
+    }
+    const char *hdr_ptr = header_heap ? header_heap : header_buf;
+    keep_alive = keep_alive && res->keep_alive;
 
     int flags = 0;
 #if defined(MSG_NOSIGNAL)
@@ -4483,33 +4531,104 @@ static cwist_file_begin_result_t cwist_http_file_begin(int client_fd, cwist_http
     flags |= MSG_DONTWAIT;
 #endif
 
-    struct iovec iov = {.iov_base = header_buf, .iov_len = header_len};
+    struct iovec iov = {.iov_base = (void *)hdr_ptr, .iov_len = header_len};
     size_t sent = 0;
     cwist_write_status_t hst = http_async_write_speculative(conn, &iov, 1, flags, &sent);
 
+    if (!res->use_file_stream) {
+        /* Header overflow stripped the file stream and emitted a bare 500 (#1927). */
+        if (hst == CWIST_WRITE_PENDING) {
+            size_t left = header_len - sent;
+            http_parked_write_t w = {
+                .reactor = reactor,
+                .conn = conn,
+                .buf = cwist_alloc(left),
+                .off = 0,
+                .len = left,
+                .deadline_sec = http_parked_write_deadline(),
+                .keep_alive = false,
+            };
+            if (w.buf) {
+                memcpy(w.buf, hdr_ptr + sent, left);
+                if (http_parked_rearm(client_fd, &w)) {
+                    cwist_free(header_heap);
+                    if (defer && status_out) *status_out = CWIST_ASYNC_SEND_DEFERRED;
+                    return CWIST_FILE_BEGIN_HANDLED;
+                }
+                cwist_free(w.buf);
+            }
+        }
+        cwist_free(header_heap);
+        if (defer) {
+            if (status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+        } else {
+            http_async_close(client_fd, conn);
+        }
+        return CWIST_FILE_BEGIN_HANDLED;
+    }
+
     if (hst == CWIST_WRITE_PENDING) {
-        if (http_park_streamed_body(client_fd, reactor, conn, res, header_buf, header_len, sent,
-                                    NULL, 0, keep_alive, true)) {
+        if (http_park_streamed_body(client_fd, reactor, conn, res, hdr_ptr, header_len, sent, NULL,
+                                    0, keep_alive, true)) {
+            cwist_free(header_heap);
             cwist_http_response_release_file_stream(res);
             if (defer && status_out) *status_out = CWIST_ASYNC_SEND_DEFERRED;
             return CWIST_FILE_BEGIN_HANDLED;
         }
+        cwist_free(header_heap);
         if (sent > 0) {
             /* Partial headers already went out on the wire; falling back to
              * resend headers from byte 0 would corrupt the response stream. */
             cwist_http_response_release_file_stream(res);
-            if (defer && status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+            if (defer) {
+                if (status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+            } else {
+                http_async_close(client_fd, conn);
+            }
             return CWIST_FILE_BEGIN_HANDLED;
         }
         return CWIST_FILE_BEGIN_FALLBACK;
     }
+    cwist_free(header_heap);
 
     /* Headers are on the wire (or failed fatally): from here the legacy path
      * would resend them, so this function owns the outcome. */
+    if (hst == CWIST_WRITE_ERR) {
+        cwist_http_response_release_file_stream(res);
+        if (defer) {
+            if (status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+        } else {
+            http_async_close(client_fd, conn);
+        }
+        return CWIST_FILE_BEGIN_HANDLED;
+    }
+
+    if (res->file_stream_len == 0) {
+        cwist_http_response_release_file_stream(res);
+        if (keep_alive && atomic_load(&g_cwist_running)) {
+            if (defer && status_out) {
+                *status_out = CWIST_ASYNC_SEND_KEEPALIVE;
+            } else {
+                cwist_http_async_rearm(client_fd, reactor, conn);
+            }
+        } else {
+            if (defer && status_out) {
+                *status_out = CWIST_ASYNC_SEND_CLOSE;
+            } else {
+                http_async_close(client_fd, conn);
+            }
+        }
+        return CWIST_FILE_BEGIN_HANDLED;
+    }
+
     http_parked_write_state_t *st = cwist_alloc(sizeof(*st));
     if (!st) {
-        http_async_close(client_fd, conn);
-        if (defer && status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+        cwist_http_response_release_file_stream(res);
+        if (defer) {
+            if (status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+        } else {
+            http_async_close(client_fd, conn);
+        }
         return CWIST_FILE_BEGIN_HANDLED;
     }
     memset(st, 0, sizeof(*st));
@@ -4520,22 +4639,18 @@ static cwist_file_begin_result_t cwist_http_file_begin(int client_fd, cwist_http
         int dupfd = dup(res->file_stream_fd);
         if (dupfd < 0) {
             cwist_free(st);
-            http_async_close(client_fd, conn);
-            if (defer && status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+            cwist_http_response_release_file_stream(res);
+            if (defer) {
+                if (status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
+            } else {
+                http_async_close(client_fd, conn);
+            }
             return CWIST_FILE_BEGIN_HANDLED;
         }
         st->file_fd = dupfd;
         st->close_file_fd = true;
     }
     cwist_http_response_release_file_stream(res);
-
-    if (hst == CWIST_WRITE_ERR) {
-        if (st->close_file_fd) close(st->file_fd);
-        cwist_free(st);
-        http_async_close(client_fd, conn);
-        if (defer && status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
-        return CWIST_FILE_BEGIN_HANDLED;
-    }
 
     if (conn->https_conn) {
         http_parked_write_t w = {
@@ -4547,10 +4662,15 @@ static cwist_file_begin_result_t cwist_http_file_begin(int client_fd, cwist_http
             .keep_alive = keep_alive,
         };
         if (defer) {
+            /* SSL_write of the headers cleared conn->tls_wait to 0; set it to 1
+             * so http_parked_rearm() registers POLLOUT instead of POLLIN (#1911). */
+            conn->tls_wait = 1;
             if (http_parked_rearm(client_fd, &w)) {
                 if (status_out) *status_out = CWIST_ASYNC_SEND_DEFERRED;
             } else {
-                http_parked_write_finish(client_fd, &w, false);
+                conn->tls_wait = 0;
+                if (st->close_file_fd && st->file_fd >= 0) close(st->file_fd);
+                cwist_free(st);
                 if (status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
             }
         } else {
@@ -4647,13 +4767,17 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) {
+        cwist_free(header_heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
         http_async_close(client_fd, conn);
         return;
     }
+    const char *hdr_ptr = header_heap ? header_heap : header_buf;
     keep_alive = keep_alive && res->keep_alive;
 
     const void *body_ptr = NULL;
@@ -4664,7 +4788,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
 
     struct iovec iov[2];
     int iov_cnt = 1;
-    iov[0].iov_base = header_buf;
+    iov[0].iov_base = (void *)hdr_ptr;
     iov[0].iov_len = header_len;
     if (body_len > 0 && body_ptr) {
         iov[1].iov_base = (void *)body_ptr;
@@ -4685,10 +4809,15 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
 
     if (st == CWIST_WRITE_PENDING) {
         /* A pointer body parks by reference: ownership (and the cleanup
-         * hook) moves to the park state instead of deep-copying the body. */
-        if (res->is_ptr_body && body_ptr && body_len > 0 &&
-            http_park_streamed_body(client_fd, reactor, conn, res, header_buf, header_len, sent,
+         * hook) moves to the park state instead of deep-copying the body.
+         * Guard against BoringSSL SSL_R_BAD_WRITE_RETRY when speculative write
+         * compacted header+body (<= 16 KiB) into one SSL_write (#1927). */
+        bool tls_compacted_pending =
+            conn->https_conn != NULL && sent == 0 && (header_len + body_len) <= 16384;
+        if (!tls_compacted_pending && res->is_ptr_body && body_ptr && body_len > 0 &&
+            http_park_streamed_body(client_fd, reactor, conn, res, hdr_ptr, header_len, sent,
                                     body_ptr, body_len, keep_alive, false)) {
+            cwist_free(header_heap);
             cwist_http_response_release_ptr_body(res); /* no-op: ownership moved */
             cwist_http_response_release_file_stream(res);
             return;
@@ -4709,12 +4838,13 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
         if (w.buf) {
             size_t hd_off = sent < header_len ? sent : header_len;
             size_t hd_left = header_len - hd_off;
-            memcpy(w.buf, header_buf + hd_off, hd_left);
+            memcpy(w.buf, hdr_ptr + hd_off, hd_left);
             if (left > hd_left) {
                 size_t body_off = sent > header_len ? sent - header_len : 0;
                 memcpy(w.buf + hd_left, (const char *)body_ptr + body_off, left - hd_left);
             }
         }
+        cwist_free(header_heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
         if (w.buf && http_parked_rearm(client_fd, &w)) {
@@ -4725,6 +4855,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
         return;
     }
 
+    cwist_free(header_heap);
     cwist_http_response_release_ptr_body(res);
     cwist_http_response_release_file_stream(res);
     if (st == CWIST_WRITE_DONE && keep_alive && atomic_load(&g_cwist_running)) {
@@ -4760,12 +4891,16 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) {
+        cwist_free(header_heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
         return CWIST_ASYNC_SEND_CLOSE;
     }
+    const char *hdr_ptr = header_heap ? header_heap : header_buf;
     keep_alive = keep_alive && res->keep_alive;
 
     const void *body_ptr = NULL;
@@ -4776,7 +4911,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
 
     struct iovec iov[2];
     int iov_cnt = 1;
-    iov[0].iov_base = header_buf;
+    iov[0].iov_base = (void *)hdr_ptr;
     iov[0].iov_len = header_len;
     if (body_len > 0 && body_ptr) {
         iov[1].iov_base = (void *)body_ptr;
@@ -4806,8 +4941,9 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
         bool tls_compacted_pending =
             conn->https_conn != NULL && sent == 0 && (header_len + body_len) <= 16384;
         if (!tls_compacted_pending && res->is_ptr_body && body_ptr && body_len > 0 &&
-            http_park_streamed_body(client_fd, conn->reactor, conn, res, header_buf, header_len,
-                                    sent, body_ptr, body_len, keep_alive, false)) {
+            http_park_streamed_body(client_fd, conn->reactor, conn, res, hdr_ptr, header_len, sent,
+                                    body_ptr, body_len, keep_alive, false)) {
+            cwist_free(header_heap);
             cwist_http_response_release_ptr_body(res); /* no-op: ownership moved */
             cwist_http_response_release_file_stream(res);
             return CWIST_ASYNC_SEND_DEFERRED;
@@ -4826,23 +4962,26 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
         if (w.buf) {
             size_t hd_off = sent < header_len ? sent : header_len;
             size_t hd_left = header_len - hd_off;
-            memcpy(w.buf, header_buf + hd_off, hd_left);
+            memcpy(w.buf, hdr_ptr + hd_off, hd_left);
             if (left > hd_left) {
                 size_t body_off = sent > header_len ? sent - header_len : 0;
                 memcpy(w.buf + hd_left, (const char *)body_ptr + body_off, left - hd_left);
             }
             if (http_parked_rearm(client_fd, &w)) {
+                cwist_free(header_heap);
                 cwist_http_response_release_ptr_body(res);
                 cwist_http_response_release_file_stream(res);
                 return CWIST_ASYNC_SEND_DEFERRED;
             }
             cwist_free(w.buf);
         }
+        cwist_free(header_heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
         return CWIST_ASYNC_SEND_CLOSE;
     }
 
+    cwist_free(header_heap);
     cwist_http_response_release_ptr_body(res);
     cwist_http_response_release_file_stream(res);
     if (st == CWIST_WRITE_DONE) {
@@ -5071,9 +5210,13 @@ cwist_async_send_status_t cwist_http_send_raw_async(int client_fd, cwist_http_as
  * @return 0 on success, -1 on send failure.
  */
 int cwist_http_coalesce_flush_blocking(int client_fd, cwist_http_async_conn_t *conn) {
-    if (!conn || conn->olen == 0) return 0;
+    if (!conn || conn->olen == 0) {
+        cwist_http_coalesce_clear_broken(conn);
+        return 0;
+    }
     int rc = http_async_write_raw(conn, client_fd, conn->obuf, conn->olen);
     conn->olen = 0;
+    t_broken_coalesce_conn = (rc != 0) ? conn : NULL;
     return rc;
 }
 
@@ -5136,12 +5279,16 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
              * the park's prefix; the file body resumes behind them, preserving
              * byte order and HTTP/1.1 framing. */
             char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-            size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
+            char *header_heap = NULL;
+            size_t header_len = cwist_http_serialize_headers_alloc(res, header_buf,
+                                                                   sizeof(header_buf), &header_heap);
             if (header_len == 0) {
+                cwist_free(header_heap);
                 conn->olen = 0;
                 cwist_http_response_release_file_stream(res);
                 return CWIST_ASYNC_SEND_CLOSE;
             }
+            const char *hdr_ptr = header_heap ? header_heap : header_buf;
             keep_alive = keep_alive && res->keep_alive;
             size_t obuf_left = sent < conn->olen ? conn->olen - sent : 0;
             bool parked = false;
@@ -5150,12 +5297,28 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
                 char *prefix = cwist_alloc(prefix_len);
                 if (prefix) {
                     if (obuf_left > 0) memcpy(prefix, conn->obuf + sent, obuf_left);
-                    memcpy(prefix + obuf_left, header_buf, header_len);
-                    parked = http_park_streamed_body(client_fd, conn->reactor, conn, res, prefix,
-                                                     prefix_len, 0, NULL, 0, keep_alive, true);
-                    cwist_free(prefix);
+                    memcpy(prefix + obuf_left, hdr_ptr, header_len);
+                    if (!res->use_file_stream) {
+                        /* Overflow stripped the file stream and produced a bare 500. */
+                        http_parked_write_t w = {
+                            .reactor = conn->reactor,
+                            .conn = conn,
+                            .buf = prefix,
+                            .off = 0,
+                            .len = prefix_len,
+                            .deadline_sec = http_parked_write_deadline(),
+                            .keep_alive = false,
+                        };
+                        parked = http_parked_rearm(client_fd, &w);
+                        if (!parked) cwist_free(prefix);
+                    } else {
+                        parked = http_park_streamed_body(client_fd, conn->reactor, conn, res, prefix,
+                                                         prefix_len, 0, NULL, 0, keep_alive, true);
+                        cwist_free(prefix);
+                    }
                 }
             }
+            cwist_free(header_heap);
             conn->olen = 0;
             cwist_http_response_release_file_stream(res);
             return parked ? CWIST_ASYNC_SEND_DEFERRED : CWIST_ASYNC_SEND_CLOSE;
@@ -5189,30 +5352,124 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
     size_t upper = (body_len > SIZE_MAX - CWIST_HTTP_MAX_HEADER_SIZE)
                        ? SIZE_MAX
                        : (CWIST_HTTP_MAX_HEADER_SIZE + body_len);
-    if (upper > CWIST_HTTP_COALESCE_MAX || conn->olen > CWIST_HTTP_COALESCE_MAX - upper) {
-        if (cwist_http_coalesce_flush_blocking(client_fd, conn) != 0) {
+    if (conn->olen > 0 &&
+        (upper > CWIST_HTTP_COALESCE_MAX || conn->olen > CWIST_HTTP_COALESCE_MAX - upper)) {
+        if (conn->reactor && !atomic_load(&g_http_pool_stopping)) {
+            /* Non-blocking C1M flush (#1927): never stall the worker reactor in
+             * poll(POLLOUT, 30s). If the socket cannot drain obuf immediately,
+             * serialize this response and park obuf_remainder + headers + body
+             * on the reactor in wire order. */
+            int flags = 0;
+#if defined(MSG_NOSIGNAL)
+            flags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+            flags |= MSG_DONTWAIT;
+#endif
+            struct iovec ob_iov = {.iov_base = conn->obuf, .iov_len = conn->olen};
+            size_t sent = 0;
+            cwist_write_status_t fst = http_async_write_speculative(conn, &ob_iov, 1, flags, &sent);
+            if (fst == CWIST_WRITE_DONE) {
+                conn->olen = 0;
+            } else if (fst == CWIST_WRITE_PENDING) {
+                char hdr_stack[CWIST_HTTP_MAX_HEADER_SIZE];
+                char *hdr_heap = NULL;
+                size_t header_len = cwist_http_serialize_headers_alloc(res, hdr_stack,
+                                                                       sizeof(hdr_stack), &hdr_heap);
+                if (header_len == 0) {
+                    cwist_free(hdr_heap);
+                    conn->olen = 0;
+                    cwist_http_response_release_ptr_body(res);
+                    cwist_http_response_release_file_stream(res);
+                    return CWIST_ASYNC_SEND_CLOSE;
+                }
+                const char *hdr_ptr = hdr_heap ? hdr_heap : hdr_stack;
+                keep_alive = keep_alive && res->keep_alive;
+                body_ptr = NULL;
+                body_len = 0;
+                if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
+                    cwist_http_response_body_view(res, &body_ptr, &body_len);
+                }
+                size_t obuf_left = sent < conn->olen ? conn->olen - sent : 0;
+                bool parked = false;
+                if (res->is_ptr_body && body_ptr && body_len > 0 &&
+                    obuf_left <= SIZE_MAX - header_len) {
+                    size_t prefix_len = obuf_left + header_len;
+                    char *prefix = cwist_alloc(prefix_len);
+                    if (prefix) {
+                        if (obuf_left > 0) memcpy(prefix, conn->obuf + sent, obuf_left);
+                        memcpy(prefix + obuf_left, hdr_ptr, header_len);
+                        parked = http_park_streamed_body(client_fd, conn->reactor, conn, res, prefix,
+                                                         prefix_len, 0, body_ptr, body_len,
+                                                         keep_alive, false);
+                        cwist_free(prefix);
+                    }
+                }
+                if (!parked && obuf_left <= SIZE_MAX - header_len &&
+                    obuf_left + header_len <= SIZE_MAX - body_len) {
+                    size_t total_left = obuf_left + header_len + body_len;
+                    http_parked_write_t w = {
+                        .reactor = conn->reactor,
+                        .conn = conn,
+                        .buf = cwist_alloc(total_left),
+                        .off = 0,
+                        .len = total_left,
+                        .deadline_sec = http_parked_write_deadline(),
+                        .keep_alive = keep_alive,
+                    };
+                    if (w.buf) {
+                        if (obuf_left > 0) memcpy(w.buf, conn->obuf + sent, obuf_left);
+                        memcpy(w.buf + obuf_left, hdr_ptr, header_len);
+                        if (body_len > 0 && body_ptr) {
+                            memcpy(w.buf + obuf_left + header_len, body_ptr, body_len);
+                        }
+                        parked = http_parked_rearm(client_fd, &w);
+                        if (!parked) cwist_free(w.buf);
+                    }
+                }
+                cwist_free(hdr_heap);
+                conn->olen = 0;
+                cwist_http_response_release_ptr_body(res);
+                cwist_http_response_release_file_stream(res);
+                return parked ? CWIST_ASYNC_SEND_DEFERRED : CWIST_ASYNC_SEND_CLOSE;
+            } else {
+                conn->olen = 0;
+                cwist_http_response_release_ptr_body(res);
+                cwist_http_response_release_file_stream(res);
+                return CWIST_ASYNC_SEND_CLOSE;
+            }
+        } else if (cwist_http_coalesce_flush_blocking(client_fd, conn) != 0) {
             cwist_http_response_release_ptr_body(res);
             cwist_http_response_release_file_stream(res);
             return CWIST_ASYNC_SEND_CLOSE;
         }
     }
 
-    /* Oversized single response: serialize into a stack buffer and keep
-     * the legacy speculative send with a parked remainder rather than
-     * bouncing through the capped stash. */
+    /* Oversized single response: serialize into a stack/heap buffer and keep
+     * the speculative send with a parked remainder rather than bouncing through
+     * the capped stash. */
     if (upper > CWIST_HTTP_COALESCE_MAX) {
         char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-        size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
+        char *header_heap = NULL;
+        size_t header_len =
+            cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
         if (header_len == 0) {
+            cwist_free(header_heap);
             cwist_http_response_release_ptr_body(res);
             cwist_http_response_release_file_stream(res);
             return CWIST_ASYNC_SEND_CLOSE;
         }
+        const char *hdr_ptr = header_heap ? header_heap : header_buf;
         keep_alive = keep_alive && res->keep_alive;
+        body_ptr = NULL;
+        body_len = 0;
+        if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
+            cwist_http_response_body_view(res, &body_ptr, &body_len);
+        }
         size_t total = header_len + body_len;
         struct iovec iov[2];
         int iov_cnt = 1;
-        iov[0].iov_base = header_buf;
+        iov[0].iov_base = (void *)hdr_ptr;
         iov[0].iov_len = header_len;
         if (body_len > 0 && body_ptr) {
             iov[1].iov_base = (void *)body_ptr;
@@ -5233,9 +5490,12 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
         if (st == CWIST_WRITE_PENDING) {
             /* Pointer bodies park by reference (ownership moves to the park
              * state); everything else keeps the deep-copy remainder path. */
-            if (res->is_ptr_body && body_ptr && body_len > 0 &&
-                http_park_streamed_body(client_fd, conn->reactor, conn, res, header_buf, header_len,
+            bool tls_compacted_pending =
+                conn->https_conn != NULL && sent == 0 && (header_len + body_len) <= 16384;
+            if (!tls_compacted_pending && res->is_ptr_body && body_ptr && body_len > 0 &&
+                http_park_streamed_body(client_fd, conn->reactor, conn, res, hdr_ptr, header_len,
                                         sent, body_ptr, body_len, keep_alive, false)) {
+                cwist_free(header_heap);
                 cwist_http_response_release_ptr_body(res); /* no-op: ownership moved */
                 cwist_http_response_release_file_stream(res);
                 return CWIST_ASYNC_SEND_DEFERRED;
@@ -5253,23 +5513,26 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
             if (w.buf) {
                 size_t hd_off = sent < header_len ? sent : header_len;
                 size_t hd_left = header_len - hd_off;
-                memcpy(w.buf, header_buf + hd_off, hd_left);
+                memcpy(w.buf, hdr_ptr + hd_off, hd_left);
                 if (left > hd_left) {
                     size_t body_off = sent > header_len ? sent - header_len : 0;
                     memcpy(w.buf + hd_left, (const char *)body_ptr + body_off, left - hd_left);
                 }
                 if (http_parked_rearm(client_fd, &w)) {
+                    cwist_free(header_heap);
                     cwist_http_response_release_ptr_body(res);
                     cwist_http_response_release_file_stream(res);
                     return CWIST_ASYNC_SEND_DEFERRED;
                 }
                 cwist_free(w.buf);
             }
+            cwist_free(header_heap);
             cwist_http_response_release_ptr_body(res);
             cwist_http_response_release_file_stream(res);
             return CWIST_ASYNC_SEND_CLOSE;
         }
 
+        cwist_free(header_heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
         if (st == CWIST_WRITE_DONE) {
@@ -5302,36 +5565,153 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
     }
     size_t header_len = serialize_headers(res, conn->obuf + conn->olen, CWIST_HTTP_MAX_HEADER_SIZE);
     if (header_len == 0) {
-        /* #1585: a header block over CWIST_HTTP_MAX_HEADER_SIZE (large CSP,
-         * several 4 KiB cookies) used to close the connection without any
-         * response. Build it on the heap and write it, after the responses
-         * already coalesced, through the bounded blocking path. */
+        /* #1585, #1911, #1927: a header block over CWIST_HTTP_MAX_HEADER_SIZE
+         * (large CSP, several 4 KiB cookies) is built on the heap and written
+         * through the TLS-aware path (speculative + reactor park when running
+         * on a C1M worker; http_async_write_raw otherwise) so TLS sockets never
+         * emit cleartext sendmsg() and reactors never stall in poll(POLLOUT). */
         char small[256];
         char *heap = NULL;
         header_len = cwist_http_serialize_headers_alloc(res, small, sizeof(small), &heap);
-        bool ok = header_len > 0 && cwist_http_coalesce_flush_blocking(client_fd, conn) == 0;
-        if (ok) {
-            struct iovec iov[2] = {
-                {.iov_base = heap ? heap : small, .iov_len = header_len},
-                {.iov_base = (void *)body_ptr, .iov_len = body_len},
-            };
-            int flags = 0;
-#if defined(MSG_NOSIGNAL)
-            flags |= MSG_NOSIGNAL;
-#endif
-#if defined(MSG_DONTWAIT)
-            flags |= MSG_DONTWAIT;
-#endif
-            ok = cwist_http_sendmsg_all(client_fd, iov, (body_len > 0 && body_ptr) ? 2 : 1,
-                                        flags) == 0;
-        }
         const char *hdr = heap ? heap : small;
         bool is_101 = header_len >= 13 && memcmp(hdr, "HTTP/1.1 101 ", 13) == 0;
+        body_ptr = NULL;
+        body_len = 0;
+        if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
+            cwist_http_response_body_view(res, &body_ptr, &body_len);
+        }
+        cwist_async_send_status_t res_st = CWIST_ASYNC_SEND_CLOSE;
+        if (header_len > 0) {
+            bool done_keep = keep_alive && (res->keep_alive || is_101);
+            bool park_keep = keep_alive && res->keep_alive;
+            if (conn->reactor && !atomic_load(&g_http_pool_stopping)) {
+                int flags = 0;
+#if defined(MSG_NOSIGNAL)
+                flags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+                flags |= MSG_DONTWAIT;
+#endif
+                if (conn->olen <= SIZE_MAX - header_len &&
+                    conn->olen + header_len <= SIZE_MAX - body_len) {
+                    size_t total = conn->olen + header_len + body_len;
+                    if (conn->https_conn) {
+                        char *buf = cwist_alloc(total);
+                        if (buf) {
+                            if (conn->olen > 0) memcpy(buf, conn->obuf, conn->olen);
+                            memcpy(buf + conn->olen, hdr, header_len);
+                            if (body_len > 0 && body_ptr) {
+                                memcpy(buf + conn->olen + header_len, body_ptr, body_len);
+                            }
+                            conn->olen = 0;
+                            struct iovec iov = {.iov_base = buf, .iov_len = total};
+                            size_t sent = 0;
+                            cwist_write_status_t wst =
+                                http_async_write_speculative(conn, &iov, 1, flags, &sent);
+                            if (wst == CWIST_WRITE_DONE) {
+                                cwist_free(buf);
+                                res_st = done_keep ? CWIST_ASYNC_SEND_KEEPALIVE
+                                                   : CWIST_ASYNC_SEND_CLOSE;
+                            } else if (wst == CWIST_WRITE_PENDING) {
+                                http_parked_write_t w = {
+                                    .reactor = conn->reactor,
+                                    .conn = conn,
+                                    .buf = buf,
+                                    .off = sent,
+                                    .len = total,
+                                    .deadline_sec = http_parked_write_deadline(),
+                                    .keep_alive = park_keep,
+                                };
+                                if (http_parked_rearm(client_fd, &w)) {
+                                    res_st = CWIST_ASYNC_SEND_DEFERRED;
+                                } else {
+                                    cwist_free(buf);
+                                }
+                            } else {
+                                cwist_free(buf);
+                            }
+                        } else {
+                            conn->olen = 0;
+                        }
+                    } else {
+                        struct iovec iov[3];
+                        int iov_cnt = 0;
+                        if (conn->olen > 0) {
+                            iov[iov_cnt].iov_base = conn->obuf;
+                            iov[iov_cnt].iov_len = conn->olen;
+                            iov_cnt++;
+                        }
+                        iov[iov_cnt].iov_base = (void *)hdr;
+                        iov[iov_cnt].iov_len = header_len;
+                        iov_cnt++;
+                        if (body_len > 0 && body_ptr) {
+                            iov[iov_cnt].iov_base = (void *)body_ptr;
+                            iov[iov_cnt].iov_len = body_len;
+                            iov_cnt++;
+                        }
+                        size_t sent = 0;
+                        cwist_write_status_t wst =
+                            http_async_write_speculative(conn, iov, iov_cnt, flags, &sent);
+                        if (wst == CWIST_WRITE_DONE) {
+                            conn->olen = 0;
+                            res_st = done_keep ? CWIST_ASYNC_SEND_KEEPALIVE
+                                               : CWIST_ASYNC_SEND_CLOSE;
+                        } else if (wst == CWIST_WRITE_PENDING) {
+                            size_t left = total - sent;
+                            char *buf = cwist_alloc(left);
+                            if (buf) {
+                                size_t dst = 0;
+                                size_t skip = sent;
+                                for (int i = 0; i < iov_cnt; i++) {
+                                    if (skip >= iov[i].iov_len) {
+                                        skip -= iov[i].iov_len;
+                                        continue;
+                                    }
+                                    size_t copy_len = iov[i].iov_len - skip;
+                                    memcpy(buf + dst, (const char *)iov[i].iov_base + skip,
+                                           copy_len);
+                                    dst += copy_len;
+                                    skip = 0;
+                                }
+                                conn->olen = 0;
+                                http_parked_write_t w = {
+                                    .reactor = conn->reactor,
+                                    .conn = conn,
+                                    .buf = buf,
+                                    .off = 0,
+                                    .len = left,
+                                    .deadline_sec = http_parked_write_deadline(),
+                                    .keep_alive = park_keep,
+                                };
+                                if (http_parked_rearm(client_fd, &w)) {
+                                    res_st = CWIST_ASYNC_SEND_DEFERRED;
+                                } else {
+                                    cwist_free(buf);
+                                }
+                            } else {
+                                conn->olen = 0;
+                            }
+                        } else {
+                            conn->olen = 0;
+                        }
+                    }
+                } else {
+                    conn->olen = 0;
+                }
+            } else {
+                bool ok = cwist_http_coalesce_flush_blocking(client_fd, conn) == 0 &&
+                          http_async_write_raw(conn, client_fd, hdr, header_len) == 0 &&
+                          (body_len == 0 || !body_ptr ||
+                           http_async_write_raw(conn, client_fd, body_ptr, body_len) == 0);
+                res_st = (ok && done_keep) ? CWIST_ASYNC_SEND_KEEPALIVE : CWIST_ASYNC_SEND_CLOSE;
+            }
+        } else {
+            conn->olen = 0;
+        }
         cwist_free(heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
-        return (ok && keep_alive && (res->keep_alive || is_101)) ? CWIST_ASYNC_SEND_KEEPALIVE
-                                                                 : CWIST_ASYNC_SEND_CLOSE;
+        return res_st;
     }
     conn->olen += header_len;
     if (body_len > 0 && body_ptr) {
@@ -5790,6 +6170,159 @@ static bool http_has_bare_lf_from(const char *buf, size_t len, size_t from) {
     return false;
 }
 
+static const char *http_find_crlf(const char *buf, size_t len) {
+    size_t pos = 0;
+    while (pos + 1 < len) {
+        const char *cr = (const char *)memchr(buf + pos, '\r', len - pos - 1);
+        if (!cr) return NULL;
+        if (cr[1] == '\n') return cr;
+        pos = (size_t)(cr - buf) + 1;
+    }
+    return NULL;
+}
+
+/**
+ * @brief Parse one chunk-size line (hex digits plus optional chunk extensions).
+ * @return 0 on success, -1 on syntax error, -2 when the size exceeds CWIST_HTTP_MAX_BODY_SIZE.
+ */
+static int http_parse_chunk_size(const char *line, size_t len, size_t *out_size) {
+    size_t value = 0, pos = 0;
+    bool overflow = false;
+    while (pos < len && line[pos] != ';' && line[pos] != ' ' && line[pos] != '\t') {
+        unsigned char c = (unsigned char)line[pos];
+        unsigned int digit;
+        if (c >= '0' && c <= '9')
+            digit = c - '0';
+        else if (c >= 'a' && c <= 'f')
+            digit = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F')
+            digit = c - 'A' + 10;
+        else
+            return -1;
+        if (overflow || value > (CWIST_HTTP_MAX_BODY_SIZE - digit) / 16)
+            overflow = true;
+        else
+            value = value * 16 + digit;
+        ++pos;
+    }
+    if (pos == 0) return -1;
+    while (pos < len) {
+        while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
+        if (pos >= len || line[pos++] != ';') return -1;
+        while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
+        size_t name_start = pos;
+        while (pos < len && http_is_token_char((unsigned char)line[pos])) pos++;
+        if (pos == name_start) return -1;
+        while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
+        if (pos < len && line[pos] == '=') {
+            pos++;
+            while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
+            if (pos < len && line[pos] == '"') {
+                pos++;
+                bool closed = false;
+                while (pos < len) {
+                    unsigned char c = (unsigned char)line[pos++];
+                    if (c == '"') {
+                        closed = true;
+                        break;
+                    }
+                    if (c == '\\') {
+                        if (pos >= len) return -1;
+                        c = (unsigned char)line[pos++];
+                    }
+                    if ((c < 0x20 && c != '\t') || c == 0x7f) return -1;
+                }
+                if (!closed) return -1;
+            } else {
+                size_t value_start = pos;
+                while (pos < len && http_is_token_char((unsigned char)line[pos])) pos++;
+                if (pos == value_start) return -1;
+            }
+            while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
+        }
+        if (pos < len && line[pos] != ';' && line[pos] != ' ' && line[pos] != '\t') return -1;
+    }
+    if (overflow) return -2;
+    *out_size = value;
+    return 0;
+}
+
+static bool http_trailer_line_is_valid(const char *line, size_t len) {
+    if (!line || len == 0 || line[0] == ' ' || line[0] == '\t') return false;
+    const char *colon = memchr(line, ':', len);
+    if (!colon || colon == line) return false;
+    for (const char *p = line; p < colon; p++) {
+        if (!http_is_token_char((unsigned char)*p)) return false;
+    }
+    const char *value = colon + 1;
+    const char *end = line + len;
+    while (value < end && (*value == ' ' || *value == '\t')) value++;
+    while (end > value && (end[-1] == ' ' || end[-1] == '\t')) end--;
+    for (const char *p = value; p < end; p++) {
+        unsigned char c = (unsigned char)*p;
+        if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
+    }
+    return true;
+}
+
+/**
+ * @brief Append a decoded chunk to the body being assembled.
+ *
+ * cwist_sstring_append_len() reports a failed allocation on the JSON error
+ * channel, where err_i8 stays 0, so the result is checked with
+ * cwist_error_is_ok() and the error payload is released.
+ */
+static bool http_chunk_append(cwist_sstring *out, const char *data, size_t len) {
+    cwist_error_t err = cwist_sstring_append_len(out, data, len);
+    bool ok = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    return ok;
+}
+
+/**
+ * @brief Decode a complete Transfer-Encoding: chunked body from an in-memory slice.
+ * @return 0 on success, -1 on syntax/truncation/allocation error, -2 on body size overflow.
+ */
+static int http_decode_chunked_body_mem(const char *src, size_t src_len, cwist_sstring *out) {
+    size_t pos = 0;
+    while (1) {
+        if (pos >= src_len) return -1;
+        const char *crlf = http_find_crlf(src + pos, src_len - pos);
+        if (!crlf) return -1;
+        size_t line_len = (size_t)(crlf - (src + pos));
+        size_t chunk_size = 0;
+        int parse_rc = http_parse_chunk_size(src + pos, line_len, &chunk_size);
+        if (parse_rc != 0) return parse_rc;
+        pos += line_len + 2;
+
+        if (chunk_size == 0) {
+            size_t trailer_bytes = 0;
+            for (;;) {
+                if (src_len - pos < 2) return -1;
+                if (src[pos] == '\r' && src[pos + 1] == '\n') {
+                    return 0;
+                }
+                const char *tcrlf = http_find_crlf(src + pos, src_len - pos);
+                if (!tcrlf) return -1;
+                size_t tlen = (size_t)(tcrlf - (src + pos));
+                if (!http_trailer_line_is_valid(src + pos, tlen)) return -1;
+                trailer_bytes += tlen + 2;
+                if (trailer_bytes > CWIST_HTTP_READ_BUFFER_SIZE) return -1;
+                pos += tlen + 2;
+            }
+        }
+
+        if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE ||
+            out->size > CWIST_HTTP_MAX_BODY_SIZE - chunk_size) {
+            return -2;
+        }
+        if (src_len - pos < chunk_size + 2) return -1;
+        if (src[pos + chunk_size] != '\r' || src[pos + chunk_size + 1] != '\n') return -1;
+        if (!http_chunk_append(out, src + pos, chunk_size)) return -1;
+        pos += chunk_size + 2;
+    }
+}
+
 /**
  * @brief Internal helper to parse request when header_end is already known.
  * On NULL return, *err_out (when given) says whether the client deserves a
@@ -5797,7 +6330,7 @@ static bool http_has_bare_lf_from(const char *buf, size_t len, size_t from) {
  */
 static cwist_http_request *
 cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len,
-                                         const char *header_end,
+                                         const char *header_end, bool headers_only,
                                          cwist_http_parse_error_t *err_out) {
     if (!raw_request || !header_end) return NULL;
 
@@ -6195,15 +6728,56 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         }
     }
 
-    const char *body_start = header_end + 4;
-    size_t available = raw_len - (size_t)(body_start - raw_request);
-    if (available > 0) {
-        size_t to_take = cl_seen
-                             ? (req->content_length < available ? req->content_length : available)
-                             : available;
-        if (to_take > 0) {
-            cwist_http_sstring_assign_arena(req->body, (cwist_arena_t *)req->arena, body_start,
-                                            to_take);
+    if (!headers_only) {
+        const char *body_start = header_end + 4;
+        size_t available = raw_len - (size_t)(body_start - raw_request);
+        if (te_seen) {
+            int crc = http_decode_chunked_body_mem(body_start, available, req->body);
+            if (crc != 0) {
+                cwist_http_request_destroy(req);
+                if (err_out)
+                    *err_out = (crc == -2) ? CWIST_HTTP_PARSE_BODY_TOO_LARGE
+                                           : CWIST_HTTP_PARSE_MALFORMED;
+                return NULL;
+            }
+            req->content_length = req->body->size;
+        } else if (cl_seen) {
+            if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
+                cwist_http_request_destroy(req);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
+                return NULL;
+            }
+            if (available < req->content_length) {
+                cwist_http_request_destroy(req);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
+                return NULL;
+            }
+            if (req->content_length > 0) {
+                cwist_error_t berr = cwist_http_sstring_assign_arena(
+                    req->body, (cwist_arena_t *)req->arena, body_start, req->content_length);
+                bool ok = cwist_error_is_ok(&berr);
+                cwist_error_dispose(&berr);
+                if (!ok) {
+                    cwist_http_request_destroy(req);
+                    if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                    return NULL;
+                }
+            }
+        } else if (available > 0) {
+            if (available > CWIST_HTTP_MAX_BODY_SIZE) {
+                cwist_http_request_destroy(req);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
+                return NULL;
+            }
+            cwist_error_t berr = cwist_http_sstring_assign_arena(
+                req->body, (cwist_arena_t *)req->arena, body_start, available);
+            bool ok = cwist_error_is_ok(&berr);
+            cwist_error_dispose(&berr);
+            if (!ok) {
+                cwist_http_request_destroy(req);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                return NULL;
+            }
         }
     }
 
@@ -6225,7 +6799,7 @@ cwist_http_request *cwist_http_parse_request(const char *raw_request) {
     size_t raw_len = strlen(raw_request);
     const char *header_end = http_find_header_end(raw_request, raw_len);
     if (!header_end) return NULL;
-    return cwist_http_parse_request_with_header_end(raw_request, raw_len, header_end, NULL);
+    return cwist_http_parse_request_with_header_end(raw_request, raw_len, header_end, false, NULL);
 }
 
 /**
@@ -6236,13 +6810,13 @@ cwist_http_request *cwist_http_parse_request_len(const char *buf, size_t len) {
     if (!buf || len == 0) return NULL;
     const char *header_end = http_find_header_end(buf, len);
     if (!header_end) return NULL;
-    return cwist_http_parse_request_with_header_end(buf, len, header_end, NULL);
+    return cwist_http_parse_request_with_header_end(buf, len, header_end, false, NULL);
 }
 
 cwist_http_request *cwist_http_parse_request_block(const char *buf, size_t header_len,
                                                    const char *header_end,
                                                    cwist_http_parse_error_t *err_out) {
-    return cwist_http_parse_request_with_header_end(buf, header_len, header_end, err_out);
+    return cwist_http_parse_request_with_header_end(buf, header_len, header_end, true, err_out);
 }
 
 /**
@@ -6343,6 +6917,7 @@ static int cwist_response_stream_flush(cwist_http_response *res) {
         cwist_free(head_heap);
         if (sink_rc != 0) return -1;
         res->stream_head_sent = true;
+        if (!res->stream_mode) return -1;
     }
     size_t pending = res->stream_buf ? res->stream_buf->size - res->stream_flushed : 0;
     if (pending > 0) {
@@ -6486,104 +7061,6 @@ int cwist_http_response_stream_end(cwist_http_response *res) {
 }
 
 #ifndef CWIST_PLATFORM_NO_SOCKETS /* socket receive (blocking and reactor) */
-/**
- * @brief Parse one chunk-size line (hex digits plus optional chunk extensions).
- * @return 0 on success, -1 on syntax error, -2 when the size exceeds CWIST_HTTP_MAX_BODY_SIZE.
- */
-static int http_parse_chunk_size(const char *line, size_t len, size_t *out_size) {
-    size_t value = 0, pos = 0;
-    bool overflow = false;
-    while (pos < len && line[pos] != ';' && line[pos] != ' ' && line[pos] != '\t') {
-        unsigned char c = (unsigned char)line[pos];
-        unsigned int digit;
-        if (c >= '0' && c <= '9')
-            digit = c - '0';
-        else if (c >= 'a' && c <= 'f')
-            digit = c - 'a' + 10;
-        else if (c >= 'A' && c <= 'F')
-            digit = c - 'A' + 10;
-        else
-            return -1;
-        if (overflow || value > (CWIST_HTTP_MAX_BODY_SIZE - digit) / 16)
-            overflow = true;
-        else
-            value = value * 16 + digit;
-        ++pos;
-    }
-    if (pos == 0) return -1;
-    while (pos < len) {
-        while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
-        if (pos >= len || line[pos++] != ';') return -1;
-        while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
-        size_t name_start = pos;
-        while (pos < len && http_is_token_char((unsigned char)line[pos])) pos++;
-        if (pos == name_start) return -1;
-        while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
-        if (pos < len && line[pos] == '=') {
-            pos++;
-            while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
-            if (pos < len && line[pos] == '"') {
-                pos++;
-                bool closed = false;
-                while (pos < len) {
-                    unsigned char c = (unsigned char)line[pos++];
-                    if (c == '"') {
-                        closed = true;
-                        break;
-                    }
-                    if (c == '\\') {
-                        if (pos >= len) return -1;
-                        c = (unsigned char)line[pos++];
-                    }
-                    if ((c < 0x20 && c != '\t') || c == 0x7f) return -1;
-                }
-                if (!closed) return -1;
-            } else {
-                size_t value_start = pos;
-                while (pos < len && http_is_token_char((unsigned char)line[pos])) pos++;
-                if (pos == value_start) return -1;
-            }
-            while (pos < len && (line[pos] == ' ' || line[pos] == '\t')) pos++;
-        }
-        if (pos < len && line[pos] != ';' && line[pos] != ' ' && line[pos] != '\t') return -1;
-    }
-    if (overflow) return -2;
-    *out_size = value;
-    return 0;
-}
-
-static bool http_trailer_line_is_valid(const char *line, size_t len) {
-    if (!line || len == 0 || line[0] == ' ' || line[0] == '\t') return false;
-    const char *colon = memchr(line, ':', len);
-    if (!colon || colon == line) return false;
-    for (const char *p = line; p < colon; p++) {
-        if (!http_is_token_char((unsigned char)*p)) return false;
-    }
-    const char *value = colon + 1;
-    const char *end = line + len;
-    while (value < end && (*value == ' ' || *value == '\t')) value++;
-    while (end > value && (end[-1] == ' ' || end[-1] == '\t')) end--;
-    for (const char *p = value; p < end; p++) {
-        unsigned char c = (unsigned char)*p;
-        if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
-    }
-    return true;
-}
-
-/**
- * @brief Append a decoded chunk to the body being assembled.
- *
- * cwist_sstring_append_len() reports a failed allocation on the JSON error
- * channel, where err_i8 stays 0, so the result is checked with
- * cwist_error_is_ok() and the error payload is released.
- */
-static bool http_chunk_append(cwist_sstring *out, const char *data, size_t len) {
-    cwist_error_t err = cwist_sstring_append_len(out, data, len);
-    bool ok = cwist_error_is_ok(&err);
-    cwist_error_dispose(&err);
-    return ok;
-}
-
 /**
  * @brief Blocking read and reassembly of a chunked transfer-encoded body.
  *
@@ -6845,7 +7322,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
      * below owns body assembly; subsequent pipelined requests are not a body. */
     size_t header_len = (size_t)(header_end + 4 - read_buf);
     cwist_http_request *req =
-        cwist_http_parse_request_with_header_end(read_buf, header_len, header_end, err_out);
+        cwist_http_parse_request_with_header_end(read_buf, header_len, header_end, true, err_out);
     if (!req) return NULL;
 
     size_t body_received = total_received - header_len;
@@ -7053,6 +7530,7 @@ int cwist_http_async_conn_fill(cwist_http_async_conn_t *conn) {
             }
             size_t avail = conn->cap - 1 - conn->len;
             int chunk = avail > 16384 ? 16384 : (int)avail;
+            ERR_clear_error();
             int n = SSL_read(https->ssl, conn->rbuf + conn->len, chunk);
             if (n > 0) {
                 conn->len += (size_t)n;
@@ -7202,7 +7680,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                                                      CWIST_HTTP_READ_BUFFER_SIZE - 1);
             return CWIST_RECV_FATAL;
         }
-        req = cwist_http_parse_request_with_header_end(conn->rbuf, header_len, header_end, err_out);
+        req = cwist_http_parse_request_with_header_end(conn->rbuf, header_len, header_end, true,
+                                                       err_out);
         if (!req) {
             if (st) http_nb_state_free(st);
             return CWIST_RECV_FATAL;
@@ -7225,14 +7704,93 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
          * the stash accumulates the full body. Flags come from the header pass. */
         size_t body_received = conn->len - header_len;
         if (!conn->expect_continue_sent && cwist_http_expect_continue_due(req, body_received)) {
-            /* Buffered coalesced responses must drain first: the client holds
-             * the body until this interim reply arrives. */
-            cwist_http_coalesce_flush_blocking(conn->fd, conn);
-            if (conn->https_conn) {
-                static const char interim[] = "HTTP/1.1 100 Continue\r\n\r\n";
-                http_async_write_raw(conn, conn->fd, interim, sizeof(interim) - 1);
+            static const char k_continue[] = "HTTP/1.1 100 Continue\r\n\r\n";
+            const size_t k_continue_len = sizeof(k_continue) - 1;
+            if (conn->reactor && !atomic_load(&g_http_pool_stopping)) {
+                /* Non-blocking C1M reactor path (#1927): never call blocking
+                 * poll(POLLOUT, 30s) on the event loop. Stage 100 Continue after
+                 * any coalesced obuf bytes and issue one speculative write; any
+                 * unsent remainder stays in conn->obuf and is parked on POLLOUT
+                 * by the turn-exit flush (cwist_http_coalesce_flush). */
+                int flags = 0;
+#if defined(MSG_NOSIGNAL)
+                flags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+                flags |= MSG_DONTWAIT;
+#endif
+                if (cwist_http_coalesce_append(conn, k_continue, k_continue_len) != 0) {
+                    /* obuf is at the 256 KiB cap: try draining first; if still
+                     * full, allow a one-time +25-byte growth for the interim
+                     * status line so turn-exit flush parks it in order. */
+                    if (conn->olen > 0) {
+                        struct iovec ob_iov = {.iov_base = conn->obuf, .iov_len = conn->olen};
+                        size_t ob_sent = 0;
+                        cwist_write_status_t obst =
+                            http_async_write_speculative(conn, &ob_iov, 1, flags, &ob_sent);
+                        if (obst == CWIST_WRITE_DONE) {
+                            conn->olen = 0;
+                        } else if (obst == CWIST_WRITE_PENDING && ob_sent > 0) {
+                            memmove(conn->obuf, conn->obuf + ob_sent, conn->olen - ob_sent);
+                            conn->olen -= ob_sent;
+                        } else if (obst == CWIST_WRITE_ERR) {
+                            conn->olen = 0;
+                            if (st)
+                                http_nb_state_free(st);
+                            else
+                                cwist_http_request_destroy(req);
+                            if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                            return CWIST_RECV_FATAL;
+                        }
+                    }
+                    if (cwist_http_coalesce_append(conn, k_continue, k_continue_len) != 0) {
+                        size_t need = conn->olen + k_continue_len;
+                        char *nb = cwist_alloc(need);
+                        if (!nb) {
+                            if (st)
+                                http_nb_state_free(st);
+                            else
+                                cwist_http_request_destroy(req);
+                            if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                            return CWIST_RECV_FATAL;
+                        }
+                        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
+                        if (conn->olen > 0) memcpy(nb, conn->obuf, conn->olen);
+                        memcpy(nb + conn->olen, k_continue, k_continue_len);
+                        cwist_free(conn->obuf);
+                        conn->obuf = nb;
+                        conn->ocap = need;
+                        conn->olen = need;
+                    }
+                }
+                struct iovec c_iov = {.iov_base = conn->obuf, .iov_len = conn->olen};
+                size_t c_sent = 0;
+                cwist_write_status_t cst =
+                    http_async_write_speculative(conn, &c_iov, 1, flags, &c_sent);
+                if (cst == CWIST_WRITE_DONE) {
+                    conn->olen = 0;
+                } else if (cst == CWIST_WRITE_PENDING) {
+                    if (c_sent > 0) {
+                        memmove(conn->obuf, conn->obuf + c_sent, conn->olen - c_sent);
+                        conn->olen -= c_sent;
+                    }
+                } else {
+                    conn->olen = 0;
+                    if (st)
+                        http_nb_state_free(st);
+                    else
+                        cwist_http_request_destroy(req);
+                    if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                    return CWIST_RECV_FATAL;
+                }
             } else {
-                http_send_100_continue(conn->fd);
+                /* Classic/unit-test path (no reactor) or pool shutdown. */
+                cwist_http_coalesce_flush_blocking(conn->fd, conn);
+                if (conn->https_conn) {
+                    http_async_write_raw(conn, conn->fd, k_continue, k_continue_len);
+                } else {
+                    http_send_100_continue(conn->fd);
+                }
             }
             conn->expect_continue_sent = true;
         }

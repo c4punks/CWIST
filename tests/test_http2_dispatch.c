@@ -39,6 +39,7 @@ static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static bool g_release;
 static atomic_int g_slow_entered;
 static atomic_int g_slow_finished;
+static atomic_int g_fast_entered;
 static atomic_int g_push_rc = -2;
 
 static uint64_t now_ms(void) {
@@ -91,6 +92,7 @@ static void handler(void *ctx, cwist_http_request *req, cwist_http_response *res
         free(blob);
         return;
     }
+    atomic_fetch_add(&g_fast_entered, 1);
     cwist_sstring_assign(res->body, "fast");
 }
 
@@ -469,11 +471,82 @@ static void test_pacing_follows_peer_window(void) {
     printf("Passed pacing follows the peer's window.\n");
 }
 
+/* #1921: follow-up HEADERS(END_HEADERS=0) + CONTINUATION on a half-closed
+ * (remote) stream whose handler finishes mid-sequence must never resurrect
+ * the closed stream ID or re-dispatch a second request, while still keeping
+ * the HPACK dynamic table synchronized. */
+static void test_continuation_no_closed_stream_resurrection(void) {
+    printf("Testing HEADERS+CONTINUATION does not resurrect closed stream...\n");
+    pthread_mutex_lock(&g_mu);
+    g_release = false;
+    pthread_mutex_unlock(&g_mu);
+    atomic_store(&g_slow_entered, 0);
+    atomic_store(&g_slow_finished, 0);
+    atomic_store(&g_fast_entered, 0);
+
+    server_t srv;
+    int fd = start(&srv);
+
+    /* Open stream 1 (/slow, END_HEADERS | END_STREAM) and wait for handler. */
+    send_frame(fd, 0x1, 0x5, 1, get_slow, sizeof(get_slow));
+    for (int i = 0; i < 200 && atomic_load(&g_slow_entered) == 0; i++) usleep(5000);
+    assert(atomic_load(&g_slow_entered) == 1);
+
+    /* Send follow-up HEADERS(END_HEADERS=0, END_STREAM=1) on stream 1 with an
+     * incremental-indexing literal header split across CONTINUATION. */
+    static const unsigned char follow_p1[] = {0x82, 0x87, 0x04, 0x05, '/', 'f', 'a', 's', 't',
+                                              0x01, 0x01, 'h'};
+    /* Literal Header Field with Incremental Indexing (new name x-r10: ok) -> index 62 */
+    static const unsigned char follow_p2[] = {0x40, 5, 'x', '-', 'r', '1', '0', 2, 'o', 'k'};
+    send_frame(fd, 0x1, 0x1, 1, follow_p1, sizeof(follow_p1));
+
+    /* Wait for RST_STREAM(STREAM_CLOSED) on stream 1 so we know the server
+     * processed follow_p1 while stream 1 was still in hc->streams. */
+    frame_t f;
+    uint64_t deadline = now_ms() + 3000;
+    for (;;) {
+        assert(read_frame(fd, &f, deadline) == 0);
+        assert(f.type != 0x7);
+        assert(!(f.type == 0x1 && f.sid == 1));
+        if (f.type == 0x3 && f.sid == 1) {
+            assert(f.len == 4 && get_u32(f.payload) == 0x5); /* STREAM_CLOSED */
+            break;
+        }
+    }
+
+    /* Release stream 1's handler so it completes while CONTINUATION is pending. */
+    release_slow();
+    for (int i = 0; i < 200 && atomic_load(&g_slow_finished) == 0; i++) usleep(5000);
+    assert(atomic_load(&g_slow_finished) == 1);
+
+    /* Now finish the CONTINUATION on stream 1, then send stream 3 referencing
+     * dynamic table index 62 (0xbe) to verify HPACK stayed in sync. */
+    send_frame(fd, 0x9, 0x4, 1, follow_p2, sizeof(follow_p2));
+    static const unsigned char req3_indexed[] = {0x82, 0x87, 0x04, 0x05, '/', 'f', 'a',
+                                                 's',  't',  0x01, 0x01, 'h', 0xbe};
+    send_frame(fd, 0x1, 0x5, 3, req3_indexed, sizeof(req3_indexed));
+
+    bool saw_resp3 = false;
+    deadline = now_ms() + 3000;
+    while (!saw_resp3) {
+        assert(read_frame(fd, &f, deadline) == 0);
+        assert(f.type != 0x7); /* must not GOAWAY (HPACK must stay in sync) */
+        assert(!(f.type == 0x1 && f.sid == 1)); /* stream 1 must NOT be resurrected */
+        if (f.type == 0x1 && f.sid == 3) saw_resp3 = true;
+    }
+    assert(saw_resp3);
+    /* Only stream 3 ran /fast; stream 1 was never re-dispatched. */
+    assert(atomic_load(&g_fast_entered) == 1);
+    stop(&srv, fd);
+    printf("Passed HEADERS+CONTINUATION does not resurrect closed stream.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     test_slow_handler_does_not_block();
     test_reset_while_handler_runs();
     test_headers_while_handler_runs();
+    test_continuation_no_closed_stream_resurrection();
     test_push_from_handler_thread();
     test_uploads_wait_for_budget(true);
     test_uploads_wait_for_budget(false);

@@ -25,6 +25,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,8 @@
 #define GRPC_CLIENT_MAX_CONTINUATIONS 16u
 #define GRPC_CLIENT_DEFAULT_WINDOW 65535
 #define GRPC_CLIENT_HEADER_TABLE 4096
+#define GRPC_CLIENT_MAX_QUEUED_BYTES (16u * 1024u * 1024u)
+#define GRPC_CLIENT_MAX_QUEUED_MSGS 4096u
 
 #define H2_FRAME_DATA 0x00
 #define H2_FRAME_HEADERS 0x01
@@ -84,13 +87,17 @@ struct cwist_grpc_call {
     cwist_grpc_decoder decoder;
     grpc_client_msg *msg_head;
     grpc_client_msg *msg_tail;
+    size_t queued_bytes;    /* unread message payload bytes in queue */
+    size_t queued_count;    /* unread messages in queue */
+    int queue_overflow;     /* inbound queue cap exceeded */
     uint8_t *recv_buf;      /* backing store for the last returned message */
-    cwist_grpc_status_t status;
+    _Atomic int status;
     int status_seen;        /* grpc-status trailer/header arrived */
     char *status_message;
     int trailers;           /* trailer HEADERS seen */
     int stream_ended;       /* END_STREAM or RST_STREAM seen */
     int failed;
+    _Atomic int cancel_requested; /* set by cwist_grpc_call_cancel() */
     /* gRFC A6 retry state: committed once Response-Headers arrive. */
     int headers_received;   /* non-trailers response HEADERS seen (committed) */
     int trailers_only;      /* ended with a Trailers-Only response */
@@ -102,9 +109,11 @@ struct cwist_grpc_call {
 
 struct cwist_grpc_client {
     int fd;
+    int wake_fd[2];         /* self-pipe to wake poll() on concurrent cancel */
+    int in_cancel_write;    /* suppress cancel interruption while sending RST/GOAWAY */
     SSL *ssl;
     SSL_CTX *ssl_ctx;
-    pthread_mutex_t mu;     /* one active call per connection */
+    pthread_mutex_t mu;     /* serializes connection I/O and active call state */
     cwist_grpc_call *active;
     uint32_t next_stream_id;
     uint32_t peer_max_frame;
@@ -115,8 +124,8 @@ struct cwist_grpc_client {
     grpc_client_hpack_entry *hpack_head;
     size_t hpack_size;
     size_t hpack_cap;
-    int goaway;
-    int dead;
+    _Atomic int goaway;
+    _Atomic int dead;
     char *authority;
 };
 
@@ -143,8 +152,32 @@ static uint64_t grpc_client_deadline_after(uint64_t timeout_ms) {
     return timeout_ms > UINT64_MAX - now ? UINT64_MAX : now + timeout_ms;
 }
 
-static int grpc_client_wait(cwist_grpc_client *c, short events, uint64_t deadline_ms) {
+static void grpc_client_wake_signal(cwist_grpc_client *c) {
+    if (!c || c->wake_fd[1] < 0) return;
+    uint8_t byte = 1;
+    ssize_t n;
+    do {
+        n = write(c->wake_fd[1], &byte, 1);
+    } while (n < 0 && errno == EINTR);
+}
+
+static void grpc_client_wake_drain(cwist_grpc_client *c) {
+    if (!c || c->wake_fd[0] < 0) return;
+    uint8_t buf[32];
     for (;;) {
+        ssize_t n = read(c->wake_fd[0], buf, sizeof(buf));
+        if (n > 0) continue;
+        if (n < 0 && errno == EINTR) continue;
+        break;
+    }
+}
+
+static int grpc_client_wait(cwist_grpc_client *c, short events, uint64_t deadline_ms) {
+    int interruptible = !c->in_cancel_write && c->active != NULL;
+    for (;;) {
+        if (interruptible &&
+            atomic_load_explicit(&c->active->cancel_requested, memory_order_acquire))
+            return -1;
         int timeout = -1;
         if (deadline_ms) {
             uint64_t now = grpc_client_now_ms();
@@ -152,10 +185,31 @@ static int grpc_client_wait(cwist_grpc_client *c, short events, uint64_t deadlin
             uint64_t left = deadline_ms - now;
             timeout = left > 600000 ? 600000 : (int)left;
         }
-        struct pollfd pfd = {.fd = c->fd, .events = events};
-        int rc = poll(&pfd, 1, timeout);
+        struct pollfd pfds[2];
+        pfds[0].fd = c->fd;
+        pfds[0].events = events;
+        pfds[0].revents = 0;
+        nfds_t nfds = 1;
+        if (interruptible && c->wake_fd[0] >= 0) {
+            pfds[1].fd = c->wake_fd[0];
+            pfds[1].events = POLLIN;
+            pfds[1].revents = 0;
+            nfds = 2;
+        } else if (interruptible && (timeout < 0 || timeout > 50)) {
+            timeout = 50;
+        }
+        int rc = poll(pfds, nfds, timeout);
         if (rc > 0) {
-            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+            if (nfds == 2 && (pfds[1].revents & POLLIN)) {
+                grpc_client_wake_drain(c);
+                if (atomic_load_explicit(&c->active->cancel_requested, memory_order_acquire))
+                    return -1;
+                if (pfds[0].revents == 0) continue;
+            }
+            if (pfds[0].revents & (POLLERR | POLLNVAL)) return -1;
+            if ((pfds[0].revents & POLLHUP) &&
+                !((events & POLLIN) && (pfds[0].revents & POLLIN)))
+                return -1;
             return 0;
         }
         if (rc == 0) continue;
@@ -211,15 +265,24 @@ static ssize_t grpc_client_read_some(cwist_grpc_client *c, void *buf, size_t len
  * @retval 0 All bytes were read.
  * @retval -1 EOF, error, or deadline reached.
  */
-static int grpc_client_read_all(cwist_grpc_client *c, void *buf, size_t len, uint64_t deadline_ms) {
+static int grpc_client_read_all_ex(cwist_grpc_client *c, void *buf, size_t len,
+                                   uint64_t deadline_ms, size_t *got_out) {
     uint8_t *p = buf;
     size_t got = 0;
     while (got < len) {
         ssize_t n = grpc_client_read_some(c, p + got, len - got, deadline_ms);
-        if (n <= 0) return -1;
+        if (n <= 0) {
+            if (got_out) *got_out = got;
+            return -1;
+        }
         got += (size_t)n;
     }
+    if (got_out) *got_out = got;
     return 0;
+}
+
+static int grpc_client_read_all(cwist_grpc_client *c, void *buf, size_t len, uint64_t deadline_ms) {
+    return grpc_client_read_all_ex(c, buf, len, deadline_ms, NULL);
 }
 
 /**
@@ -353,16 +416,22 @@ typedef struct grpc_client_frame {
  *       (GRPC_CLIENT_MAX_INBOUND_FRAME) are rejected before allocation with
  *       a FRAME_SIZE_ERROR connection error.
  */
-static int grpc_client_read_frame(cwist_grpc_client *c, grpc_client_frame *f,
-                                  uint64_t deadline_ms) {
+static int grpc_client_read_frame_ex(cwist_grpc_client *c, grpc_client_frame *f,
+                                     uint64_t deadline_ms, int *partial_out) {
+    if (partial_out) *partial_out = 0;
     uint8_t hdr[GRPC_CLIENT_FRAME_HEADER];
-    if (grpc_client_read_all(c, hdr, sizeof(hdr), deadline_ms) != 0) return -1;
+    size_t got = 0;
+    if (grpc_client_read_all_ex(c, hdr, sizeof(hdr), deadline_ms, &got) != 0) {
+        if (partial_out && got > 0) *partial_out = 1;
+        return -1;
+    }
     f->len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
     f->type = hdr[3];
     f->flags = hdr[4];
     f->stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
                    ((uint32_t)hdr[7] << 8) | hdr[8];
     if (f->len > GRPC_CLIENT_MAX_INBOUND_FRAME) {
+        if (partial_out) *partial_out = 1;
         uint8_t goaway[8] = {0};
         goaway[7] = 0x06; /* FRAME_SIZE_ERROR */
         grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway), deadline_ms);
@@ -371,14 +440,23 @@ static int grpc_client_read_frame(cwist_grpc_client *c, grpc_client_frame *f,
     f->payload = NULL;
     if (f->len) {
         f->payload = cwist_alloc(f->len);
-        if (!f->payload) return -1;
+        if (!f->payload) {
+            if (partial_out) *partial_out = 1;
+            return -1;
+        }
         if (grpc_client_read_all(c, f->payload, f->len, deadline_ms) != 0) {
+            if (partial_out) *partial_out = 1;
             cwist_free(f->payload);
             f->payload = NULL;
             return -1;
         }
     }
     return 0;
+}
+
+static int grpc_client_read_frame(cwist_grpc_client *c, grpc_client_frame *f,
+                                  uint64_t deadline_ms) {
+    return grpc_client_read_frame_ex(c, f, deadline_ms, NULL);
 }
 
 /* --- HPACK decoding (per-connection dynamic table) --- */
@@ -500,6 +578,13 @@ static int grpc_client_hpack_decode(cwist_grpc_client *c, const uint8_t *buf, si
             if (name_index) {
                 const char *unused;
                 if (grpc_client_hpack_get(c, name_index, &name, &unused) != 0) return -1;
+                if (name_index > 61) {
+                    /* Dynamic-table entry may be evicted by grpc_client_hpack_insert()
+                     * below before cb() runs; copy the name first. */
+                    owned_name = cwist_strdup(name);
+                    if (!owned_name) return -1;
+                    name = owned_name;
+                }
             } else {
                 owned_name = h2_decode_string(buf, len, &pos);
                 if (!owned_name) return -1;
@@ -773,6 +858,22 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c);
     memset(c, 0, sizeof(*c));
     c->fd = -1;
+    c->wake_fd[0] = -1;
+    c->wake_fd[1] = -1;
+    if (pipe(c->wake_fd) == 0) {
+        for (int i = 0; i < 2; i++) {
+            int fl = fcntl(c->wake_fd[i], F_GETFL, 0);
+            int fdfl = fcntl(c->wake_fd[i], F_GETFD, 0);
+            if (fl < 0 || fcntl(c->wake_fd[i], F_SETFL, fl | O_NONBLOCK) != 0 ||
+                fdfl < 0 || fcntl(c->wake_fd[i], F_SETFD, fdfl | FD_CLOEXEC) != 0) {
+                close(c->wake_fd[0]);
+                close(c->wake_fd[1]);
+                c->wake_fd[0] = -1;
+                c->wake_fd[1] = -1;
+                break;
+            }
+        }
+    }
     pthread_mutex_init(&c->mu, NULL);
     c->next_stream_id = 1;
     c->peer_max_frame = 16384;
@@ -884,14 +985,21 @@ fail:
 void cwist_grpc_client_close(cwist_grpc_client *c) {
     if (!c) return;
     if (c->active) cwist_grpc_call_destroy(c->active);
-    if (c->fd >= 0 && !c->dead)
-        grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, NULL, 0, grpc_client_now_ms() + 500);
+    if (c->fd >= 0 && !atomic_load_explicit(&c->dead, memory_order_acquire)) {
+        uint8_t goaway[8] = {0}; /* RFC 9113 section 6.8: last_stream_id=0, NO_ERROR */
+        c->in_cancel_write = 1;
+        (void)grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
+                                      grpc_client_now_ms() + 500);
+        c->in_cancel_write = 0;
+    }
     if (c->ssl) {
         SSL_shutdown(c->ssl);
         SSL_free(c->ssl);
     }
     if (c->ssl_ctx) SSL_CTX_free(c->ssl_ctx);
     if (c->fd >= 0) close(c->fd);
+    if (c->wake_fd[0] >= 0) close(c->wake_fd[0]);
+    if (c->wake_fd[1] >= 0) close(c->wake_fd[1]);
     grpc_client_hpack_evict_to(c, 0);
     pthread_mutex_destroy(&c->mu);
     cwist_free(c->authority);
@@ -905,11 +1013,20 @@ void cwist_grpc_client_close(cwist_grpc_client *c) {
  * @param ctx The cwist_grpc_call being filled.
  * @param message Decoded message; data is copied.
  * @retval 0 Queued.
- * @retval -1 Allocation failure.
+ * @retval -1 Unsupported compression, queue limit exceeded, or allocation failure.
  */
 static int grpc_client_queue_msg(void *ctx, const cwist_grpc_message *message) {
     cwist_grpc_call *call = ctx;
     if (message->compressed) return -1;
+    if (call->queued_count > 0 &&
+        (call->queued_count >= GRPC_CLIENT_MAX_QUEUED_MSGS ||
+         message->len > GRPC_CLIENT_MAX_QUEUED_BYTES -
+                            (call->queued_bytes < GRPC_CLIENT_MAX_QUEUED_BYTES
+                                 ? call->queued_bytes
+                                 : GRPC_CLIENT_MAX_QUEUED_BYTES))) {
+        call->queue_overflow = 1;
+        return -1;
+    }
     grpc_client_msg *node = cwist_alloc(sizeof(*node));
     if (!node) return -1;
     node->data = cwist_alloc(message->len ? message->len : 1);
@@ -929,6 +1046,8 @@ static int grpc_client_queue_msg(void *ctx, const cwist_grpc_message *message) {
     else
         call->msg_head = node;
     call->msg_tail = node;
+    call->queued_count++;
+    call->queued_bytes += message->len;
     return 0;
 }
 
@@ -957,14 +1076,17 @@ static void grpc_client_on_header(void *ctx, const char *name, const char *value
         long v = strtol(value, &end, 10);
         hc->http_status = (end != value && *end == '\0' && v >= 100 && v <= 599) ? (int)v : 0;
     } else if (strcmp(name, "grpc-status") == 0) {
-        /* gRPC status codes are small non-negative integers (0–16 today).
-         * Use strtol so a malformed trailer produces status 2 (UNKNOWN)
-         * instead of silently returning 0 (OK). */
+        /* gRPC status codes are small non-negative integers (0-16 today).
+         * Use strtol so a malformed or out-of-range trailer produces status 2
+         * (UNKNOWN) instead of silently returning 0 (OK) or invalid codes. */
         char *end = NULL;
+        errno = 0;
         long v = strtol(value, &end, 10);
-        hc->call->status = (end != value && *end == '\0' && v >= 0 && v <= 0x7fffffff)
-                               ? (cwist_grpc_status_t)v
-                               : CWIST_GRPC_UNKNOWN;
+        cwist_grpc_status_t st =
+            (errno == 0 && end != value && *end == '\0' && v >= 0 && v <= CWIST_GRPC_UNAUTHENTICATED)
+                ? (cwist_grpc_status_t)v
+                : CWIST_GRPC_UNKNOWN;
+        atomic_store_explicit(&hc->call->status, (int)st, memory_order_release);
         hc->call->status_seen = 1;
     } else if (strcmp(name, "grpc-message") == 0) {
         cwist_free(hc->call->status_message);
@@ -1070,6 +1192,7 @@ static int grpc_client_read_header_block(cwist_grpc_client *c, grpc_client_frame
  */
 static int grpc_client_return_credit(cwist_grpc_client *c, uint32_t stream_id, uint32_t *unacked,
                                      uint32_t len, uint64_t deadline_ms) {
+    if (len > (uint32_t)INT32_MAX - *unacked) return -1;
     *unacked += len;
     if (*unacked < GRPC_CLIENT_DEFAULT_WINDOW / 2) return 0;
     uint32_t inc = *unacked;
@@ -1106,8 +1229,32 @@ static void grpc_client_discard_header(void *ctx, const char *name, const char *
 }
 
 /**
+ * @brief Cancel an open call while holding c->mu.
+ *
+ * Sends RST_STREAM(CANCEL) if the transport is still alive and marks the call
+ * failed with CWIST_GRPC_CANCELLED. Idempotent once stream_ended is set.
+ */
+static void grpc_client_cancel_locked(cwist_grpc_call *call) {
+    if (!call || call->stream_ended) return;
+    cwist_grpc_client *c = call->client;
+    if (!atomic_load_explicit(&c->dead, memory_order_acquire)) {
+        c->in_cancel_write = 1;
+        if (grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
+                                    (uint8_t[]){0, 0, 0, 0x08}, 4,
+                                    grpc_client_now_ms() + 500) != 0) {
+            atomic_store_explicit(&c->dead, 1, memory_order_release);
+        }
+        c->in_cancel_write = 0;
+    }
+    call->stream_ended = 1;
+    call->failed = 1;
+    atomic_store_explicit(&call->status, (int)CWIST_GRPC_CANCELLED, memory_order_release);
+}
+
+/**
  * @brief Process one inbound frame during a call.
  *
+ * Caller must hold c->mu.
  * Answers PING, applies SETTINGS, credits WINDOW_UPDATE, and tracks trailers,
  * RST_STREAM and GOAWAY.  Updates call state (status, failed, stream_ended,
  * retry flags) in place; on deadline or transport failure the call is marked
@@ -1120,11 +1267,24 @@ static void grpc_client_discard_header(void *ctx, const char *name, const char *
  */
 static int grpc_client_pump(cwist_grpc_call *call) {
     cwist_grpc_client *c = call->client;
+    if (atomic_load_explicit(&call->cancel_requested, memory_order_acquire)) {
+        grpc_client_cancel_locked(call);
+        return -1;
+    }
     if (call->deadline_ms && grpc_client_now_ms() >= call->deadline_ms) goto deadline;
     grpc_client_frame f;
-    if (grpc_client_read_frame(c, &f, call->deadline_ms) != 0) {
-        if (call->deadline_ms && grpc_client_now_ms() >= call->deadline_ms) goto deadline;
-        c->dead = 1;
+    int partial = 0;
+    if (grpc_client_read_frame_ex(c, &f, call->deadline_ms, &partial) != 0) {
+        if (atomic_load_explicit(&call->cancel_requested, memory_order_acquire)) {
+            if (partial) atomic_store_explicit(&c->dead, 1, memory_order_release);
+            grpc_client_cancel_locked(call);
+            return -1;
+        }
+        if (call->deadline_ms && grpc_client_now_ms() >= call->deadline_ms) {
+            if (partial) atomic_store_explicit(&c->dead, 1, memory_order_release);
+            goto deadline;
+        }
+        atomic_store_explicit(&c->dead, 1, memory_order_release);
         goto transport_fail;
     }
 
@@ -1136,7 +1296,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 goaway[7] = 0x01; /* PROTOCOL_ERROR */
                 grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                         call->deadline_ms);
-                c->dead = 1;
+                atomic_store_explicit(&c->dead, 1, memory_order_release);
                 rc = -1;
             } else if (!(f.flags & H2_FLAG_ACK))
                 rc = grpc_client_apply_settings(c, f.payload, f.len, call->deadline_ms);
@@ -1149,7 +1309,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 goaway[7] = f.stream_id != 0 ? 0x01 : 0x06;
                 grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                         call->deadline_ms);
-                c->dead = 1;
+                atomic_store_explicit(&c->dead, 1, memory_order_release);
                 rc = -1;
             } else if (!(f.flags & H2_FLAG_ACK))
                 rc = grpc_client_write_frame(c, H2_FRAME_PING, H2_FLAG_ACK, 0, f.payload, 8,
@@ -1173,7 +1333,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     goaway[7] = 0x03; /* FLOW_CONTROL_ERROR */
                     grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                             call->deadline_ms);
-                    c->dead = 1;
+                    atomic_store_explicit(&c->dead, 1, memory_order_release);
                     rc = -1;
                     break;
                 }
@@ -1185,7 +1345,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                                             sizeof(rst), call->deadline_ms);
                     call->failed = 1;
                     call->stream_ended = 1;
-                    call->status = CWIST_GRPC_UNAVAILABLE;
+                    atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE,
+                                          memory_order_release);
                     rc = 1;
                     break;
                 }
@@ -1199,11 +1360,11 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 goaway[7] = 0x01;
                 grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                         call->deadline_ms);
-                c->dead = 1;
+                atomic_store_explicit(&c->dead, 1, memory_order_release);
                 rc = -1;
                 break;
             }
-            c->goaway = 1;
+            atomic_store_explicit(&c->goaway, 1, memory_order_release);
             uint32_t last = 0;
             if (f.len >= 4) {
                 last = (((uint32_t)f.payload[0] & 0x7f) << 24) | ((uint32_t)f.payload[1] << 16) |
@@ -1215,7 +1376,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 if (f.len >= 4 && !call->headers_received) call->goaway_refused = 1;
                 call->failed = 1;
                 call->stream_ended = 1;
-                call->status = CWIST_GRPC_UNAVAILABLE;
+                atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE,
+                                      memory_order_release);
                 cwist_free(call->status_message);
                 call->status_message = NULL;
                 rc = 1;
@@ -1228,7 +1390,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 goaway[7] = f.len != 4 ? 0x06 : 0x01;
                 grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                         call->deadline_ms);
-                c->dead = 1;
+                atomic_store_explicit(&c->dead, 1, memory_order_release);
                 rc = -1;
                 break;
             }
@@ -1244,7 +1406,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                         if (code == 0x7) call->refused_stream = 1;
                     }
                     call->failed = 1;
-                    call->status = CWIST_GRPC_UNAVAILABLE;
+                    atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE,
+                                          memory_order_release);
                 }
                 rc = 1;
             } else if (!grpc_client_stream_is_stale(call, f.stream_id)) {
@@ -1252,7 +1415,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 goaway[7] = 0x01; /* PROTOCOL_ERROR */
                 grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                         call->deadline_ms);
-                c->dead = 1;
+                atomic_store_explicit(&c->dead, 1, memory_order_release);
                 rc = -1;
             }
             break;
@@ -1280,7 +1443,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 goaway[7] = 0x01; /* PROTOCOL_ERROR */
                 grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                         call->deadline_ms);
-                c->dead = 1;
+                atomic_store_explicit(&c->dead, 1, memory_order_release);
                 rc = -1;
                 break;
             }
@@ -1302,7 +1465,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             if (hc.http_status && hc.http_status != 200) {
                 call->failed = 1;
                 call->stream_ended = 1;
-                call->status = CWIST_GRPC_UNAVAILABLE;
+                atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE,
+                                      memory_order_release);
                 cwist_free(call->status_message);
                 call->status_message = cwist_alloc(32);
                 if (call->status_message && cwist_full_gc_enabled())
@@ -1320,7 +1484,9 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 if (!call->headers_received) call->trailers_only = 1;
                 call->trailers = 1;
                 call->stream_ended = 1;
-                if (!call->status_seen) call->status = CWIST_GRPC_UNKNOWN;
+                if (!call->status_seen)
+                    atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNKNOWN,
+                                          memory_order_release);
                 rc = 1;
             } else {
                 /* Response-Headers commit the RPC (gRFC A6). */
@@ -1335,7 +1501,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     goaway[7] = 0x01; /* PROTOCOL_ERROR */
                     grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                             call->deadline_ms);
-                    c->dead = 1;
+                    atomic_store_explicit(&c->dead, 1, memory_order_release);
                     rc = -1;
                     break;
                 }
@@ -1356,7 +1522,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     goaway[7] = 0x01; /* PROTOCOL_ERROR */
                     grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                             call->deadline_ms);
-                    c->dead = 1;
+                    atomic_store_explicit(&c->dead, 1, memory_order_release);
                     rc = -1;
                     break;
                 }
@@ -1370,26 +1536,53 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                                             call) != 0) {
                     call->failed = 1;
                     call->stream_ended = 1;
-                    call->status = CWIST_GRPC_INTERNAL;
-                    cwist_free(call->status_message);
-                    call->status_message = cwist_alloc(32);
-                    if (call->status_message && cwist_full_gc_enabled())
-                        cwist_gc_scope_disown(call->status_message);
-                    if (call->status_message)
-                        strcpy(call->status_message, "malformed gRPC message frame");
+                    if (call->queue_overflow) {
+                        atomic_store_explicit(&call->status, (int)CWIST_GRPC_RESOURCE_EXHAUSTED,
+                                              memory_order_release);
+                        cwist_free(call->status_message);
+                        call->status_message = cwist_strdup("inbound message queue limit exceeded");
+                        if (call->status_message && cwist_full_gc_enabled())
+                            cwist_gc_scope_disown(call->status_message);
+                        c->in_cancel_write = 1;
+                        (void)grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
+                                                      (uint8_t[]){0, 0, 0, 0x08}, 4,
+                                                      grpc_client_now_ms() + 500);
+                        c->in_cancel_write = 0;
+                    } else {
+                        atomic_store_explicit(&call->status, (int)CWIST_GRPC_INTERNAL,
+                                              memory_order_release);
+                        cwist_free(call->status_message);
+                        call->status_message = cwist_strdup("malformed gRPC message frame");
+                        if (call->status_message && cwist_full_gc_enabled())
+                            cwist_gc_scope_disown(call->status_message);
+                    }
                     rc = 1;
                     break;
                 }
             }
-            /* Return flow-control credit for the complete wire payload. A
-             * stream that END_STREAM closes needs no more stream credit. */
+            /* Return connection flow-control credit immediately, but defer
+             * stream WINDOW_UPDATE while unread messages remain queued so
+             * HTTP/2 flow control applies back-pressure when the caller is
+             * not draining cwist_grpc_call_recv(). */
             if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len, call->deadline_ms) !=
-                    0 ||
-                (!(f.flags & H2_FLAG_END_STREAM) &&
-                 grpc_client_return_credit(c, call->stream_id, &call->recv_unacked, f.len,
-                                           call->deadline_ms) != 0)) {
+                0) {
                 rc = -1;
                 break;
+            }
+            if (!(f.flags & H2_FLAG_END_STREAM)) {
+                if (call->queued_count == 0) {
+                    if (grpc_client_return_credit(c, call->stream_id, &call->recv_unacked, f.len,
+                                                  call->deadline_ms) != 0) {
+                        rc = -1;
+                        break;
+                    }
+                } else {
+                    if (f.len > (uint32_t)INT32_MAX - call->recv_unacked) {
+                        rc = -1;
+                        break;
+                    }
+                    call->recv_unacked += f.len;
+                }
             }
             if (f.flags & H2_FLAG_END_STREAM) {
                 /* END_STREAM on DATA without trailers: tolerate, status stays
@@ -1397,7 +1590,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 call->stream_ended = 1;
                 if (!call->trailers) {
                     call->trailers = 1;
-                    call->status = CWIST_GRPC_UNKNOWN;
+                    atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNKNOWN,
+                                          memory_order_release);
                 }
                 rc = 1;
             }
@@ -1408,7 +1602,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             goaway[7] = 0x01; /* PROTOCOL_ERROR */
             grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
                                     call->deadline_ms);
-            c->dead = 1;
+            atomic_store_explicit(&c->dead, 1, memory_order_release);
             rc = -1;
             break;
         }
@@ -1420,40 +1614,41 @@ static int grpc_client_pump(cwist_grpc_call *call) {
          * decode, a reply it cannot write) ends this call too. Leaving it
          * open made recv report a clean end and finish report the status
          * held so far, which is OK once Response-Headers have arrived. */
-        c->dead = 1;
+        atomic_store_explicit(&c->dead, 1, memory_order_release);
         call->failed = 1;
         call->stream_ended = 1;
-        call->status = CWIST_GRPC_UNAVAILABLE;
+        atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE, memory_order_release);
         cwist_free(call->status_message);
-        call->status_message = cwist_alloc(32);
+        call->status_message = cwist_strdup("connection error");
         if (call->status_message && cwist_full_gc_enabled())
             cwist_gc_scope_disown(call->status_message);
-        if (call->status_message) strcpy(call->status_message, "connection error");
     }
     return rc;
 
 deadline:
     call->failed = 1;
     call->stream_ended = 1;
-    call->status = CWIST_GRPC_DEADLINE_EXCEEDED;
+    atomic_store_explicit(&call->status, (int)CWIST_GRPC_DEADLINE_EXCEEDED, memory_order_release);
     cwist_free(call->status_message);
-    call->status_message = cwist_alloc(32);
+    call->status_message = cwist_strdup("deadline exceeded");
     if (call->status_message && cwist_full_gc_enabled())
         cwist_gc_scope_disown(call->status_message);
-    if (call->status_message) strcpy(call->status_message, "deadline exceeded");
-    grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id, (uint8_t[]){0, 0, 0, 0x08},
-                            4, grpc_client_now_ms() + 500);
+    if (!atomic_load_explicit(&c->dead, memory_order_acquire)) {
+        c->in_cancel_write = 1;
+        (void)grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
+                                      (uint8_t[]){0, 0, 0, 0x08}, 4, grpc_client_now_ms() + 500);
+        c->in_cancel_write = 0;
+    }
     return -1;
 
 transport_fail:
     call->failed = 1;
     call->stream_ended = 1;
-    call->status = CWIST_GRPC_UNAVAILABLE;
+    atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE, memory_order_release);
     cwist_free(call->status_message);
-    call->status_message = cwist_alloc(32);
+    call->status_message = cwist_strdup("transport error");
     if (call->status_message && cwist_full_gc_enabled())
         cwist_gc_scope_disown(call->status_message);
-    if (call->status_message) strcpy(call->status_message, "transport error");
     return -1;
 }
 
@@ -1532,12 +1727,14 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
     if (!c || !method || (request_len && !request)) return NULL;
 
     pthread_mutex_lock(&c->mu);
-    if (c->dead || c->goaway || c->peer_max_streams == 0 || c->active) {
+    if (atomic_load_explicit(&c->dead, memory_order_acquire) ||
+        atomic_load_explicit(&c->goaway, memory_order_acquire) || c->peer_max_streams == 0 ||
+        c->active) {
         pthread_mutex_unlock(&c->mu);
         return NULL;
     }
     if (c->next_stream_id == 0 || c->next_stream_id > 0x7ffffffdU) {
-        c->goaway = 1;
+        atomic_store_explicit(&c->goaway, 1, memory_order_release);
         pthread_mutex_unlock(&c->mu);
         return NULL;
     }
@@ -1553,7 +1750,7 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
     call->stream_id = c->next_stream_id;
     call->deadline_ms = timeout_ms ? grpc_client_deadline_after(timeout_ms) : 0;
     call->send_window = c->peer_initial_window;
-    call->status = CWIST_GRPC_OK;
+    atomic_store_explicit(&call->status, (int)CWIST_GRPC_OK, memory_order_release);
     cwist_grpc_decoder_init(&call->decoder, 0);
 
     int headers_attempted = 0;
@@ -1614,11 +1811,11 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
          * requests, RST_STREAM, GOAWAY, or deadline exceeded) so callers and
          * the channel retry engine observe the real gRPC status (#1863). */
         if (call->stream_ended) {
-            if (!c->dead && call->trailers) {
+            if (!atomic_load_explicit(&c->dead, memory_order_acquire) && call->trailers) {
                 if (grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
                                             (uint8_t[]){0, 0, 0, 0x00}, 4,
                                             grpc_client_now_ms() + 500) != 0) {
-                    c->dead = 1;
+                    atomic_store_explicit(&c->dead, 1, memory_order_release);
                 }
             }
             c->active = call;
@@ -1633,7 +1830,7 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
     return call;
 
 fail:
-    if (headers_attempted) c->dead = 1;
+    if (headers_attempted) atomic_store_explicit(&c->dead, 1, memory_order_release);
     cwist_grpc_decoder_destroy(&call->decoder);
     while (call->msg_head) {
         grpc_client_msg *next = call->msg_head->next;
@@ -1659,19 +1856,50 @@ fail:
  */
 int cwist_grpc_call_recv(cwist_grpc_call *call, cwist_grpc_message *out) {
     if (!call || !out) return -1;
+    cwist_grpc_client *c = call->client;
+    pthread_mutex_lock(&c->mu);
+    if (atomic_load_explicit(&call->cancel_requested, memory_order_acquire)) {
+        grpc_client_cancel_locked(call);
+        pthread_mutex_unlock(&c->mu);
+        return -1;
+    }
     while (!call->msg_head) {
-        if (call->stream_ended) return call->failed ? -1 : 0;
-        if (grpc_client_pump(call) != 0 && !call->msg_head) return call->failed ? -1 : 0;
+        if (call->stream_ended) {
+            int failed = call->failed;
+            pthread_mutex_unlock(&c->mu);
+            return failed ? -1 : 0;
+        }
+        if (grpc_client_pump(call) != 0 && !call->msg_head) {
+            int failed = call->failed;
+            pthread_mutex_unlock(&c->mu);
+            return failed ? -1 : 0;
+        }
     }
     grpc_client_msg *node = call->msg_head;
     call->msg_head = node->next;
     if (!call->msg_head) call->msg_tail = NULL;
+    if (call->queued_count > 0) call->queued_count--;
+    if (call->queued_bytes >= node->len)
+        call->queued_bytes -= node->len;
+    else
+        call->queued_bytes = 0;
     cwist_free(call->recv_buf);
     call->recv_buf = node->data;
     out->compressed = 0;
     out->data = node->data;
     out->len = node->len;
     cwist_free(node);
+    if (call->queued_count == 0 && !call->stream_ended &&
+        call->recv_unacked >= GRPC_CLIENT_DEFAULT_WINDOW / 2) {
+        if (grpc_client_return_credit(c, call->stream_id, &call->recv_unacked, 0,
+                                      call->deadline_ms) != 0) {
+            atomic_store_explicit(&c->dead, 1, memory_order_release);
+            call->failed = 1;
+            call->stream_ended = 1;
+            atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE, memory_order_release);
+        }
+    }
+    pthread_mutex_unlock(&c->mu);
     return 1;
 }
 
@@ -1684,11 +1912,21 @@ int cwist_grpc_call_recv(cwist_grpc_call *call, cwist_grpc_message *out) {
  */
 int cwist_grpc_call_await_headers(cwist_grpc_call *call) {
     if (!call) return -1;
+    cwist_grpc_client *c = call->client;
+    pthread_mutex_lock(&c->mu);
     while (!call->headers_received && !call->stream_ended) {
-        if (grpc_client_pump(call) != 0 && !call->headers_received && !call->stream_ended)
+        if (atomic_load_explicit(&call->cancel_requested, memory_order_acquire)) {
+            grpc_client_cancel_locked(call);
+            break;
+        }
+        if (grpc_client_pump(call) != 0 && !call->headers_received && !call->stream_ended) {
+            pthread_mutex_unlock(&c->mu);
             return -1;
+        }
     }
-    return call->headers_received ? 0 : 1;
+    int ret = call->headers_received ? 0 : 1;
+    pthread_mutex_unlock(&c->mu);
+    return ret;
 }
 
 /**
@@ -1726,7 +1964,8 @@ int cwist_grpc_call_retry_pushback_ms(const cwist_grpc_call *call, int32_t *out_
  * @return Nonzero if the client is NULL, the transport died, or GOAWAY arrived.
  */
 int cwist_grpc_client_dead(cwist_grpc_client *c) {
-    return !c || c->dead || c->goaway;
+    return !c || atomic_load_explicit(&c->dead, memory_order_acquire) ||
+           atomic_load_explicit(&c->goaway, memory_order_acquire);
 }
 
 /**
@@ -1735,7 +1974,8 @@ int cwist_grpc_client_dead(cwist_grpc_client *c) {
  * @return The status code; CWIST_GRPC_INTERNAL for a NULL call.
  */
 cwist_grpc_status_t cwist_grpc_call_status(const cwist_grpc_call *call) {
-    return call ? call->status : CWIST_GRPC_INTERNAL;
+    return call ? (cwist_grpc_status_t)atomic_load_explicit(&call->status, memory_order_acquire)
+                : CWIST_GRPC_INTERNAL;
 }
 
 /**
@@ -1750,11 +1990,20 @@ cwist_grpc_status_t cwist_grpc_call_finish(cwist_grpc_call *call, const char **m
         if (message) *message = NULL;
         return CWIST_GRPC_INTERNAL;
     }
+    cwist_grpc_client *c = call->client;
+    pthread_mutex_lock(&c->mu);
     while (!call->stream_ended) {
+        if (atomic_load_explicit(&call->cancel_requested, memory_order_acquire)) {
+            grpc_client_cancel_locked(call);
+            break;
+        }
         if (grpc_client_pump(call) != 0 && !call->stream_ended) break;
     }
     if (message) *message = call->status_message;
-    return call->status;
+    cwist_grpc_status_t status =
+        (cwist_grpc_status_t)atomic_load_explicit(&call->status, memory_order_acquire);
+    pthread_mutex_unlock(&c->mu);
+    return status;
 }
 
 /**
@@ -1763,13 +2012,14 @@ cwist_grpc_status_t cwist_grpc_call_finish(cwist_grpc_call *call, const char **m
  * @param call The call; NULL or an already-ended call is a no-op.
  */
 void cwist_grpc_call_cancel(cwist_grpc_call *call) {
-    if (!call || call->stream_ended) return;
+    if (!call) return;
     cwist_grpc_client *c = call->client;
-    grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id, (uint8_t[]){0, 0, 0, 0x08},
-                            4, grpc_client_now_ms() + 500);
-    call->stream_ended = 1;
-    call->failed = 1;
-    call->status = CWIST_GRPC_CANCELLED;
+    atomic_store_explicit(&call->cancel_requested, 1, memory_order_release);
+    grpc_client_wake_signal(c);
+    pthread_mutex_lock(&c->mu);
+    grpc_client_cancel_locked(call);
+    grpc_client_wake_drain(c);
+    pthread_mutex_unlock(&c->mu);
 }
 
 /**
@@ -1780,9 +2030,13 @@ void cwist_grpc_call_cancel(cwist_grpc_call *call) {
 void cwist_grpc_call_destroy(cwist_grpc_call *call) {
     if (!call) return;
     cwist_grpc_client *c = call->client;
-    if (!call->stream_ended) cwist_grpc_call_cancel(call);
     pthread_mutex_lock(&c->mu);
+    if (!call->stream_ended) {
+        atomic_store_explicit(&call->cancel_requested, 1, memory_order_release);
+        grpc_client_cancel_locked(call);
+    }
     if (c->active == call) c->active = NULL;
+    grpc_client_wake_drain(c);
     pthread_mutex_unlock(&c->mu);
     cwist_grpc_decoder_destroy(&call->decoder);
     while (call->msg_head) {

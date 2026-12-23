@@ -3,7 +3,7 @@
 
 use crate::http::c_str;
 use crate::query::QueryMap;
-use crate::support::{cstr, opt_cstr, opt_ptr, rc, take_cwist_str};
+use crate::support::{check, cstr, opt_cstr, opt_ptr, rc, take_cwist_str};
 use crate::{Error, Request, Response};
 use cwist_sys as sys;
 use std::ffi::CString;
@@ -152,6 +152,44 @@ impl Response<'_> {
         rc(
             unsafe { sys::cwist_cookie_set(res, name.as_ptr(), value.as_ptr(), &opts.raw) },
             "cwist_cookie_set",
+        )
+    }
+
+    /// Adds a `Set-Cookie` header with optional RFC 6265 `Expires` HTTP-date
+    /// and CHIPS `Partitioned` attributes.
+    ///
+    /// When `partitioned` is `true`, CHIPS requires `opts` to be `Some` with
+    /// `opts.secure == true`; otherwise CWIST rejects the call without
+    /// modifying the response.
+    pub fn set_cookie_ex(
+        &mut self,
+        name: &str,
+        value: &str,
+        opts: Option<&CookieOptions>,
+        expires_http_date: Option<&str>,
+        partitioned: bool,
+    ) -> Result<(), Error> {
+        let name = cstr(name, "cookie name")?;
+        let value = cstr(value, "cookie value")?;
+        let raw_opts = opts.map(CookieOptions::to_raw).transpose()?;
+        let expires = opt_cstr(expires_http_date, "cookie Expires date")?;
+        let res = self.live()?;
+        // SAFETY: the response is live; all strings and the optional options
+        // struct are valid for the call and copied by CWIST.
+        check(
+            unsafe {
+                sys::cwist_cookie_set_ex(
+                    res,
+                    name.as_ptr(),
+                    value.as_ptr(),
+                    raw_opts
+                        .as_ref()
+                        .map_or(std::ptr::null(), |o| &o.raw as *const _),
+                    opt_ptr(&expires),
+                    partitioned,
+                )
+            },
+            "cwist_cookie_set_ex",
         )
     }
 

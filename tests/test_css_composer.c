@@ -188,6 +188,22 @@ void test_scope_stylesheet(void) {
     assert(cwist_css_scope_add_rule(&scope, "title", "x: 1; } body { y: 2") == -1);
     assert(cwist_css_scope_add_rule(&scope, "title", "x: 1; { y: 2") == -1);
     assert(cwist_css_scope_add_rule(&scope, "title", "x: 1;</style><script>") == -1);
+    /* #1913-6: unquoted url() comment confusion and unbalanced ()/[] blocks. */
+    assert(cwist_css_scope_add_rule(&scope, "title", "background: url(/*); content: \"*/") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "background: \\75rl(/*); content: \"*/") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "background: url(https://a.test/x.png") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "background: url(a b)") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "width: calc(100% - 10px;") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "width: calc(100%));") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "content: [foo;") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "content: foo];") == -1);
+    assert(cwist_css_scope_add_rule(&scope, "title", "content: ([)];") == -1);
+    /* Valid url() and balanced ()/[] declarations remain accepted. */
+    assert(cwist_css_scope_add_rule(&scope, "body",
+                                    "background: url(https://a.test/x.png); width: calc((100% - 4px) / 2);") == 0);
+    assert(cwist_css_scope_add_rule(&scope, "body",
+                                    "background: url(\"https://a.test/x.png\"); content: \"([\";") == 0);
+    assert(cwist_css_scope_add_rule(&scope, "body", "margin: 0 auto;") == 0);
     assert(cwist_css_scope_add_rule(&scope, "bad name", "x: 1;") == -1);
     assert(cwist_css_scope_add_rule(&scope, "title", NULL) == -1);
     assert(cwist_css_scope_add_rule(NULL, "title", "x: 1;") == -1);

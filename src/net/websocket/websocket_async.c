@@ -56,9 +56,10 @@ bool cwist_reactor_is_single_slot(const cwist_reactor_t *reactor);
 #define WS_TLS_NB_WANT_READ ((ssize_t)-2)
 #define WS_TLS_NB_WANT_WRITE ((ssize_t)-3)
 
-/* Reactor slot payload: just the connection pointer. */
+/* Reactor slot payload: connection pointer plus write-slot direction. */
 typedef struct {
     cwist_websocket_async *ws;
+    bool out;
 } ws_async_slot_t;
 
 _Static_assert(sizeof(ws_async_slot_t) <= CWIST_REACTOR_PAYLOAD_SIZE,
@@ -131,8 +132,8 @@ struct cwist_websocket_async {
     bool terminate_pending;   /* Connection must be torn down this turn. */
     bool read_armed;          /* A one-shot read slot is registered. */
     bool read_armed_out;      /* Armed read slot is POLLOUT (TLS WANT_WRITE). */
-    bool write_armed;         /* A one-shot write slot is registered. */
-    bool write_armed_out;     /* Armed write slot is POLLOUT (false: POLLIN for TLS WANT_READ). */
+    bool write_in_armed;      /* A one-shot write POLLIN slot is registered (TLS WANT_READ). */
+    bool write_out_armed;     /* A one-shot write POLLOUT slot is registered. */
     bool read_post_armed;     /* Attach-time read_post is queued on the reactor. */
     bool read_want_write;     /* Deferred TLS WANT_WRITE for read until write slot drains. */
     bool write_want_read;     /* Multi-slot: parked write waits on already-armed read POLLIN. */
@@ -141,6 +142,14 @@ struct cwist_websocket_async {
     bool in_turn;             /* A read turn or the attach is running: it tears down itself. */
     bool ping_failed;         /* The keepalive Ping could not be queued. */
 };
+
+static inline bool ws_async_write_armed(const cwist_websocket_async *ws) {
+    return ws->write_in_armed || ws->write_out_armed;
+}
+
+static inline bool ws_async_write_armed_for(const cwist_websocket_async *ws, bool want_out) {
+    return want_out ? ws->write_out_armed : ws->write_in_armed;
+}
 
 static void ws_async_read_ready(int fd, void *ctx);
 static void ws_async_write_ready(int fd, void *ctx);
@@ -306,7 +315,7 @@ static void ws_async_terminate(cwist_websocket_async *ws) {
     if (!ws) return;
     ws_async_sweep_unlink(ws);
     if (cwist_reactor_is_single_slot(ws->reactor)) {
-        bool armed = ws->read_armed || ws->write_armed || ws->read_post_armed;
+        bool armed = ws->read_armed || ws_async_write_armed(ws) || ws->read_post_armed;
         if (armed) {
             ws->closing = true;
             /* FIN now; the peer sees EOF immediately and the armed slot/post
@@ -315,7 +324,7 @@ static void ws_async_terminate(cwist_websocket_async *ws) {
             return;
         }
     } else {
-        if (ws->read_armed || ws->write_armed || ws->read_post_armed) {
+        if (ws->read_armed || ws_async_write_armed(ws) || ws->read_post_armed) {
             /* shutdown() wakes every armed fd slot (and any queued post runs
              * on the next reactor tick). Each one clears its flag and the last
              * one tears the connection down; a slot is never canceled here,
@@ -526,7 +535,7 @@ static void ws_async_sweep_watchdog_free(ws_async_sweep_t *sweep) {
  * turn (a timer, a posted task): no read turn will tear it down unless the
  * peer sends something, so the sweep does (#1586). */
 static bool ws_async_close_drained(const cwist_websocket_async *ws) {
-    return ws->closed && !ws->closing && ws->park_head == NULL && !ws->write_armed;
+    return ws->closed && !ws->closing && ws->park_head == NULL && !ws_async_write_armed(ws);
 }
 
 /* Keepalive Ping (#1577 follow-up): the async counterpart of the Ping the
@@ -875,6 +884,7 @@ static int ws_async_park_drain(cwist_websocket_async *ws, bool *made_progress) {
 
 static bool ws_async_arm_write(cwist_websocket_async *ws, int fd, int drain_rc) {
     bool want_out = (drain_rc == 1);
+    if (ws_async_write_armed_for(ws, want_out)) return true;
     if (!cwist_reactor_is_single_slot(ws->reactor) && ws->read_armed &&
         ws->read_armed_out == want_out) {
         /* Multi-slot: read_ready already owns the matching event direction. */
@@ -884,7 +894,7 @@ static bool ws_async_arm_write(cwist_websocket_async *ws, int fd, int drain_rc) 
             ws->write_want_read = true;
         return true;
     }
-    ws_async_slot_t slot = {.ws = ws};
+    ws_async_slot_t slot = {.ws = ws, .out = want_out};
     bool ok = want_out ? cwist_reactor_add_out(ws->reactor, fd, ws_async_write_ready, &slot,
                                                sizeof(slot))
                        : cwist_reactor_add(ws->reactor, fd, ws_async_write_ready, &slot,
@@ -894,9 +904,13 @@ static bool ws_async_arm_write(cwist_websocket_async *ws, int fd, int drain_rc) 
     if (cwist_reactor_is_single_slot(ws->reactor)) {
         ws->read_armed = false;
         ws->read_armed_out = false;
+        ws->write_in_armed = false;
+        ws->write_out_armed = false;
     }
-    ws->write_armed = true;
-    ws->write_armed_out = want_out;
+    if (want_out)
+        ws->write_out_armed = true;
+    else
+        ws->write_in_armed = true;
     return true;
 }
 
@@ -960,7 +974,7 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     bool made_progress = false;
     int drain_rc = ws_async_park_drain(ws, &made_progress);
     if (drain_rc < 0) {
-        if (!ws->write_armed) ws_async_park_clear(ws);
+        if (!ws_async_write_armed(ws)) ws_async_park_clear(ws);
         return -1;
     }
     if (drain_rc == 0) {
@@ -969,9 +983,17 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     }
 
     ws->park_deadline_sec = ws_async_park_deadline();
-    if (ws->write_armed || ws->write_want_read || ws->write_want_out) return 0;
+    bool want_out = (drain_rc == 1);
+    if (ws_async_write_armed_for(ws, want_out) ||
+        (want_out ? ws->write_want_out : ws->write_want_read)) {
+        return 0;
+    }
+    if (want_out)
+        ws->write_want_read = false;
+    else
+        ws->write_want_out = false;
     if (!ws_async_arm_write(ws, ws->fd, drain_rc)) {
-        ws_async_park_clear(ws);
+        if (!ws_async_write_armed(ws)) ws_async_park_clear(ws);
         return -1;
     }
     return 0;
@@ -986,12 +1008,16 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
 static void ws_async_write_ready(int fd, void *ctx) {
     ws_async_slot_t *slot = (ws_async_slot_t *)ctx;
     cwist_websocket_async *ws = slot->ws;
-    ws->write_armed = false;
-    ws->write_armed_out = false;
+    if (slot->out)
+        ws->write_out_armed = false;
+    else
+        ws->write_in_armed = false;
 
     if (ws->closing) {
-        /* The read slot/post, when still armed, wakes too and tears down. */
-        if (!ws->read_armed && !ws->read_post_armed) ws_async_teardown(ws);
+        /* The read slot/post or an opposite-direction write slot, when still
+         * armed, wakes too and tears down. */
+        if (!ws->read_armed && !ws->read_post_armed && !ws_async_write_armed(ws))
+            ws_async_teardown(ws);
         return;
     }
     if (ws_async_idle_reap(ws)) return;
@@ -1022,9 +1048,12 @@ static void ws_async_write_ready(int fd, void *ctx) {
             ws->tls_read_pending = false;
             if (cwist_reactor_timer_arm(ws->reactor, &ws->read_timer, 0)) return;
         }
-        ws_async_slot_t rslot = {.ws = ws};
         bool want_out = ws->read_want_write;
+        if (!cwist_reactor_is_single_slot(ws->reactor) && ws_async_write_armed_for(ws, want_out)) {
+            return;
+        }
         ws->read_want_write = false;
+        ws_async_slot_t rslot = {.ws = ws, .out = want_out};
         bool ok = want_out ? cwist_reactor_add_out(ws->reactor, fd, ws_async_read_ready, &rslot,
                                                    sizeof(rslot))
                            : cwist_reactor_add(ws->reactor, fd, ws_async_read_ready, &rslot,
@@ -1113,7 +1142,7 @@ void cwist_websocket_async_close(cwist_websocket_async *ws) {
     ws->closed = true;
     /* Best-effort CLOSE frame; failure still tears the connection down. */
     if (ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, NULL, 0) != 0) {
-        if (!ws->write_armed)
+        if (!ws_async_write_armed(ws))
             ws_async_schedule_close(ws);
         else
             ws->terminate_pending = true;
@@ -1158,7 +1187,7 @@ void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code) 
     ws->closed = true;
     uint8_t body[2] = {(uint8_t)(code >> 8), (uint8_t)(code & 0xFF)};
     if (ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body)) != 0) {
-        if (!ws->write_armed)
+        if (!ws_async_write_armed(ws))
             ws_async_schedule_close(ws);
         else
             ws->terminate_pending = true;
@@ -1391,6 +1420,11 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
         return 0;
     }
 
+    if (ws->closed || ws->terminate_pending) {
+        cwist_free(payload);
+        return 0;
+    }
+
     cwist_ws_frame *frame = (cwist_ws_frame *)cwist_alloc(sizeof(cwist_ws_frame));
     if (!frame) {
         cwist_free(payload);
@@ -1452,6 +1486,7 @@ static int ws_async_feed(cwist_websocket_async *ws) {
     size_t off = 0;
 
     while (ws->stash_len - off >= 2) {
+        if (ws->closed || ws->terminate_pending) break;
         const uint8_t *base = ws->stash + off;
         bool fin = (base[0] & 0x80) != 0;
         cwist_ws_opcode_t opcode = base[0] & 0x0F;
@@ -1524,9 +1559,9 @@ static int ws_async_feed(cwist_websocket_async *ws) {
         off += total;
         if (ws_async_process_frame(ws, fin, rsv1, opcode, payload, (size_t)payload_len) != 0)
             return -1;
-        /* The CLOSE handler marks the connection for teardown; keep parsing
-         * nothing further — the caller terminates. */
-        if (ws->terminate_pending) break;
+        /* The CLOSE handler or callback close marks the connection closed /
+         * for teardown; keep parsing nothing further. */
+        if (ws->closed || ws->terminate_pending) break;
     }
 
     if (off > 0) {
@@ -1557,7 +1592,7 @@ static void ws_async_read_post_cb(void *ctx) {
     cwist_websocket_async *ws = (cwist_websocket_async *)ctx;
     ws->read_post_armed = false;
     if (ws->closing) {
-        if (!ws->read_armed && !ws->write_armed) ws_async_teardown(ws);
+        if (!ws->read_armed && !ws_async_write_armed(ws)) ws_async_teardown(ws);
         return;
     }
     if (ws->read_armed) return;
@@ -1583,9 +1618,9 @@ static void ws_async_read_ready(int fd, void *ctx) {
 
     /* Deferred termination (sweep reap / async_close with slots pending):
      * shutdown() already signalled the peer. The last woken slot performs
-     * the real teardown; with the write slot or read post still armed, that one does. */
+     * the real teardown; with a write slot or read post still armed, that one does. */
     if (ws->closing) {
-        if (!ws->write_armed && !ws->read_post_armed) ws_async_teardown(ws);
+        if (!ws_async_write_armed(ws) && !ws->read_post_armed) ws_async_teardown(ws);
         return;
     }
 
@@ -1629,7 +1664,7 @@ static void ws_async_read_ready(int fd, void *ctx) {
      * worker. Feed after each chunk so invalid or oversized frames are
      * rejected immediately instead of growing the stash until EAGAIN. */
     size_t drained = 0;
-    while (drained < WS_ASYNC_READ_BUDGET) {
+    while (!ws->closed && !ws->terminate_pending && drained < WS_ASYNC_READ_BUDGET) {
         if (ws->stash_len >= WS_ASYNC_MAX_STASH_BYTES) {
             cwist_websocket_async_close_code(ws, 1009);
             err = true;
@@ -1653,7 +1688,7 @@ static void ws_async_read_ready(int fd, void *ctx) {
                 err = true;
                 break;
             }
-            if (ws->terminate_pending) break;
+            if (ws->closed || ws->terminate_pending) break;
             continue;
         }
         if (n == 0) {
@@ -1682,6 +1717,10 @@ static void ws_async_read_ready(int fd, void *ctx) {
         ws_async_terminate(ws);
         return;
     }
+    if (ws->closed) {
+        if (!ws_async_write_armed(ws)) ws_async_terminate(ws);
+        return;
+    }
 
     /* On TLS, hitting the turn budget may leave decrypted bytes inside the
      * TLS record buffer that epoll/poll will not report: resume via a zero-ms
@@ -1694,12 +1733,13 @@ static void ws_async_read_ready(int fd, void *ctx) {
      * epoll (or matching-direction write slot on multi-slot) and arm the
      * direction requested by TLS/socket readiness. */
     if (read_want_write) {
-        if ((cwist_reactor_is_single_slot(ws->reactor) && ws->write_armed) ||
-            (!cwist_reactor_is_single_slot(ws->reactor) && ws->write_armed &&
-             ws->write_armed_out)) {
+        if ((cwist_reactor_is_single_slot(ws->reactor) && ws_async_write_armed(ws)) ||
+            (!cwist_reactor_is_single_slot(ws->reactor) && ws->write_out_armed)) {
             ws->read_want_write = true;
         } else {
-            if (!cwist_reactor_add_out(ws->reactor, fd, ws_async_read_ready, slot, sizeof(*slot))) {
+            ws_async_slot_t rslot = {.ws = ws, .out = true};
+            if (!cwist_reactor_add_out(ws->reactor, fd, ws_async_read_ready, &rslot,
+                                       sizeof(rslot))) {
                 ws_async_terminate(ws);
                 return;
             }
@@ -1707,9 +1747,10 @@ static void ws_async_read_ready(int fd, void *ctx) {
             ws->read_armed_out = true;
         }
     } else {
-        if ((!cwist_reactor_is_single_slot(ws->reactor) || !ws->write_armed) &&
-            !(ws->write_armed && !ws->write_armed_out)) {
-            if (!cwist_reactor_add(ws->reactor, fd, ws_async_read_ready, slot, sizeof(*slot))) {
+        if ((!cwist_reactor_is_single_slot(ws->reactor) || !ws_async_write_armed(ws)) &&
+            !ws->write_in_armed) {
+            ws_async_slot_t rslot = {.ws = ws, .out = false};
+            if (!cwist_reactor_add(ws->reactor, fd, ws_async_read_ready, &rslot, sizeof(rslot))) {
                 ws_async_terminate(ws);
                 return;
             }
@@ -1798,8 +1839,8 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->terminate_pending = false;
     ws->read_armed = false;
     ws->read_armed_out = false;
-    ws->write_armed = false;
-    ws->write_armed_out = false;
+    ws->write_in_armed = false;
+    ws->write_out_armed = false;
     ws->read_post_armed = false;
     ws->read_want_write = false;
     ws->write_want_read = false;
@@ -1831,7 +1872,7 @@ static cwist_websocket_async *ws_async_attach_common(
     bool opened = on_open != NULL;
     if (on_open) on_open(ws, user_data);
     bool fail = false;
-    if (initial_len > 0) {
+    if (initial_len > 0 && !ws->closed && !ws->terminate_pending) {
         if (!ws_async_stash_append(ws, initial, initial_len)) fail = true;
         if (!fail && ws_async_feed(ws) != 0) fail = true;
     }
@@ -1840,7 +1881,8 @@ static cwist_websocket_async *ws_async_attach_common(
      * so a pipelining client cannot starve the reactor worker (#1862). */
     size_t tls_drained = 0;
     bool tls_read_want_write = false;
-    while (tls && !fail && !ws->terminate_pending && tls_drained < WS_ASYNC_READ_BUDGET) {
+    while (tls && !fail && !ws->closed && !ws->terminate_pending &&
+           tls_drained < WS_ASYNC_READ_BUDGET) {
         if (ws->stash_len >= WS_ASYNC_MAX_STASH_BYTES) {
             cwist_websocket_async_close_code(ws, 1009);
             fail = true;
@@ -1867,9 +1909,9 @@ static cwist_websocket_async *ws_async_attach_common(
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
         fail = true;
     }
-    if (fail || ws->terminate_pending) {
+    if (fail || ws->terminate_pending || (ws->closed && !ws_async_write_armed(ws))) {
         if (opened && on_close) on_close(ws, user_data);
-        if (ws->write_armed) {
+        if (ws_async_write_armed(ws)) {
             /* The armed write slot still fires, even after a cancel that
              * its readiness beat, so it must find the connection: hand it
              * the teardown. on_close already ran above. */
@@ -1890,7 +1932,11 @@ static cwist_websocket_async *ws_async_attach_common(
      * thread. */
     ws->in_turn = false;
     ws_attach_arm_t arm_mode = WS_ATTACH_ARM_READ;
-    if (cwist_reactor_is_single_slot(reactor) && ws->write_armed) {
+    if (ws->closed && ws_async_write_armed(ws)) {
+        /* A Close frame from on_open or an inline callback is parked: do not
+         * arm reads; ws_async_write_ready will terminate once it drains. */
+        arm_mode = WS_ATTACH_ARM_NONE;
+    } else if (cwist_reactor_is_single_slot(reactor) && ws_async_write_armed(ws)) {
         /* Preserve the already-armed single-slot epoll write registration
          * (e.g. from on_open or inline initial frame send); ws_async_write_ready
          * will drain queued frames and then arm read (#1862). */
@@ -1902,13 +1948,13 @@ static cwist_websocket_async *ws_async_attach_common(
     } else if (tls && tls_drained >= WS_ASYNC_READ_BUDGET) {
         arm_mode = WS_ATTACH_ARM_POST;
     } else if (tls_read_want_write) {
-        if (ws->write_armed && ws->write_armed_out) {
+        if (ws->write_out_armed) {
             ws->read_want_write = true;
             arm_mode = WS_ATTACH_ARM_NONE;
         } else {
             arm_mode = WS_ATTACH_ARM_READ_OUT;
         }
-    } else if (ws->write_armed && !ws->write_armed_out) {
+    } else if (ws->write_in_armed) {
         /* Multi-slot: write slot already owns POLLIN for TLS WANT_READ. */
         arm_mode = WS_ATTACH_ARM_NONE;
     }
@@ -1918,7 +1964,7 @@ static cwist_websocket_async *ws_async_attach_common(
         /* A Close from on_close must not arm the timer: ws is freed below. */
         ws->in_turn = true;
         if (opened && on_close) on_close(ws, user_data);
-        if (ws->write_armed) {
+        if (ws_async_write_armed(ws)) {
             /* The armed write slot still fires: hand it the teardown.
              * on_close already ran above. */
             ws->on_close = NULL;

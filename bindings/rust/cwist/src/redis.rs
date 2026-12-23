@@ -408,6 +408,88 @@ impl Redis {
         }
         ok(err, "cwist_redis_subscribe")
     }
+
+    /// Subscribes to channel patterns (`PSUBSCRIBE`, e.g. `"events:*"`) and
+    /// calls `on_message(channel, payload)` with exact binary-safe payload
+    /// bytes for every matching message on this thread. The connection is
+    /// consumed.
+    ///
+    /// Return [`ControlFlow::Break`] from `on_message` to close the
+    /// connection and exit the loop. A panic in the callback is caught at the
+    /// C boundary; the message is dropped and the loop continues.
+    pub fn psubscribe<F>(self, patterns: &[&str], on_message: F) -> Result<(), Error>
+    where
+        F: FnMut(&str, &[u8]) -> ControlFlow<()>,
+    {
+        struct Ctx<F> {
+            on_message: F,
+            raw: *mut sys::cwist_redis_t,
+            closed: bool,
+        }
+        unsafe extern "C" fn tramp<F>(
+            channel: *const c_char,
+            payload: *const c_char,
+            payload_len: usize,
+            ctx: *mut c_void,
+        ) where
+            F: FnMut(&str, &[u8]) -> ControlFlow<()>,
+        {
+            if channel.is_null() || ctx.is_null() {
+                return;
+            }
+            // SAFETY: ctx is the `Ctx<F>` of the running psubscribe call;
+            // `channel` is a valid C string and `payload` holds `payload_len`
+            // bytes for the duration of this callback.
+            let (ctx, channel, payload) = unsafe {
+                (
+                    &mut *ctx.cast::<Ctx<F>>(),
+                    CStr::from_ptr(channel).to_string_lossy(),
+                    bytes(payload, payload_len),
+                )
+            };
+            if ctx.closed {
+                return;
+            }
+            let mut stop = false;
+            crate::support::catch_leak(|| stop = (ctx.on_message)(&channel, payload).is_break());
+            if stop {
+                ctx.closed = true;
+                // SAFETY: closing from the psubscribe callback is supported:
+                // the loop ends after this callback and frees the handle.
+                unsafe { sys::cwist_redis_close(ctx.raw) };
+            }
+        }
+        if patterns.is_empty() {
+            return Err(Error::Call("cwist_redis_psubscribe"));
+        }
+        let names = patterns
+            .iter()
+            .map(|p| cstr(p, "pattern"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut ptrs: Vec<*const c_char> = names.iter().map(|n| n.as_ptr()).collect();
+        let mut ctx = Ctx {
+            on_message,
+            raw: self.raw.as_ptr(),
+            closed: false,
+        };
+        // SAFETY: the connection is live and owned; the pattern array and its
+        // strings live for the call, and the callback runs only inside it.
+        let err = unsafe {
+            sys::cwist_redis_psubscribe(
+                self.raw.as_ptr(),
+                ptrs.as_mut_ptr(),
+                ptrs.len(),
+                Some(tramp::<F>),
+                (&mut ctx as *mut Ctx<F>).cast(),
+            )
+        };
+        if ctx.closed {
+            // The callback closed the connection and the loop freed the
+            // handle: nothing is left for Drop.
+            std::mem::forget(self);
+        }
+        ok(err, "cwist_redis_psubscribe")
+    }
 }
 
 impl Drop for Redis {
@@ -449,6 +531,30 @@ impl RedisPool {
 
     pub(crate) fn as_ptr(&self) -> *mut sys::cwist_redis_pool_t {
         self.raw.as_ptr()
+    }
+
+    /// Configures the `AUTH` password automatically applied to pooled and
+    /// reconnected connections. Passing `None` or an empty string clears the
+    /// stored password.
+    pub fn set_auth(&self, password: Option<&str>) -> Result<(), Error> {
+        let password = opt_cstr(password, "password")?;
+        // SAFETY: the pool is live; the password is copied and cleansed on
+        // replacement or pool destruction.
+        ok(
+            unsafe { sys::cwist_redis_pool_set_auth(self.raw.as_ptr(), opt_ptr(&password)) },
+            "cwist_redis_pool_set_auth",
+        )
+    }
+
+    /// Configures the logical database index (`SELECT`) automatically applied
+    /// to pooled and reconnected connections.
+    pub fn set_db(&self, db_index: u32) -> Result<(), Error> {
+        let idx = c_int::try_from(db_index).map_err(|_| Error::Call("cwist_redis_pool_set_db"))?;
+        // SAFETY: the pool is live.
+        ok(
+            unsafe { sys::cwist_redis_pool_set_db(self.raw.as_ptr(), idx) },
+            "cwist_redis_pool_set_db",
+        )
     }
 
     /// `GET key`: `None` when the key does not exist.

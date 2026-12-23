@@ -87,6 +87,27 @@ struct JsonBuilder
         return this;
     }
 
+    /// Adds a signed 64-bit integer value.
+    ref JsonBuilder add(scope const(char)[] key, long value) return @trusted
+    {
+        check(cwist_json_add_int64(raw, czOpt(key), value), "cwist_json_add_int64 failed");
+        return this;
+    }
+
+    /// Adds an unsigned 64-bit integer value.
+    ref JsonBuilder add(scope const(char)[] key, ulong value) return @trusted
+    {
+        check(cwist_json_add_uint64(raw, czOpt(key), value), "cwist_json_add_uint64 failed");
+        return this;
+    }
+
+    /// Adds a finite IEEE-754 double value. Rejects NaN and infinity.
+    ref JsonBuilder add(scope const(char)[] key, double value) return @trusted
+    {
+        check(cwist_json_add_double(raw, czOpt(key), value), "cwist_json_add_double failed");
+        return this;
+    }
+
     ref JsonBuilder add(scope const(char)[] key, bool value) return @trusted
     {
         cwist_json_add_bool(raw, czOpt(key), value);
@@ -96,6 +117,13 @@ struct JsonBuilder
     ref JsonBuilder addNull(scope const(char)[] key) return @trusted
     {
         cwist_json_add_null(raw, czOpt(key));
+        return this;
+    }
+
+    /// Adds a pre-serialized raw JSON value verbatim.
+    ref JsonBuilder addRaw(scope const(char)[] key, scope const(char)[] rawJson) return @trusted
+    {
+        check(cwist_json_add_raw(raw, czOpt(key), cz(rawJson)), "cwist_json_add_raw failed");
         return this;
     }
 
@@ -113,12 +141,19 @@ unittest
 {
     auto jb = JsonBuilder.create();
     jb.beginObject().add("message", "He said \"hi\"").add("code", 200).add("ok", true).addNull("none");
+    jb.add("i64", -9_007_199_254_740_993L).add("u64", 18_446_744_073_709_551_615UL).add("pi", 3.5);
+    jb.addRaw("meta", `{"v":1}`);
     jb.beginObject("user").add("name", "alice").endObject();
     jb.beginArray("tags").add(null, "a").add(null, 2).endArray();
     jb.endObject();
     assert(jb.toString() == `{"message":"He said \"hi\"","code":200,"ok":true,"none":null,`
+            ~ `"i64":-9007199254740993,"u64":18446744073709551615,"pi":3.5,"meta":{"v":1},`
             ~ `"user":{"name":"alice"},"tags":["a",2]}`, jb.toString());
     import std.exception : assertThrown;
 
+    auto bad = JsonBuilder.create();
+    bad.beginObject();
+    assertThrown!CwistException(() { bad.add("nan", double.nan); }());
+    assertThrown!CwistException(() { bad.addRaw("raw", ""); }());
     assertThrown!CwistException(() { jb.add("k\0", "v"); }());
 }

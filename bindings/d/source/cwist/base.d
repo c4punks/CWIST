@@ -193,13 +193,13 @@ package void* rootBox(T)(T fn) @trusted
 
 package extern (C) void releaseBox(void* ctx) nothrow
 {
-    if (ctx !is null)
+    if (ctx !is null && !GC.inFinalizer())
         GC.removeRoot(ctx);
 }
 
 package void unrootBox(void* ctx) nothrow @trusted
 {
-    if (ctx !is null)
+    if (ctx !is null && !GC.inFinalizer())
         GC.removeRoot(ctx);
 }
 
@@ -238,8 +238,11 @@ package struct BoxList
     {
         import core.stdc.stdlib : free;
 
-        foreach (i; 0 .. count)
-            unrootBox(items[i]);
+        if (!GC.inFinalizer())
+        {
+            foreach (i; 0 .. count)
+                unrootBox(items[i]);
+        }
         free(items);
         items = null;
         count = 0;

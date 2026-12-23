@@ -1150,6 +1150,27 @@ static const template_block_entry *find_block_override(const template_block_entr
     return NULL;
 }
 
+static bool block_entry_same_origin(const template_source *source,
+                                    const template_block_entry *entry, const char *body_pos) {
+    if (!source || !entry || !source->text) return false;
+    bool same_file = (source->file_path == entry->file_path) ||
+                     (source->file_path && entry->file_path &&
+                      strcmp(source->file_path, entry->file_path) == 0);
+    return same_file &&
+           entry->content_offset == source->text_offset + (size_t)(body_pos - source->text);
+}
+
+static const template_block_entry *find_next_block_override(const template_block_entry *blocks,
+                                                            const char *name,
+                                                            const template_source *base_source,
+                                                            const char *base_body) {
+    for (const template_block_entry *b = find_block_override(blocks, name); b;
+         b = find_block_override(b->next, name)) {
+        if (!block_entry_same_origin(base_source, b, base_body)) return b;
+    }
+    return NULL;
+}
+
 static void free_block_list(template_block_entry *head) {
     while (head) {
         template_block_entry *next = head->next;
@@ -1394,7 +1415,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
         if (scan[0] == '{' && scan[1] == '%') {
             const char *tag_end = strstr(scan + 2, "%}");
             if (tag_end) {
-                char first_tag[256] = {0};
+                char first_tag[512] = {0};
                 size_t ftlen = (size_t)(tag_end - (scan + 2));
                 if (ftlen >= sizeof(first_tag)) {
                     template_report_error(source, scan, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1531,8 +1552,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     if (sc->next_override && sc->next_override->content) {
                         const template_super_ctx next_sc = {
                             .block_name = sc->block_name,
-                            .next_override =
-                                find_block_override(sc->next_override->next, sc->block_name),
+                            .next_override = find_next_block_override(
+                                sc->next_override->next, sc->block_name, sc->base_source,
+                                sc->base_body),
                             .base_body = sc->base_body,
                             .base_source = sc->base_source,
                             .parent = sc->parent,
@@ -1554,7 +1576,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         super_source.extends_allowed = false;
                         super_source.expected_end = TAG_ENDBLOCK;
                         super_source.allow_else = false;
-                        super_source.super_ctx = sc->parent;
+                        /* Base body has no further parent for this block; do not leak
+                         * an enclosing outer block's super_ctx into it. */
+                        super_source.super_ctx = NULL;
                         const char *sp = sc->base_body;
                         super_rendered =
                             render_internal(&sp, context, scope, depth + 1, &super_source);
@@ -1861,14 +1885,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
 
                         const template_block_entry *override =
                             bname ? find_block_override(source->blocks, bname) : NULL;
-                        bool same_origin =
-                            override &&
-                            (source->file_path == override->file_path ||
-                             (source->file_path && override->file_path &&
-                              strcmp(source->file_path, override->file_path) == 0)) &&
-                            source->text &&
-                            override->content_offset ==
-                                source->text_offset + (size_t)(p - source->text);
+                        bool same_origin = block_entry_same_origin(source, override, p);
                         if (override && override->content && !same_origin) {
                             if (depth >= CWIST_TEMPLATE_MAX_DEPTH) {
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
@@ -1876,7 +1893,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                             }
                             const template_super_ctx sc = {
                                 .block_name = bname,
-                                .next_override = find_block_override(override->next, bname),
+                                .next_override =
+                                    find_next_block_override(override->next, bname, source, p),
                                 .base_body = p,
                                 .base_source = source,
                                 .parent = source->super_ctx,
@@ -1895,7 +1913,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;
                             }
-                            if (!append_block(output, p, context, scope, depth + 1, source,
+                            template_source local_source = *source;
+                            local_source.super_ctx = NULL;
+                            if (!append_block(output, p, context, scope, depth + 1, &local_source,
                                               TAG_ENDBLOCK, false))
                                 goto fail;
                         }
@@ -1927,7 +1947,10 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
                         goto fail;
 
-                    case TAG_EXTENDS: break;
+                    case TAG_EXTENDS:
+                        template_report_error(source, opening,
+                                              CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+                        goto fail;
 
                     case TAG_ELIF:
                     case TAG_ELSE:

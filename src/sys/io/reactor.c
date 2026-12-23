@@ -22,7 +22,9 @@
  * (cores*8), covered by multi-process scaling (fork + SO_REUSEPORT).
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/sys/io/reactor.h>
 #include "reactor_rx.h"
 #include "async_debug.h"
@@ -325,6 +327,7 @@ struct cwist_reactor {
      * the immediate path so sleeping workers still wake. */
     struct io_uring_sqe deferred_sqes[1024];
     reactor_event_ctx_t *deferred_ctxs[1024];
+    uint32_t deferred_gens[1024];
     uint32_t deferred_n;
     /* SQEs parked in the SQ by queue_deferred, covered by the next wait
      * enter's to_submit.  Only touched by the run thread. */
@@ -841,6 +844,7 @@ bool cwist_reactor_recv_arm(cwist_reactor_t *reactor, int fd, void *buf, unsigne
         uint32_t slot = reactor->deferred_n++;
         reactor->deferred_sqes[slot] = sqe;
         reactor->deferred_ctxs[slot] = NULL;
+        reactor->deferred_gens[slot] = fd_arm_gen(fd);
         return true;
     }
     return uring_submit(reactor, &sqe);
@@ -1540,23 +1544,26 @@ static bool uring_submit(cwist_reactor_t *reactor, struct io_uring_sqe *out_sqe)
  * failure closes the connection and recycles its slot, matching every
  * caller's add-failure path. */
 static bool uring_submit_batch_checked(cwist_reactor_t *reactor, struct io_uring_sqe *batch,
-                                       reactor_event_ctx_t **ctxs, uint32_t n,
+                                       reactor_event_ctx_t **ctxs, uint32_t *gens, uint32_t n,
                                        uint32_t *out_kept_n) {
     bool ok = false;
     uint32_t valid_n = n;
     pthread_mutex_lock(&reactor->impl.sq_lock);
-    if (ctxs && atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) {
+    if (gens && atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) {
         uint32_t keep = 0;
         for (uint32_t i = 0; i < n; i++) {
-            reactor_event_ctx_t *ev_ctx = ctxs[i];
-            if (ev_ctx && (int32_t)(ev_ctx->arm_gen - fd_arm_gen(ev_ctx->fd)) < 0) {
+            reactor_event_ctx_t *ev_ctx = ctxs ? ctxs[i] : NULL;
+            if ((int32_t)(gens[i] - fd_arm_gen(batch[i].fd)) < 0) {
                 continue;
             }
             if (keep != i) {
-                reactor_event_ctx_t *stale_ctx = ctxs[keep];
                 batch[keep] = batch[i];
-                ctxs[keep] = ev_ctx;
-                ctxs[i] = stale_ctx;
+                gens[keep] = gens[i];
+                if (ctxs) {
+                    reactor_event_ctx_t *stale_ctx = ctxs[keep];
+                    ctxs[keep] = ev_ctx;
+                    ctxs[i] = stale_ctx;
+                }
             }
             keep++;
         }
@@ -1602,16 +1609,16 @@ static bool uring_submit_batch_checked(cwist_reactor_t *reactor, struct io_uring
 }
 
 static bool uring_submit_batch(cwist_reactor_t *reactor, struct io_uring_sqe *batch, uint32_t n) {
-    return uring_submit_batch_checked(reactor, batch, NULL, n, NULL);
+    return uring_submit_batch_checked(reactor, batch, NULL, NULL, n, NULL);
 }
 
 static bool uring_submit_checked(cwist_reactor_t *reactor, struct io_uring_sqe *out_sqe,
-                                 reactor_event_ctx_t *ev_ctx, bool *out_stale) {
+                                 uint32_t arm_gen, bool *out_stale) {
     bool ok = false;
     bool stale = false;
     pthread_mutex_lock(&reactor->impl.sq_lock);
-    if (ev_ctx && atomic_load_explicit(&g_arm_gen_used, memory_order_acquire) &&
-        (int32_t)(ev_ctx->arm_gen - fd_arm_gen(ev_ctx->fd)) < 0) {
+    if (atomic_load_explicit(&g_arm_gen_used, memory_order_acquire) &&
+        (int32_t)(arm_gen - fd_arm_gen(out_sqe->fd)) < 0) {
         stale = true;
     } else {
         uint32_t tail = *reactor->impl.sq_tail;
@@ -1643,10 +1650,10 @@ static void flush_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
     if (n == 0) return;
     uint32_t kept_n = n;
-    bool ok = uring_submit_batch_checked(reactor, reactor->deferred_sqes, reactor->deferred_ctxs, n,
-                                         &kept_n);
+    bool ok = uring_submit_batch_checked(reactor, reactor->deferred_sqes, reactor->deferred_ctxs,
+                                         reactor->deferred_gens, n, &kept_n);
     for (uint32_t i = kept_n; i < n; i++) {
-        free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
+        if (reactor->deferred_ctxs[i]) free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
     }
     if (ok) {
         reactor->deferred_n = 0;
@@ -1655,17 +1662,19 @@ static void flush_deferred(cwist_reactor_t *reactor) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < kept_n; i++) {
         reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
+        uint32_t gen = reactor->deferred_gens[i];
         bool entry_stale = false;
-        if (uring_submit_checked(reactor, &reactor->deferred_sqes[i], ev_ctx, &entry_stale)) {
+        if (uring_submit_checked(reactor, &reactor->deferred_sqes[i], gen, &entry_stale)) {
             continue;
         }
         if (entry_stale) {
-            free_reactor_ctx(reactor, ev_ctx);
+            if (ev_ctx) free_reactor_ctx(reactor, ev_ctx);
             continue;
         }
         if (kept != i) {
             reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
             reactor->deferred_ctxs[kept] = ev_ctx;
+            reactor->deferred_gens[kept] = gen;
         }
         kept++;
     }
@@ -1691,8 +1700,10 @@ static void queue_deferred(cwist_reactor_t *reactor) {
         uint32_t queued = 0;
         for (uint32_t i = 0; i < n; i++) {
             reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
-            if (check_gen && ev_ctx && (int32_t)(ev_ctx->arm_gen - fd_arm_gen(ev_ctx->fd)) < 0) {
-                reactor->deferred_ctxs[dropped_n++] = ev_ctx;
+            if (check_gen &&
+                (int32_t)(reactor->deferred_gens[i] - fd_arm_gen(reactor->deferred_sqes[i].fd)) <
+                    0) {
+                if (ev_ctx) reactor->deferred_ctxs[dropped_n++] = ev_ctx;
                 continue;
             }
             uint32_t index = (tail + queued) & *reactor->impl.sq_ring_mask;
@@ -1747,6 +1758,7 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
             uint32_t slot = reactor->deferred_n++;
             reactor->deferred_sqes[slot] = sqe;
             reactor->deferred_ctxs[slot] = ev_ctx;
+            reactor->deferred_gens[slot] = ev_ctx->arm_gen;
             return true;
         }
         if (uring_submit(reactor, &sqe)) {
@@ -1951,19 +1963,20 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
 
 #ifdef __linux__
     if (!reactor->impl.use_epoll) {
-        /* A POLL still waiting in the deferred queue is not in the kernel
-         * yet, so the cancel below cannot reach it; drop it here, or it
-         * would be submitted after the caller closed the fd. */
+        /* A POLL or RECV still waiting in the deferred queue is not in the
+         * kernel yet, so the cancel below cannot reach it; drop it here, or it
+         * would be submitted after the caller closed the fd and freed buffers. */
         if (reactor_on_run_thread(reactor)) {
             uint32_t kept = 0;
             for (uint32_t i = 0; i < reactor->deferred_n; i++) {
                 reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
-                if (ev_ctx && reactor->deferred_sqes[i].fd == fd) {
-                    free_reactor_ctx(reactor, ev_ctx);
+                if (reactor->deferred_sqes[i].fd == fd) {
+                    if (ev_ctx) free_reactor_ctx(reactor, ev_ctx);
                     continue;
                 }
                 reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
                 reactor->deferred_ctxs[kept] = ev_ctx;
+                reactor->deferred_gens[kept] = reactor->deferred_gens[i];
                 kept++;
             }
             reactor->deferred_n = kept;
@@ -2173,9 +2186,10 @@ static bool reactor_rearm_cancelled(cwist_reactor_t *reactor, reactor_event_ctx_
         uint32_t slot = reactor->deferred_n++;
         reactor->deferred_sqes[slot] = sqe;
         reactor->deferred_ctxs[slot] = ev_ctx;
+        reactor->deferred_gens[slot] = ev_ctx->arm_gen;
         return true;
     }
-    return uring_submit_checked(reactor, &sqe, ev_ctx, NULL);
+    return uring_submit_checked(reactor, &sqe, ev_ctx->arm_gen, NULL);
 }
 #endif
 
