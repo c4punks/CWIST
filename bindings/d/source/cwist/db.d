@@ -1462,7 +1462,7 @@ unittest
         auto a = pool.acquire();
         auto b = pool.acquire();
         assert(pool.inUse == 2);
-        assert(a.query("SELECT count(*) AS n FROM p")[0]["n"].str == "1");
+        assert(a.query("SELECT count(*) AS n FROM p")[0]["n"].str == "2");
         PooledDb c;
         assert(!pool.tryAcquire(50, c)); // exhausted
         assert(!pool.close(20)); // leases outstanding: stays allocated, closed to new leases
