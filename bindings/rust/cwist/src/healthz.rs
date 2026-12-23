@@ -146,11 +146,11 @@ where
     }
 }
 
-/// A probe given as a plain function ([`register_fn`]).
+/// A plain function for [`register_fn`] or [`register_static_fn`].
 pub type ProbeFn = fn() -> (HealthStatus, &'static CStr, Option<&'static CStr>);
 
 unsafe extern "C" fn probe_fn_tramp(ctx: *mut c_void) -> sys::cwist_health_probe_t {
-    // SAFETY: ctx is the function pointer register_fn stored, and function
+    // SAFETY: ctx is the registered function pointer, and function
     // and data pointers have the same size and representation on every
     // platform CWIST supports.
     let probe = unsafe { std::mem::transmute::<*mut c_void, ProbeFn>(ctx) };
@@ -164,14 +164,34 @@ unsafe extern "C" fn probe_fn_tramp(ctx: *mut c_void) -> sys::cwist_health_probe
     }
 }
 
-/// [`register`] for a plain function: nothing is allocated and nothing
-/// has to be released. The function returns its status, the name to
-/// report (normally the one it is registered under) and an optional
-/// message, all static.
+/// Registers a plain function. The registry copies `name` for replacement
+/// and removal. The function returns its status, a static name for the
+/// report and an optional static message.
 pub fn register_fn(name: &str, probe: ProbeFn) -> Result<(), Error> {
     let name = cstr(name, "probe name")?;
-    // SAFETY: the name is copied; the context is the function pointer
-    // itself, valid for the life of the program.
+    // SAFETY: register_ex copies the temporary CString before it returns.
+    // The function pointer is valid for the life of the program.
+    let registered = unsafe {
+        sys::cwist_healthz_register_ex(
+            name.as_ptr(),
+            Some(probe_fn_tramp),
+            probe as *mut c_void,
+            None,
+        )
+    };
+    if registered {
+        Ok(())
+    } else {
+        Err(Error::Call("cwist_healthz_register_ex"))
+    }
+}
+
+/// Like [`register_fn`], but borrows a static UTF-8 C string so registration
+/// needs no allocation.
+pub fn register_static_fn(name: &'static CStr, probe: ProbeFn) -> Result<(), Error> {
+    // The caller must be able to pass the same name to unregister(&str).
+    name.to_str().map_err(|_| Error::Utf8)?;
+    // SAFETY: both the borrowed name and the function pointer are static.
     let registered = unsafe {
         sys::cwist_healthz_register(name.as_ptr(), Some(probe_fn_tramp), probe as *mut c_void)
     };
