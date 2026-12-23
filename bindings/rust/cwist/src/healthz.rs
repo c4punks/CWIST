@@ -1,12 +1,12 @@
 //! Health probes behind `/healthz`, `/live` and `/ready`
 //! ([`App::enable_healthz`](crate::App::enable_healthz)).
 
-use crate::support::{catch_leak, cstr};
+use crate::support::{catch_leak, check, cstr};
 use crate::{Error, Response};
 use cwist_sys as sys;
 use std::cell::RefCell;
 use std::ffi::{c_void, CStr, CString};
-use std::os::raw::c_char;
+use std::os::raw::{c_char, c_int};
 
 /// Health of one subsystem, or of all of them together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,11 +146,11 @@ where
     }
 }
 
-/// A probe given as a plain function ([`register_fn`]).
+/// A plain function for [`register_fn`] or [`register_static_fn`].
 pub type ProbeFn = fn() -> (HealthStatus, &'static CStr, Option<&'static CStr>);
 
 unsafe extern "C" fn probe_fn_tramp(ctx: *mut c_void) -> sys::cwist_health_probe_t {
-    // SAFETY: ctx is the function pointer register_fn stored, and function
+    // SAFETY: ctx is the registered function pointer, and function
     // and data pointers have the same size and representation on every
     // platform CWIST supports.
     let probe = unsafe { std::mem::transmute::<*mut c_void, ProbeFn>(ctx) };
@@ -164,14 +164,34 @@ unsafe extern "C" fn probe_fn_tramp(ctx: *mut c_void) -> sys::cwist_health_probe
     }
 }
 
-/// [`register`] for a plain function: nothing is allocated and nothing
-/// has to be released. The function returns its status, the name to
-/// report (normally the one it is registered under) and an optional
-/// message, all static.
+/// Registers a plain function. The registry copies `name` for replacement
+/// and removal. The function returns its status, a static name for the
+/// report and an optional static message.
 pub fn register_fn(name: &str, probe: ProbeFn) -> Result<(), Error> {
     let name = cstr(name, "probe name")?;
-    // SAFETY: the name is copied; the context is the function pointer
-    // itself, valid for the life of the program.
+    // SAFETY: register_ex copies the temporary CString before it returns.
+    // The function pointer is valid for the life of the program.
+    let registered = unsafe {
+        sys::cwist_healthz_register_ex(
+            name.as_ptr(),
+            Some(probe_fn_tramp),
+            probe as *mut c_void,
+            None,
+        )
+    };
+    if registered {
+        Ok(())
+    } else {
+        Err(Error::Call("cwist_healthz_register_ex"))
+    }
+}
+
+/// Like [`register_fn`], but borrows a static UTF-8 C string so registration
+/// needs no allocation.
+pub fn register_static_fn(name: &'static CStr, probe: ProbeFn) -> Result<(), Error> {
+    // The caller must be able to pass the same name to unregister(&str).
+    name.to_str().map_err(|_| Error::Utf8)?;
+    // SAFETY: both the borrowed name and the function pointer are static.
     let registered = unsafe {
         sys::cwist_healthz_register(name.as_ptr(), Some(probe_fn_tramp), probe as *mut c_void)
     };
@@ -180,6 +200,77 @@ pub fn register_fn(name: &str, probe: ProbeFn) -> Result<(), Error> {
     } else {
         Err(Error::Call("cwist_healthz_register"))
     }
+}
+
+/// Probe kind filter for liveness and readiness checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeKind {
+    /// Liveness probes only (`CWIST_HEALTHZ_LIVENESS`).
+    Liveness,
+    /// Readiness probes only (`CWIST_HEALTHZ_READINESS`).
+    Readiness,
+    /// Both liveness and readiness probes (`CWIST_HEALTHZ_ALL`).
+    All,
+}
+
+impl ProbeKind {
+    fn to_sys(self) -> c_int {
+        match self {
+            ProbeKind::Liveness => sys::CWIST_HEALTHZ_LIVENESS as c_int,
+            ProbeKind::Readiness => sys::CWIST_HEALTHZ_READINESS as c_int,
+            ProbeKind::All => sys::CWIST_HEALTHZ_ALL as c_int,
+        }
+    }
+}
+
+/// Registers a plain-function probe tagged with a [`ProbeKind`] (liveness,
+/// readiness, or both) in the process-wide registry.
+///
+/// Like [`register_fn`], nothing is allocated on the Rust side and a panic in
+/// the probe is caught at the C boundary and reported as [`HealthStatus::Fail`].
+pub fn register_fn_with_kind(name: &str, kind: ProbeKind, probe: ProbeFn) -> Result<(), Error> {
+    let name = cstr(name, "probe name")?;
+    // SAFETY: NULL targets the default global registry; the name is copied;
+    // the context is the function pointer itself, valid for the life of the
+    // program; `probe_fn_tramp` catches any panic.
+    check(
+        unsafe {
+            sys::cwist_healthz_add_probe_ex(
+                std::ptr::null_mut(),
+                name.as_ptr(),
+                Some(probe_fn_tramp),
+                probe as *mut c_void,
+                kind.to_sys(),
+            )
+        },
+        "cwist_healthz_add_probe_ex",
+    )
+}
+
+/// Evaluates all probes matching `kind` and returns `(is_ok, json_body)`.
+///
+/// `is_ok` is `true` only when every matching probe reported
+/// [`HealthStatus::Ok`]. `json_body` holds the serialized JSON summary
+/// (`{"status":...,"probes":[...]}`).
+pub fn check_kind(kind: ProbeKind) -> (bool, String) {
+    // Up to 16 probes are supported by the registry; 16 KiB comfortably holds
+    // the serialized JSON summary.
+    let mut buf = vec![0u8; 16 * 1024];
+    // SAFETY: NULL targets the default global registry; `buf` is writable for
+    // its length and NUL-terminated by CWIST on return.
+    let healthy = unsafe {
+        sys::cwist_healthz_check_kind(
+            std::ptr::null_mut(),
+            kind.to_sys(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    // SAFETY: CWIST always NUL-terminates `buf` when `out_cap > 0`.
+    let json = unsafe { CStr::from_ptr(buf.as_ptr().cast()) }
+        .to_string_lossy()
+        .into_owned();
+    (healthy, json)
 }
 
 /// Removes the probe registered under `name` and drops its closure.

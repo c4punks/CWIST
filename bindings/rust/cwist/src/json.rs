@@ -1,7 +1,7 @@
 //! Incremental JSON text builder (`cwist_json_builder`).
 
 use crate::http::c_str;
-use crate::support::{cstr, opt_cstr, opt_ptr};
+use crate::support::{check, cstr, opt_cstr, opt_ptr};
 use crate::Error;
 use cwist_sys as sys;
 use std::ptr::NonNull;
@@ -99,6 +99,51 @@ impl JsonBuilder {
         // SAFETY: the builder is live; the key is copied.
         unsafe { sys::cwist_json_add_null(self.raw.as_ptr(), opt_ptr(&key)) };
         Ok(())
+    }
+
+    /// Adds a signed 64-bit integer value.
+    pub fn add_int64(&mut self, key: Option<&str>, value: i64) -> Result<(), Error> {
+        let key = opt_cstr(key, "JSON key")?;
+        // SAFETY: the builder is live; the key is copied.
+        check(
+            unsafe { sys::cwist_json_add_int64(self.raw.as_ptr(), opt_ptr(&key), value) },
+            "cwist_json_add_int64",
+        )
+    }
+
+    /// Adds an unsigned 64-bit integer value.
+    pub fn add_uint64(&mut self, key: Option<&str>, value: u64) -> Result<(), Error> {
+        let key = opt_cstr(key, "JSON key")?;
+        // SAFETY: the builder is live; the key is copied.
+        check(
+            unsafe { sys::cwist_json_add_uint64(self.raw.as_ptr(), opt_ptr(&key), value) },
+            "cwist_json_add_uint64",
+        )
+    }
+
+    /// Adds a finite IEEE-754 double value. Non-finite values (`NaN`,
+    /// `+/-Infinity`) return an error without corrupting the builder state.
+    pub fn add_double(&mut self, key: Option<&str>, value: f64) -> Result<(), Error> {
+        let key = opt_cstr(key, "JSON key")?;
+        // SAFETY: the builder is live; the key is copied.
+        check(
+            unsafe { sys::cwist_json_add_double(self.raw.as_ptr(), opt_ptr(&key), value) },
+            "cwist_json_add_double",
+        )
+    }
+
+    /// Adds a pre-serialized raw JSON value verbatim. Empty or whitespace-only
+    /// text is rejected without corrupting the builder state.
+    pub fn add_raw(&mut self, key: Option<&str>, raw_json: &str) -> Result<(), Error> {
+        let key = opt_cstr(key, "JSON key")?;
+        let raw_json = cstr(raw_json, "raw JSON")?;
+        // SAFETY: the builder is live; both strings are copied.
+        check(
+            unsafe {
+                sys::cwist_json_add_raw(self.raw.as_ptr(), opt_ptr(&key), raw_json.as_ptr())
+            },
+            "cwist_json_add_raw",
+        )
     }
 
     /// The text built so far, or `None` if an append failed (CWIST never

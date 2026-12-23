@@ -106,6 +106,74 @@ impl Db {
             .to_owned())
     }
 
+    /// Executes a parameterized non-query SQL statement via CWIST's text
+    /// parameter API (`cwist_db_exec_params`). `None` binds SQL `NULL`;
+    /// `Some(s)` binds `s` as UTF-8 text.
+    pub fn exec_text_params(&self, sql: &str, params: &[Option<&str>]) -> Result<(), Error> {
+        let sql = CString::new(sql).map_err(|_| Error::InteriorNul("SQL statement"))?;
+        let owned = params
+            .iter()
+            .map(|p| crate::support::opt_cstr(*p, "SQL parameter"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ptrs: Vec<*const std::os::raw::c_char> =
+            owned.iter().map(crate::support::opt_ptr).collect();
+        let count = std::os::raw::c_int::try_from(ptrs.len()).map_err(|_| Error::Database)?;
+        // SAFETY: the db is live; sql and all parameter strings outlive the call.
+        let err = unsafe {
+            sys::cwist_db_exec_params(
+                self.raw.as_ptr(),
+                sql.as_ptr(),
+                count,
+                if ptrs.is_empty() {
+                    ptr::null()
+                } else {
+                    ptrs.as_ptr()
+                },
+            )
+        };
+        if consume(err) {
+            Ok(())
+        } else {
+            Err(Error::Database)
+        }
+    }
+
+    /// Runs a parameterized query via CWIST's text parameter API
+    /// (`cwist_db_query_params`) and returns the rows as a JSON array of
+    /// objects. `None` binds SQL `NULL`; `Some(s)` binds `s` as UTF-8 text.
+    pub fn query_text_params(&self, sql: &str, params: &[Option<&str>]) -> Result<String, Error> {
+        let sql = CString::new(sql).map_err(|_| Error::InteriorNul("SQL statement"))?;
+        let owned = params
+            .iter()
+            .map(|p| crate::support::opt_cstr(*p, "SQL parameter"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ptrs: Vec<*const std::os::raw::c_char> =
+            owned.iter().map(crate::support::opt_ptr).collect();
+        let count = std::os::raw::c_int::try_from(ptrs.len()).map_err(|_| Error::Database)?;
+        let mut result: *mut sys::cJSON = ptr::null_mut();
+        // SAFETY: the db is live; result starts NULL and receives a new tree
+        // owned by this function.
+        let err = unsafe {
+            sys::cwist_db_query_params(
+                self.raw.as_ptr(),
+                sql.as_ptr(),
+                count,
+                if ptrs.is_empty() {
+                    ptr::null()
+                } else {
+                    ptrs.as_ptr()
+                },
+                &mut result,
+            )
+        };
+        // SAFETY: result is NULL or a new tree nothing else owns.
+        let json = unsafe { crate::support::take_json(result) };
+        if !consume(err) {
+            return Err(Error::Database);
+        }
+        json.ok_or(Error::Database)
+    }
+
     /// Serializes the database image into a buffer suitable for persisting or
     /// handing to [`Db::open_memory`].
     pub fn serialize(&self) -> Result<Vec<u8>, Error> {

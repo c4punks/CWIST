@@ -193,6 +193,8 @@ Macros</h2></td></tr>
 <tr class="separator:a3024ccd4a9af5109d24e6c57565d74a1"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8fb447618db946a9e2a596d9ea18763f" id="r_a8fb447618db946a9e2a596d9ea18763f"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d14/nuke__db_8c.html#a8fb447618db946a9e2a596d9ea18763f">_DEFAULT_SOURCE</a></td></tr>
 <tr class="separator:a8fb447618db946a9e2a596d9ea18763f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab7243ec2e4da7a3369eee5f3cb913ca3" id="r_ab7243ec2e4da7a3369eee5f3cb913ca3"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d14/nuke__db_8c.html#ab7243ec2e4da7a3369eee5f3cb913ca3">CWIST_NUKE_LSAN_ROOT</a></td></tr>
+<tr class="separator:ab7243ec2e4da7a3369eee5f3cb913ca3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -258,6 +260,22 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="ab7243ec2e4da7a3369eee5f3cb913ca3" name="ab7243ec2e4da7a3369eee5f3cb913ca3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab7243ec2e4da7a3369eee5f3cb913ca3">&#9670;&#160;</a></span>CWIST_NUKE_LSAN_ROOT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_NUKE_LSAN_ROOT</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00052">52</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+
+</div>
+</div>
 <h2 class="groupheader">Function Documentation</h2>
 <a id="a82add313e1aabb27f1cc9c64579debb4" name="a82add313e1aabb27f1cc9c64579debb4"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a82add313e1aabb27f1cc9c64579debb4">&#9670;&#160;</a></span>cwist_nuke_close()</h2>
@@ -278,7 +296,7 @@ Functions</h2></td></tr>
 <p>Stop the sync thread, flush state, and tear down the global NUKE context. </p>
 <p>Close databases safely. Performs a final synchronization before closing handles. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00354">354</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00362">362</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00037">cwist_nuke_db_t::disk_db</a>.</p>
 
@@ -324,7 +342,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, or -1 on invalid arguments or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00628">628</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00646">646</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00037">cwist_nuke_db_t::disk_db</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00042">cwist_nuke_db_t::is_disk_mode</a>, and <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00036">cwist_nuke_db_t::mem_db</a>.</p>
 
@@ -349,7 +367,7 @@ Functions</h2></td></tr>
 <p>Release the in-memory mirror while keeping the active handle stable. </p>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, -1 if the mirror could not be refreshed first. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00258">258</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00266">266</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 </div>
 </div>
@@ -373,7 +391,7 @@ Functions</h2></td></tr>
 <p>Get the stable SQLite handle used for all application operations.</p>
 <dl class="section return"><dt>Returns</dt><dd>The disk handle in normal and low-memory modes. May be NULL before init or after close. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00574">574</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00592">592</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00037">cwist_nuke_db_t::disk_db</a>.</p>
 
@@ -418,7 +436,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>NUKE status code describing success, low-memory fallback, or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00443">443</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00456">456</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00039">cwist_nuke_db_t::auto_sync</a>, <a class="el" href="../../d8/d99/sys__info_8c_source.html#l00162">cwist_get_available_ram()</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00021">CWIST_NUKE_ERR_GENERIC</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00022">CWIST_NUKE_ERR_LOW_MEMORY</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00020">CWIST_NUKE_OK</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00037">cwist_nuke_db_t::disk_db</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00038">cwist_nuke_db_t::disk_path</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00042">cwist_nuke_db_t::is_disk_mode</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00043">cwist_nuke_db_t::load_successful</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00036">cwist_nuke_db_t::mem_db</a>, and <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00040">cwist_nuke_db_t::sync_interval_ms</a>.</p>
 
@@ -452,7 +470,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Heap buffer produced by sqlite3_serialize (caller frees with sqlite3_free), or NULL when out_size is NULL or no database is open. Thread-safe via g_nuke_lock. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00595">595</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00613">613</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00037">cwist_nuke_db_t::disk_db</a>, and <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00036">cwist_nuke_db_t::mem_db</a>.</p>
 
@@ -483,7 +501,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00585">585</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00603">603</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/dec/core_2macros_8h_source.html#l00023">CWIST_UNUSED</a>.</p>
 
@@ -509,7 +527,7 @@ Functions</h2></td></tr>
 <p>Refresh the in-memory mirror from the stable disk-backed handle.</p>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, or -1 when syncing is impossible or fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00287">287</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00295">295</a> of file <a class="el" href="../../d0/d14/nuke__db_8c_source.html">nuke_db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00037">cwist_nuke_db_t::disk_db</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00042">cwist_nuke_db_t::is_disk_mode</a>, <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00043">cwist_nuke_db_t::load_successful</a>, and <a class="el" href="../../dc/dfe/nuke__db_8h_source.html#l00036">cwist_nuke_db_t::mem_db</a>.</p>
 

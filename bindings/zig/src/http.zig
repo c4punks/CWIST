@@ -288,6 +288,25 @@ pub const QueryMap = struct {
         return cString(c.cwist_query_map_get(self.raw, key.ptr));
     }
 
+    /// Retrieves all values stored for `key` in parse order, writing up to
+    /// `min(out.len, 64)` borrowed slices into `out` and returning the total
+    /// number of values stored for `key` (which may exceed `out.len`).
+    /// A key with an interior NUL returns 0.
+    pub fn getAll(self: QueryMap, key: [:0]const u8, out: [][:0]const u8) usize {
+        if (support.hasNul(key)) return 0;
+        if (out.len == 0) {
+            return c.cwist_query_map_get_all(self.raw, key.ptr, null, 0);
+        }
+        var buf: [64][*c]const u8 = undefined;
+        const cap = @min(out.len, buf.len);
+        const total = c.cwist_query_map_get_all(self.raw, key.ptr, &buf, cap);
+        const written = @min(total, cap);
+        for (buf[0..written], 0..) |p, i| {
+            out[i] = cString(p) orelse "";
+        }
+        return total;
+    }
+
     /// Sets `key` to a copy of `value`, replacing an earlier value.
     pub fn set(self: QueryMap, key: [:0]const u8, value: [:0]const u8) Error!void {
         c.cwist_query_map_set(self.raw, try z(key), try z(value));
@@ -500,12 +519,29 @@ pub const JsonBuilder = struct {
         c.cwist_json_add_int(self.raw_builder, try zOpt(key), value);
     }
 
+    pub fn addInt64(self: JsonBuilder, key: ?[:0]const u8, value: i64) Error!void {
+        if (!consume(c.cwist_json_add_int64(self.raw_builder, try zOpt(key), value))) return error.Rejected;
+    }
+
+    pub fn addUint64(self: JsonBuilder, key: ?[:0]const u8, value: u64) Error!void {
+        if (!consume(c.cwist_json_add_uint64(self.raw_builder, try zOpt(key), value))) return error.Rejected;
+    }
+
+    pub fn addDouble(self: JsonBuilder, key: ?[:0]const u8, value: f64) Error!void {
+        if (!consume(c.cwist_json_add_double(self.raw_builder, try zOpt(key), value))) return error.Rejected;
+    }
+
     pub fn addBool(self: JsonBuilder, key: ?[:0]const u8, value: bool) Error!void {
         c.cwist_json_add_bool(self.raw_builder, try zOpt(key), value);
     }
 
     pub fn addNull(self: JsonBuilder, key: ?[:0]const u8) Error!void {
         c.cwist_json_add_null(self.raw_builder, try zOpt(key));
+    }
+
+    /// Appends a pre-formatted JSON value without escaping.
+    pub fn addRaw(self: JsonBuilder, key: ?[:0]const u8, raw_json: [:0]const u8) Error!void {
+        if (!consume(c.cwist_json_add_raw(self.raw_builder, try zOpt(key), try z(raw_json)))) return error.Rejected;
     }
 
     /// The document so far, borrowed until the next call on the builder;
