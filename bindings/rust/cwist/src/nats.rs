@@ -119,10 +119,66 @@ impl Nats {
         )
     }
 
+    /// Publishes a binary payload (interior NUL bytes allowed) without
+    /// forcing a per-message blocking flush RTT. Call [`Nats::flush_timeout`]
+    /// when batch delivery confirmation is needed.
+    pub fn publish_bytes(&self, subject: &str, data: &[u8]) -> Result<(), Error> {
+        let subject = cstr(subject, "subject")?;
+        // SAFETY: the handle is live; subject and data are read for the call.
+        check(
+            unsafe {
+                sys::cwist_nats_publish_bytes(
+                    self.raw.as_ptr(),
+                    subject.as_ptr(),
+                    if data.is_empty() {
+                        ptr::null()
+                    } else {
+                        data.as_ptr().cast()
+                    },
+                    data.len(),
+                )
+            },
+            "cwist_nats_publish_bytes",
+        )
+    }
+
     /// Flushes buffered messages to the server (`cwist_nats_dispatch`).
     pub fn flush(&self) {
         // SAFETY: the handle is live.
         unsafe { sys::cwist_nats_dispatch(self.raw.as_ptr()) };
+    }
+
+    /// Flushes buffered outgoing NATS messages with an optional timeout.
+    /// `None` (or zero duration) uses the library default flush timeout.
+    pub fn flush_timeout(&self, timeout: Option<std::time::Duration>) -> Result<(), Error> {
+        let ms = timeout.map_or(0, |d| {
+            std::os::raw::c_int::try_from(d.as_millis()).unwrap_or(std::os::raw::c_int::MAX)
+        });
+        // SAFETY: the handle is live; `ms >= 0`.
+        check(
+            unsafe { sys::cwist_nats_flush(self.raw.as_ptr(), ms) },
+            "cwist_nats_flush",
+        )
+    }
+
+    /// Unsubscribes and destroys the active subscription on this connection,
+    /// waiting for any in-flight message callback to return. A no-op when
+    /// there is no active subscription. Do not call from inside the message
+    /// callback.
+    pub fn unsubscribe(&mut self) -> Result<(), Error> {
+        // SAFETY: the handle is live and exclusively borrowed.
+        check(
+            unsafe { sys::cwist_nats_unsubscribe(self.raw.as_ptr()) },
+            "cwist_nats_unsubscribe",
+        )?;
+        if let Some(slot) = self.slot.take() {
+            if let Ok(mut guard) = slot.callback.try_lock() {
+                let callback = guard.take();
+                drop(guard);
+                catch_leak(|| drop(callback));
+            }
+        }
+        Ok(())
     }
 }
 

@@ -169,57 +169,11 @@ cwist_webtransport_send_datagram: by design: WebTransport is not bound (project 
 cwist_webtransport_set_new_stream_handler: by design: WebTransport is not bound (project decision)
 cwist_webtransport_write: by design: WebTransport is not bound (project decision)
 
-# New v4.7 additive APIs (wrappers pending)
-cwist_cookie_set_ex: new v4.7 API; wrapper pending
-cwist_csrf_rotate_token: new v4.7 API; wrapper pending
-cwist_db_exec_params: new v4.7 API; wrapper pending
-cwist_db_pool_exec_params: new v4.7 API; wrapper pending
-cwist_db_pool_query_params: new v4.7 API; wrapper pending
-cwist_db_query_params: new v4.7 API; wrapper pending
-cwist_graphql_ws_set_auth_cb: new v4.7 API; wrapper pending
-cwist_healthz_add_probe_ex: new v4.7 API; wrapper pending
-cwist_healthz_check_kind: new v4.7 API; wrapper pending
-cwist_http_client_set_client_cert: new v4.7 API; wrapper pending
-cwist_http_client_set_connect_timeout_ms: new v4.7 API; wrapper pending
-cwist_http_client_set_proxy: new v4.7 API; wrapper pending
-cwist_job_queue_enqueue_delayed: new v4.7 API; wrapper pending
-cwist_job_queue_extend_lease: new v4.7 API; wrapper pending
-cwist_job_queue_replay_dead: new v4.7 API; wrapper pending
-cwist_json_add_double: new v4.7 API; wrapper pending
-cwist_json_add_int64: new v4.7 API; wrapper pending
-cwist_json_add_raw: new v4.7 API; wrapper pending
-cwist_json_add_uint64: new v4.7 API; wrapper pending
-cwist_jwt_claims_check: new v4.7 API; wrapper pending
-cwist_jwt_sign_rs256: new v4.7 API; wrapper pending
-cwist_jwt_verify_ed25519_with_leeway: new v4.7 API; wrapper pending
-cwist_jwt_verify_es256_with_leeway: new v4.7 API; wrapper pending
-cwist_jwt_verify_rs256: new v4.7 API; wrapper pending
-cwist_mw_cors_config: new v4.7 API; wrapper pending
-cwist_mysql_ping: new v4.7 API; wrapper pending
-cwist_mysql_pool_acquire: new v4.7 API; wrapper pending
-cwist_mysql_pool_create: new v4.7 API; wrapper pending
-cwist_mysql_pool_destroy: new v4.7 API; wrapper pending
-cwist_mysql_pool_exec: new v4.7 API; wrapper pending
-cwist_mysql_pool_exec_params: new v4.7 API; wrapper pending
-cwist_mysql_pool_release: new v4.7 API; wrapper pending
-cwist_nats_flush: new v4.7 API; wrapper pending
-cwist_nats_publish_bytes: new v4.7 API; wrapper pending
-cwist_nats_unsubscribe: new v4.7 API; wrapper pending
-cwist_otel_set_header: new v4.7 API; wrapper pending
-cwist_pg_ping: new v4.7 API; wrapper pending
-cwist_pg_pool_acquire: new v4.7 API; wrapper pending
-cwist_pg_pool_create: new v4.7 API; wrapper pending
-cwist_pg_pool_destroy: new v4.7 API; wrapper pending
-cwist_pg_pool_exec: new v4.7 API; wrapper pending
-cwist_pg_pool_exec_params: new v4.7 API; wrapper pending
-cwist_pg_pool_release: new v4.7 API; wrapper pending
-cwist_pg_set_timeout_ms: new v4.7 API; wrapper pending
-cwist_query_map_get_all: new v4.7 API; wrapper pending
-cwist_redis_pool_set_auth: new v4.7 API; wrapper pending
-cwist_redis_pool_set_db: new v4.7 API; wrapper pending
-cwist_redis_psubscribe: new v4.7 API; wrapper pending
-cwist_waf_add_rule: new v4.7 API; wrapper pending
-cwist_waf_set_audit_mode: new v4.7 API; wrapper pending
+# New v4.8 additive APIs (safe wrappers pending)
+cwist_multipart_stream_create: new v4.8 API; safe wrapper pending
+cwist_multipart_stream_destroy: new v4.8 API; safe wrapper pending
+cwist_multipart_stream_feed: new v4.8 API; safe wrapper pending
+cwist_multipart_stream_finish: new v4.8 API; safe wrapper pending
 cwist_https_add_sni_cert: new v4.8 API; safe wrapper pending
 cwist_https_rotate_ticket_key: new v4.8 API; safe wrapper pending
 cwist_https_set_client_ca: new v4.8 API; safe wrapper pending

@@ -150,6 +150,24 @@ struct QueryMap
         return raw is null ? null : cstr(cwist_query_map_get(raw, cz(key)));
     }
 
+    /// All values stored for `key` in parse order (copied). Empty when absent.
+    string[] getAll(scope const(char)[] key) @trusted
+    {
+        if (raw is null)
+            return null;
+        auto k = cz(key);
+        const total = cwist_query_map_get_all(raw, k, null, 0);
+        if (total == 0)
+            return null;
+        auto ptrs = new const(char)*[total];
+        const got = cwist_query_map_get_all(raw, k, ptrs.ptr, ptrs.length);
+        const count = got < ptrs.length ? got : ptrs.length;
+        auto values = new string[count];
+        foreach (i; 0 .. count)
+            values[i] = cstr(ptrs[i]).idup;
+        return values;
+    }
+
     /// Sets `key` to a copy of `value`.
     void set(scope const(char)[] key, scope const(char)[] value) @trusted
     {
@@ -407,6 +425,12 @@ struct Request
     const(char)[] queryParam(scope const(char)[] name) @trusted
     {
         return cstr(cwist_http_request_query_param(raw, cz(name)));
+    }
+
+    /// All decoded values for query parameter `name` in parse order.
+    string[] queryParamAll(scope const(char)[] name) @safe
+    {
+        return queryParams().getAll(name);
     }
 
     /// `:param` path segment of the matched route, or null.
@@ -789,6 +813,19 @@ struct Response
         auto o = opts.toC();
         if (cwist_cookie_set(live(), cz(name), cz(value), &o) != 0)
             throw new CwistException("cwist_cookie_set failed");
+    }
+
+    /**
+     * Adds a Set-Cookie header with optional RFC 6265 `Expires` (HTTP-date)
+     * and CHIPS `Partitioned` attributes. `partitioned` requires `opts.secure`.
+     */
+    void setCookieEx(scope const(char)[] name, scope const(char)[] value,
+            CookieOptions opts = CookieOptions.init,
+            scope const(char)[] expiresHttpDate = null, bool partitioned = false) @trusted
+    {
+        auto o = opts.toC();
+        check(cwist_cookie_set_ex(live(), cz(name), cz(value), &o, czOpt(expiresHttpDate), partitioned),
+                "cwist_cookie_set_ex failed");
     }
 
     /// Adds a Set-Cookie header that deletes cookie `name` (default path).
@@ -1318,9 +1355,13 @@ unittest
     destroy(inArena);
 
     QueryMap none;
-    assert(none.get("a") is null && none.length == 0);
+    assert(none.get("a") is null && none.getAll("a").length == 0 && none.length == 0);
     foreach (k, v; none)
         assert(0);
+
+    auto multi = QueryMap.parse("tag=a&tag=b&other=1");
+    assert(multi.getAll("tag") == ["a", "b"]);
+    assert(multi.getAll("missing").length == 0);
 }
 
 unittest
@@ -1401,6 +1442,13 @@ unittest
     auto setCookie = res.header("Set-Cookie");
     assert(setCookie.canFind("sid=a%20b") && setCookie.canFind("Max-Age=60")
             && setCookie.canFind("HttpOnly") && setCookie.canFind("SameSite=Lax"), setCookie);
+    auto resEx = OwnedResponse.create();
+    resEx.setCookieEx("part", "v 1", CookieOptions("/", null, 60, true, true, "None"),
+            "Sun, 06 Nov 1994 08:49:37 GMT", true);
+    auto setCookieEx = resEx.header("Set-Cookie");
+    assert(setCookieEx.canFind("part=v%201") && setCookieEx.canFind("Expires=Sun, 06 Nov 1994 08:49:37 GMT")
+            && setCookieEx.canFind("Partitioned"), setCookieEx);
+    assertThrown!CwistException(resEx.setCookieEx("bad", "v", CookieOptions.init, null, true));
     res.deleteCookie("old");
     res.deleteCookie("scoped", CookieOptions("/app"));
     res.addSecurityHeaders();

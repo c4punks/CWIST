@@ -198,6 +198,14 @@ enum Health : cwist_health_status_t
     fail = CWIST_HEALTH_FAIL,
 }
 
+/// Probe kind bitmask flags for liveness and readiness filtering.
+enum HealthKind : int
+{
+    liveness = CWIST_HEALTHZ_LIVENESS,
+    readiness = CWIST_HEALTHZ_READINESS,
+    all = CWIST_HEALTHZ_ALL,
+}
+
 /// What a probe reports.
 struct ProbeResult
 {
@@ -285,6 +293,53 @@ void registerHealthProbe(string name, HealthProbe probe) @trusted
 void unregisterHealthProbe(scope const(char)[] name) @trusted
 {
     cwist_healthz_unregister(cz(name));
+}
+
+// Probes added via cwist_healthz_add_probe_ex have no C release hook, so their
+// callback boxes remain rooted in C memory for the life of the process.
+private __gshared BoxList kindProbeBoxes;
+
+/**
+ * Registers a health probe tagged with liveness/readiness kind flags
+ * (`HealthKind.liveness`, `HealthKind.readiness`, or `HealthKind.all`).
+ * May be unregistered with `unregisterHealthProbe`.
+ *
+ * Because `cwist_healthz_add_probe_ex` has no release hook, the delegate
+ * stays GC-rooted for the life of the process.
+ */
+void addHealthProbe(string name, HealthProbe probe, int flags = HealthKind.all) @trusted
+{
+    if (probe is null)
+        throw new CwistException("probe is null");
+    auto cname = internProbeText(name, true);
+    auto box = rootBox(ProbeBox(probe, cname));
+    auto err = cwist_healthz_add_probe_ex(null, cname, &probeTrampoline, box, flags);
+    if (!succeeded(err))
+    {
+        unrootBox(box);
+        throw new CwistException("cannot add health probe");
+    }
+    synchronized
+        kindProbeBoxes.add(box);
+}
+
+/**
+ * Evaluates probes matching `kind` (bitmask of `HealthKind`) and returns
+ * whether the overall status is `Health.ok`. Writes the serialized JSON
+ * summary payload into `outJson`.
+ */
+bool checkHealthKind(int kind, out string outJson) @trusted
+{
+    char[8192] buf = 0;
+    const ok = cwist_healthz_check_kind(null, kind, buf.ptr, buf.length);
+    outJson = cstr(buf.ptr).idup;
+    return ok;
+}
+
+/// Evaluates probes matching `kind` without serializing JSON.
+bool checkHealthKind(int kind) @trusted
+{
+    return cwist_healthz_check_kind(null, kind, null, 0);
 }
 
 /// Runs every registered probe; `overall` is the aggregate.
@@ -593,6 +648,22 @@ unittest
         assert(r.name != "d-db" && r.name != "d-cache");
     serveHealthz(res);
     assert(res.status == 200);
+
+    // Kind-filtered probes (liveness vs readiness).
+    import std.algorithm : canFind;
+
+    addHealthProbe("d-live", () => ProbeResult(Health.ok, "alive"), HealthKind.liveness);
+    addHealthProbe("d-ready", () => ProbeResult(Health.fail, "not ready"), HealthKind.readiness);
+    scope (exit)
+    {
+        unregisterHealthProbe("d-live");
+        unregisterHealthProbe("d-ready");
+    }
+    string liveJson;
+    assert(checkHealthKind(HealthKind.liveness, liveJson));
+    assert(liveJson.canFind("d-live"), liveJson);
+    assert(!checkHealthKind(HealthKind.readiness));
+    assert(throws({ addHealthProbe("d-null-kind", null, HealthKind.all); }));
 }
 
 unittest
