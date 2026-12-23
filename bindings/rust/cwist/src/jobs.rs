@@ -119,6 +119,39 @@ impl<'c> JobQueue<'c> {
         )
     }
 
+    /// Schedules a job to become claimable after `delay`. Returns the
+    /// scheduled job identifier assigned by the backend.
+    pub fn enqueue_delayed(
+        &self,
+        payload: &[u8],
+        job_type: Option<&str>,
+        delay: Duration,
+    ) -> Result<String, Error> {
+        let job_type = opt_cstr(job_type, "job type")?;
+        let mut id_buf = [0u8; 256];
+        // SAFETY: the queue is live; payload and type are copied during the
+        // call; `id_buf` is writable for its length and NUL-terminated on
+        // success.
+        check(
+            unsafe {
+                sys::cwist_job_queue_enqueue_delayed(
+                    self.raw.as_ptr(),
+                    opt_ptr(&job_type),
+                    payload.as_ptr().cast(),
+                    payload.len(),
+                    millis(Some(delay)),
+                    id_buf.as_mut_ptr().cast(),
+                    id_buf.len(),
+                )
+            },
+            "cwist_job_queue_enqueue_delayed",
+        )?;
+        // SAFETY: CWIST NUL-terminates `id_buf` on success.
+        Ok(unsafe { std::ffi::CStr::from_ptr(id_buf.as_ptr().cast()) }
+            .to_string_lossy()
+            .into_owned())
+    }
+
     /// Claims one job, waiting up to `timeout` (zero polls once).
     /// `Ok(None)` when no job appeared in time. A claimed job must be
     /// acknowledged or rejected; dropping it leaves it to be claimed
@@ -151,6 +184,20 @@ impl<'c> JobQueue<'c> {
             "cwist_job_queue_dead_count",
         )?;
         Ok(count)
+    }
+
+    /// Moves up to `max_count` dead-lettered jobs back onto the ready queue
+    /// and returns how many were replayed.
+    pub fn replay_dead(&self, max_count: usize) -> Result<usize, Error> {
+        let mut replayed = 0usize;
+        // SAFETY: the queue is live; `replayed` is writable.
+        check(
+            unsafe {
+                sys::cwist_job_queue_replay_dead(self.raw.as_ptr(), max_count, &mut replayed)
+            },
+            "cwist_job_queue_replay_dead",
+        )?;
+        Ok(replayed)
     }
 }
 
@@ -214,6 +261,21 @@ impl Job<'_> {
         check(
             unsafe { call(job.queue.raw.as_ptr(), job.raw.as_ptr()) },
             op,
+        )
+    }
+
+    /// Refreshes the visibility lease of this in-flight job by `extra`.
+    pub fn extend_lease(&self, extra: Duration) -> Result<(), Error> {
+        // SAFETY: queue and job are live and the job belongs to the queue.
+        check(
+            unsafe {
+                sys::cwist_job_queue_extend_lease(
+                    self.queue.raw.as_ptr(),
+                    self.raw.as_ptr(),
+                    millis(Some(extra)),
+                )
+            },
+            "cwist_job_queue_extend_lease",
         )
     }
 

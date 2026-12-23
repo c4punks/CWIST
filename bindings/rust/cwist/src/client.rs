@@ -58,6 +58,50 @@ impl HttpClient {
         unsafe { sys::cwist_http_client_set_timeout_ms(self.raw.as_ptr(), millis(timeout)) };
     }
 
+    /// The TCP/TLS connection timeout; zero uses the libcurl default.
+    pub fn set_connect_timeout(&mut self, timeout: Duration) {
+        let ms = std::os::raw::c_long::try_from(timeout.as_millis())
+            .unwrap_or(std::os::raw::c_long::MAX);
+        // SAFETY: as above.
+        unsafe { sys::cwist_http_client_set_connect_timeout_ms(self.raw.as_ptr(), ms) };
+    }
+
+    /// Configures an outbound HTTP/HTTPS/SOCKS proxy URL (e.g.
+    /// `"http://127.0.0.1:8080"`), or clears it with `None`.
+    pub fn set_proxy(&mut self, proxy_url: Option<&str>) -> Result<(), Error> {
+        let proxy_url = opt_cstr(proxy_url, "proxy URL")?;
+        // SAFETY: as above; the URL is copied by CWIST.
+        check(
+            unsafe { sys::cwist_http_client_set_proxy(self.raw.as_ptr(), opt_ptr(&proxy_url)) },
+            "cwist_http_client_set_proxy",
+        )
+    }
+
+    /// Configures a client TLS certificate and optional private key for mTLS.
+    ///
+    /// Pass `(None, None)` to clear any configured client certificate. Passing
+    /// `Some(cert)` with `None` is allowed when the PEM file holds both the
+    /// certificate and key; passing `(None, Some(_))` is rejected by CWIST.
+    pub fn set_client_cert(
+        &mut self,
+        cert_path: Option<&str>,
+        key_path: Option<&str>,
+    ) -> Result<(), Error> {
+        let cert_path = opt_cstr(cert_path, "client cert path")?;
+        let key_path = opt_cstr(key_path, "client key path")?;
+        // SAFETY: as above; both paths are copied by CWIST.
+        check(
+            unsafe {
+                sys::cwist_http_client_set_client_cert(
+                    self.raw.as_ptr(),
+                    opt_ptr(&cert_path),
+                    opt_ptr(&key_path),
+                )
+            },
+            "cwist_http_client_set_client_cert",
+        )
+    }
+
     /// Allows `file://` URLs below `root_dir` (they are rejected by
     /// default); `None` disables them again.
     pub fn set_file_root(&mut self, root_dir: Option<&str>) -> Result<(), Error> {

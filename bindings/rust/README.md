@@ -370,9 +370,9 @@ the test binary.
 
 ### Not wrapped
 
-The safe crate calls 780 of the 984 baseline functions.
-`cwist/api-unwrapped.txt` lists the other 204, each with its reason:
-154 are `raw only by design` (allocator and GC internals, the reactor fd
+The safe crate calls 830 of the 984 baseline functions.
+`cwist/api-unwrapped.txt` lists the other 154, each with its reason:
+all 154 are `raw only by design` (allocator and GC internals, the reactor fd
 and timer primitives and io_uring, the accept loops and per-connection
 entry points behind `App::listen`, HTTP/2 flow control and stream
 takeover hooks, the `writer_fast.h` primitives, WebTransport
@@ -381,9 +381,7 @@ session/stream APIs which are not bound by project decision while
 drives raw QUIC datagrams, the lwIP bare-metal port, and
 `cwist_metric_set` and `cwist_metric_observe`, whose `long double`
 parameter Rust cannot pass since `metrics::set` and `metrics::observe`
-call the `_f64` forms), and 50 are new v4.7 additive C APIs with safe
-wrappers pending (callable through `cwist-sys` in the meantime). No entry
-is waiting for a C API change.
+call the `_f64` forms). No entry is waiting for a C API change.
 
 ## Memory
 
