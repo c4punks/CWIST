@@ -108,13 +108,14 @@ $(document).ready(function(){initNavTree('d9/d76/proxy_8h.html','../../'); initR
   <div class="summary">
 <a href="#nested-classes">Classes</a> &#124;
 <a href="#typedef-members">Typedefs</a> &#124;
+<a href="#enum-members">Enumerations</a> &#124;
 <a href="#func-members">Functions</a> &#124;
 <a href="#var-members">Variables</a>  </div>
   <div class="headertitle"><div class="title">proxy.h File Reference</div></div>
 </div><!--header-->
 <div class="contents">
 
-<p>Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams.  
+<p>Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with weighted load balancing and health checks.  
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html">cwist/sys/err/cwist_err.h</a>&gt;</code><br />
 <code>#include &lt;stdbool.h&gt;</code><br />
@@ -124,7 +125,7 @@ Include dependency graph for proxy.h:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d8/dfe/proxy_8h__incl.png" border="0" usemap="#ainclude_2cwist_2net_2proxy_2proxy_8h" alt=""/></div>
 <map name="ainclude_2cwist_2net_2proxy_2proxy_8h" id="ainclude_2cwist_2net_2proxy_2proxy_8h">
-<area shape="rect" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams." alt="" coords="186,5,359,45"/>
+<area shape="rect" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with wei..." alt="" coords="186,5,359,45"/>
 <area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="89,93,232,133"/>
 <area shape="poly" title=" " alt="" coords="249,48,198,87,195,83,246,43"/>
 <area shape="rect" title=" " alt="" coords="235,181,318,207"/>
@@ -143,7 +144,7 @@ This graph shows which files directly or indirectly include this file:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../dd/d28/proxy_8h__dep__incl.png" border="0" usemap="#ainclude_2cwist_2net_2proxy_2proxy_8hdep" alt=""/></div>
 <map name="ainclude_2cwist_2net_2proxy_2proxy_8hdep" id="ainclude_2cwist_2net_2proxy_2proxy_8hdep">
-<area shape="rect" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams." alt="" coords="53,5,227,45"/>
+<area shape="rect" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with wei..." alt="" coords="53,5,227,45"/>
 <area shape="rect" href="../../dc/da0/proxy_8c.html" title="Reverse proxy: rule table, request sanitizing and libcurl upstream." alt="" coords="5,181,163,207"/>
 <area shape="poly" title=" " alt="" coords="93,55,73,73,57,94,53,117,57,141,78,180,73,182,52,142,47,117,52,92,69,69,90,51"/>
 <area shape="rect" href="../../db/d7d/proxy__internal_8h.html" title="Reverse proxy internals exposed to the in&#45;tree unit tests." alt="" coords="66,93,214,133"/>
@@ -164,15 +165,30 @@ Classes</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
+<tr class="memitem:adf5ba395fefcf505b154f32f600a0818" id="r_adf5ba395fefcf505b154f32f600a0818"><td class="memItemLeft" align="right" valign="top">typedef enum <a class="el" href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44e">cwist_proxy_upstream_http</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/d76/proxy_8h.html#adf5ba395fefcf505b154f32f600a0818">cwist_proxy_upstream_http_t</a></td></tr>
+<tr class="memdesc:adf5ba395fefcf505b154f32f600a0818"><td class="mdescLeft">&#160;</td><td class="mdescRight">Upstream HTTP protocol negotiation policy.  <br /></td></tr>
+<tr class="separator:adf5ba395fefcf505b154f32f600a0818"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2cf07cc63269006d2f7e2a1bc4afbbef" id="r_a2cf07cc63269006d2f7e2a1bc4afbbef"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="../../df/dd0/structcwist__proxy__config.html">cwist_proxy_config</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/d76/proxy_8h.html#a2cf07cc63269006d2f7e2a1bc4afbbef">cwist_proxy_config</a></td></tr>
 <tr class="memdesc:a2cf07cc63269006d2f7e2a1bc4afbbef"><td class="mdescLeft">&#160;</td><td class="mdescRight">Process-wide proxy settings, read by <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a>.  <br /></td></tr>
 <tr class="separator:a2cf07cc63269006d2f7e2a1bc4afbbef"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="enum-members" name="enum-members"></a>
+Enumerations</h2></td></tr>
+<tr class="memitem:ac29d08a0ab8234f5204dd1bfb96cb44e" id="r_ac29d08a0ab8234f5204dd1bfb96cb44e"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44e">cwist_proxy_upstream_http</a> { <a class="el" href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44ea7cc6bfbb25c23b71410fe3d81e045dec">CWIST_PROXY_UPSTREAM_HTTP_AUTO</a> = 0
+, <a class="el" href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44ea0fe9b5c6374c10c5ccab93e660c8c6ae">CWIST_PROXY_UPSTREAM_HTTP1_1</a> = 1
+, <a class="el" href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44ea7c6a0518d478f81f249bb1cadbc36023">CWIST_PROXY_UPSTREAM_HTTP2_PRIOR</a> = 2
+ }</td></tr>
+<tr class="memdesc:ac29d08a0ab8234f5204dd1bfb96cb44e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Upstream HTTP protocol negotiation policy.  <a href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44e">More...</a><br /></td></tr>
+<tr class="separator:ac29d08a0ab8234f5204dd1bfb96cb44e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
 <tr class="memitem:a85408303c607698a8ff90e5dcc9917e1" id="r_a85408303c607698a8ff90e5dcc9917e1"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/d76/proxy_8h.html#a85408303c607698a8ff90e5dcc9917e1">cwist_proxy_route</a> (const char *origin, const char *origin_route, const char *target, const char *target_route)</td></tr>
 <tr class="memdesc:a85408303c607698a8ff90e5dcc9917e1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Forward requests for an origin route to a target route.  <br /></td></tr>
 <tr class="separator:a85408303c607698a8ff90e5dcc9917e1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af2993997888601c165bfe5f688200981" id="r_af2993997888601c165bfe5f688200981"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/d76/proxy_8h.html#af2993997888601c165bfe5f688200981">cwist_proxy_route_add_upstream</a> (const char *origin, const char *origin_route, const char *target, const char *target_route, unsigned int weight)</td></tr>
+<tr class="memdesc:af2993997888601c165bfe5f688200981"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register an upstream target (or add another weighted peer) for an origin route.  <br /></td></tr>
+<tr class="separator:af2993997888601c165bfe5f688200981"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af40961421fbd0d940e548415ae607e2c" id="r_af40961421fbd0d940e548415ae607e2c"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/d76/proxy_8h.html#af40961421fbd0d940e548415ae607e2c">cwist_proxy_port_forward</a> (unsigned short origin_port, unsigned short target_port)</td></tr>
 <tr class="memdesc:af40961421fbd0d940e548415ae607e2c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Forward every Host and path on <code>origin_port</code> to 127.0.0.1:<code>target_port</code>.  <br /></td></tr>
 <tr class="separator:af40961421fbd0d940e548415ae607e2c"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -196,7 +212,7 @@ Variables</h2></td></tr>
 <tr class="separator:a3e1bcbabbfb63dde10014452e85e6d1c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
-<div class="textblock"><p>Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams. </p>
+<div class="textblock"><p>Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with weighted load balancing and health checks. </p>
 <p>Rules are registered process-wide, then <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a> builds one front application per origin port and serves them:</p>
 <div class="fragment"><div class="line"><a class="code hl_variable" href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a>.<a class="code hl_variable" href="../../df/dd0/structcwist__proxy__config.html#abb63c12cda2332a6f3836f8d303b03e2">h2_enabled</a> = <span class="keyword">true</span>;</div>
 <div class="line"><a class="code hl_variable" href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a>.<a class="code hl_variable" href="../../df/dd0/structcwist__proxy__config.html#a7953113cbc879fef128604245eb96cd0">h3_enabled</a> = <span class="keyword">true</span>;</div>
@@ -204,13 +220,13 @@ Variables</h2></td></tr>
 <div class="line"><a class="code hl_function" href="../../d9/d76/proxy_8h.html#a85408303c607698a8ff90e5dcc9917e1">cwist_proxy_route</a>(<span class="stringliteral">&quot;http://api.example.com:8080&quot;</span>, <span class="stringliteral">&quot;/api&quot;</span>, <span class="stringliteral">&quot;http://127.0.0.1:3000&quot;</span>, <span class="stringliteral">&quot;/v1&quot;</span>);</div>
 <div class="line"><a class="code hl_function" href="../../d9/d76/proxy_8h.html#af40961421fbd0d940e548415ae607e2c">cwist_proxy_port_forward</a>(8081, 4000);</div>
 <div class="line"><span class="keywordflow">return</span> <a class="code hl_function" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e">cwist_proxy_listen</a>();</div>
-<div class="ttc" id="aproxy_8h_html_a3e1bcbabbfb63dde10014452e85e6d1c"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a></div><div class="ttdeci">cwist_proxy_config cwist_proxy</div><div class="ttdoc">Settings applied by cwist_proxy_listen().</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l00075">proxy.c:75</a></div></div>
-<div class="ttc" id="aproxy_8h_html_a529675f7be66702e5130f28d65ed4d5e"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e">cwist_proxy_listen</a></div><div class="ttdeci">int cwist_proxy_listen(void)</div><div class="ttdoc">Serve every registered origin port until shutdown; blocks.</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l03020">proxy.c:3020</a></div></div>
-<div class="ttc" id="aproxy_8h_html_a85408303c607698a8ff90e5dcc9917e1"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#a85408303c607698a8ff90e5dcc9917e1">cwist_proxy_route</a></div><div class="ttdeci">cwist_error_t cwist_proxy_route(const char *origin, const char *origin_route, const char *target, const char *target_route)</div><div class="ttdoc">Forward requests for an origin route to a target route.</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l00285">proxy.c:285</a></div></div>
-<div class="ttc" id="aproxy_8h_html_af40961421fbd0d940e548415ae607e2c"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#af40961421fbd0d940e548415ae607e2c">cwist_proxy_port_forward</a></div><div class="ttdeci">cwist_error_t cwist_proxy_port_forward(unsigned short origin_port, unsigned short target_port)</div><div class="ttdoc">Forward every Host and path on origin_port to 127.0.0.1:target_port.</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l00296">proxy.c:296</a></div></div>
-<div class="ttc" id="astructcwist__proxy__config_html_a7953113cbc879fef128604245eb96cd0"><div class="ttname"><a href="../../df/dd0/structcwist__proxy__config.html#a7953113cbc879fef128604245eb96cd0">cwist_proxy_config::h3_enabled</a></div><div class="ttdeci">bool h3_enabled</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d76/proxy_8h_source.html#l00074">proxy.h:74</a></div></div>
-<div class="ttc" id="astructcwist__proxy__config_html_a8a654bb3b49b3b2df15aabb29fd3fa82"><div class="ttname"><a href="../../df/dd0/structcwist__proxy__config.html#a8a654bb3b49b3b2df15aabb29fd3fa82">cwist_proxy_config::http_auto_promote</a></div><div class="ttdeci">bool http_auto_promote</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d76/proxy_8h_source.html#l00082">proxy.h:82</a></div></div>
-<div class="ttc" id="astructcwist__proxy__config_html_abb63c12cda2332a6f3836f8d303b03e2"><div class="ttname"><a href="../../df/dd0/structcwist__proxy__config.html#abb63c12cda2332a6f3836f8d303b03e2">cwist_proxy_config::h2_enabled</a></div><div class="ttdeci">bool h2_enabled</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d76/proxy_8h_source.html#l00072">proxy.h:72</a></div></div>
+<div class="ttc" id="aproxy_8h_html_a3e1bcbabbfb63dde10014452e85e6d1c"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a></div><div class="ttdeci">cwist_proxy_config cwist_proxy</div><div class="ttdoc">Settings applied by cwist_proxy_listen().</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l00085">proxy.c:85</a></div></div>
+<div class="ttc" id="aproxy_8h_html_a529675f7be66702e5130f28d65ed4d5e"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e">cwist_proxy_listen</a></div><div class="ttdeci">int cwist_proxy_listen(void)</div><div class="ttdoc">Serve every registered origin port until shutdown; blocks.</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l03592">proxy.c:3592</a></div></div>
+<div class="ttc" id="aproxy_8h_html_a85408303c607698a8ff90e5dcc9917e1"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#a85408303c607698a8ff90e5dcc9917e1">cwist_proxy_route</a></div><div class="ttdeci">cwist_error_t cwist_proxy_route(const char *origin, const char *origin_route, const char *target, const char *target_route)</div><div class="ttdoc">Forward requests for an origin route to a target route.</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l00377">proxy.c:377</a></div></div>
+<div class="ttc" id="aproxy_8h_html_af40961421fbd0d940e548415ae607e2c"><div class="ttname"><a href="../../d9/d76/proxy_8h.html#af40961421fbd0d940e548415ae607e2c">cwist_proxy_port_forward</a></div><div class="ttdeci">cwist_error_t cwist_proxy_port_forward(unsigned short origin_port, unsigned short target_port)</div><div class="ttdoc">Forward every Host and path on origin_port to 127.0.0.1:target_port.</div><div class="ttdef"><b>Definition</b> <a href="../../dc/da0/proxy_8c_source.html#l00400">proxy.c:400</a></div></div>
+<div class="ttc" id="astructcwist__proxy__config_html_a7953113cbc879fef128604245eb96cd0"><div class="ttname"><a href="../../df/dd0/structcwist__proxy__config.html#a7953113cbc879fef128604245eb96cd0">cwist_proxy_config::h3_enabled</a></div><div class="ttdeci">bool h3_enabled</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d76/proxy_8h_source.html#l00088">proxy.h:88</a></div></div>
+<div class="ttc" id="astructcwist__proxy__config_html_a8a654bb3b49b3b2df15aabb29fd3fa82"><div class="ttname"><a href="../../df/dd0/structcwist__proxy__config.html#a8a654bb3b49b3b2df15aabb29fd3fa82">cwist_proxy_config::http_auto_promote</a></div><div class="ttdeci">bool http_auto_promote</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d76/proxy_8h_source.html#l00096">proxy.h:96</a></div></div>
+<div class="ttc" id="astructcwist__proxy__config_html_abb63c12cda2332a6f3836f8d303b03e2"><div class="ttname"><a href="../../df/dd0/structcwist__proxy__config.html#abb63c12cda2332a6f3836f8d303b03e2">cwist_proxy_config::h2_enabled</a></div><div class="ttdeci">bool h2_enabled</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d76/proxy_8h_source.html#l00086">proxy.h:86</a></div></div>
 </div><!-- fragment --><p>Security defaults (not configurable in this version):</p><ul>
 <li>The upstream comes only from a registered rule, never from the request.</li>
 <li>Requests are parsed and re-serialized; raw bytes are never forwarded. Header names must be tokens and values must not contain CR, LF or NUL, whichever protocol they arrived on.</li>
@@ -220,7 +236,7 @@ Variables</h2></td></tr>
 <li>Upstream redirects are returned to the client, never followed, and upstream TLS certificates are verified.</li>
 </ul>
 <p>Every front protocol (HTTP/1.1, h2, HTTP/3) is forwarded off the serving thread through <a class="el" href="../../de/d91/async_8h.html#aa7497b55c03864f9357f57a4d8a3a4a9" title="Defer the response for the current request.">cwist_async_defer()</a>; the QUIC engine keeps serving other streams while an upstream answers.</p>
-<p>On HTTP/1.1 fronts (cleartext and TLS), response headers and body chunks stream to the client as they arrive from the upstream (bounded by <a class="el" href="../../df/dd0/structcwist__proxy__config.html#affdde68fa29ae9cb9b8d21e63b538654">cwist_proxy_config::max_response_bytes</a>); HTTP/2 and HTTP/3 fronts assemble the response on the worker before handing it to the connection thread. WebSocket upgrades and CONNECT tunnels pass through as raw byte relays on cleartext HTTP/1.1 fronts (and return 501 on TLS/HTTP-2/HTTP-3 fronts). A CONNECT target must be authority-form "host:port" matching Host (RFC 9110 section 9.3.6), and a tunnel is opened only when the matching rule covers the whole upstream: origin route "/" mapped to target route "/". A rule limited to a path prefix answers 403 without dialing. A WebSocket relay starts only after the upstream answered 101 with a Sec-WebSocket-Accept matching the client's key (RFC 6455 section 4.1); any other answer reaches the client as a normal response and the connection is closed. Raw TCP and UDP rules provide transport-level forwarding for protocols such as Redis, NATS, Memcached, DNS, NTP and Syslog. </p>
+<p>On HTTP/1.1 fronts (cleartext and TLS), response headers and body chunks stream to the client as they arrive from the upstream (bounded by <a class="el" href="../../df/dd0/structcwist__proxy__config.html#affdde68fa29ae9cb9b8d21e63b538654">cwist_proxy_config::max_response_bytes</a>); HTTP/2 and HTTP/3 fronts assemble the response on the worker before handing it to the connection thread. WebSocket upgrades and CONNECT tunnels pass through as raw byte relays on HTTP/1.1 fronts (cleartext and TLS) and return 501 on HTTP/2 and HTTP/3 fronts. A CONNECT target must be authority-form "host:port" matching Host (RFC 9110 section 9.3.6), and a tunnel is opened only when the matching rule covers the whole upstream: origin route "/" mapped to target route "/". A rule limited to a path prefix answers 403 without dialing. A WebSocket relay starts only after the upstream answered 101 with a Sec-WebSocket-Accept matching the client's key (RFC 6455 section 4.1); any other answer reaches the client as a normal response and the connection is closed. Raw TCP and UDP rules provide transport-level forwarding for protocols such as Redis, NATS, Memcached, DNS, NTP and Syslog. </p>
 
 <p class="definition">Definition in file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 </div><h2 class="groupheader">Typedef Documentation</h2>
@@ -238,6 +254,49 @@ Variables</h2></td></tr>
 
 <p>Process-wide proxy settings, read by <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a>. </p>
 <p>Change fields before <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a>; later changes are not applied. </p>
+
+</div>
+</div>
+<a id="adf5ba395fefcf505b154f32f600a0818" name="adf5ba395fefcf505b154f32f600a0818"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#adf5ba395fefcf505b154f32f600a0818">&#9670;&#160;</a></span>cwist_proxy_upstream_http_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef enum <a class="el" href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44e">cwist_proxy_upstream_http</a> <a class="el" href="../../d9/d76/proxy_8h.html#adf5ba395fefcf505b154f32f600a0818">cwist_proxy_upstream_http_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Upstream HTTP protocol negotiation policy. </p>
+
+</div>
+</div>
+<h2 class="groupheader">Enumeration Type Documentation</h2>
+<a id="ac29d08a0ab8234f5204dd1bfb96cb44e" name="ac29d08a0ab8234f5204dd1bfb96cb44e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac29d08a0ab8234f5204dd1bfb96cb44e">&#9670;&#160;</a></span>cwist_proxy_upstream_http</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="../../d9/d76/proxy_8h.html#ac29d08a0ab8234f5204dd1bfb96cb44e">cwist_proxy_upstream_http</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Upstream HTTP protocol negotiation policy. </p>
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="ac29d08a0ab8234f5204dd1bfb96cb44ea7cc6bfbb25c23b71410fe3d81e045dec" name="ac29d08a0ab8234f5204dd1bfb96cb44ea7cc6bfbb25c23b71410fe3d81e045dec"></a>CWIST_PROXY_UPSTREAM_HTTP_AUTO&#160;</td><td class="fielddoc"><p>Negotiate HTTP/2 via ALPN for <a href="https://">https://</a> upstreams (falling back to HTTP/1.1 when unsupported); use HTTP/1.1 for <a href="http://">http://</a> upstreams. </p>
+</td></tr>
+<tr><td class="fieldname"><a id="ac29d08a0ab8234f5204dd1bfb96cb44ea0fe9b5c6374c10c5ccab93e660c8c6ae" name="ac29d08a0ab8234f5204dd1bfb96cb44ea0fe9b5c6374c10c5ccab93e660c8c6ae"></a>CWIST_PROXY_UPSTREAM_HTTP1_1&#160;</td><td class="fielddoc"><p>Force HTTP/1.1 for all upstreams. </p>
+</td></tr>
+<tr><td class="fieldname"><a id="ac29d08a0ab8234f5204dd1bfb96cb44ea7c6a0518d478f81f249bb1cadbc36023" name="ac29d08a0ab8234f5204dd1bfb96cb44ea7c6a0518d478f81f249bb1cadbc36023"></a>CWIST_PROXY_UPSTREAM_HTTP2_PRIOR&#160;</td><td class="fielddoc"><p>Use HTTP/2 prior knowledge (h2c on <a href="http://">http://</a>, h2 on <a href="https://">https://</a>). </p>
+</td></tr>
+</table>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00069">69</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -261,9 +320,9 @@ Variables</h2></td></tr>
 <p>Serve every registered origin port until shutdown; blocks. </p>
 <p>One HTTP port is served by <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a> (reactor or classic pool, per CWIST_C1M_MODE); several HTTP ports share <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#af417e8a4adedf99834351f8a4fcaacad" title="Start one app facade across a public port and counted backend port list.">cwist_app_multiport()</a>. Raw TCP and UDP rules run alongside HTTP rules and may also be used without HTTP rules. </p><dl class="section return"><dt>Returns</dt><dd>0 after a graceful shutdown, -1 when nothing is registered or the listeners could not start. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l03020">3020</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l03592">3592</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d76/proxy_8h_source.html#l00084">cwist_proxy_config::cert_path</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l02344">cwist_app_destroy()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l04367">cwist_app_internal_set_fallback()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l07516">cwist_app_listen()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#af417e8a4adedf99834351f8a4fcaacad">cwist_app_multiport()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ac49c20a83e772eb2043b5e9562376999">cwist_create_multiport_from_array()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00019">cwist_curl_global_acquire()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00036">cwist_curl_global_release()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a17cdd1726dda152b71012f8b45e2c25e">cwist_multiport_get_app()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00891">CWIST_MULTIPORT_MAX_PORTS</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00734">cwist_proxy_transport_count()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00741">cwist_proxy_transport_start()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00772">cwist_proxy_transport_stop()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00184">cwist_shutdown_install_handlers()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00208">cwist_shutdown_restore_handlers()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00189">cwist_app::port</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d76/proxy_8h_source.html#l00098">cwist_proxy_config::cert_path</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l02344">cwist_app_destroy()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l04367">cwist_app_internal_set_fallback()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l07516">cwist_app_listen()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#af417e8a4adedf99834351f8a4fcaacad">cwist_app_multiport()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ac49c20a83e772eb2043b5e9562376999">cwist_create_multiport_from_array()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00019">cwist_curl_global_acquire()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00036">cwist_curl_global_release()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a17cdd1726dda152b71012f8b45e2c25e">cwist_multiport_get_app()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00891">CWIST_MULTIPORT_MAX_PORTS</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00734">cwist_proxy_transport_count()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00741">cwist_proxy_transport_start()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00772">cwist_proxy_transport_stop()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00184">cwist_shutdown_install_handlers()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00208">cwist_shutdown_restore_handlers()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00189">cwist_app::port</a>.</p>
 
 </div>
 </div>
@@ -296,7 +355,7 @@ Variables</h2></td></tr>
 <p>Forward every Host and path on <code>origin_port</code> to 127.0.0.1:<code>target_port</code>. </p>
 <p>The one rule that ignores the Host header: use it for a plain port-to-port hop. A <a class="el" href="../../d9/d76/proxy_8h.html#a85408303c607698a8ff90e5dcc9917e1" title="Forward requests for an origin route to a target route.">cwist_proxy_route()</a> origin on the same port takes precedence over it at equal prefix length. The port is TLS when the named origins are <a href="https://">https://</a> or, with no named origins, when a certificate is configured. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00296">296</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00400">400</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -319,9 +378,9 @@ Variables</h2></td></tr>
 <p>Drop every rule and restore the default cwist_proxy settings. </p>
 <p>Must not run while <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a> is serving. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l03132">3132</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l03706">3706</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00075">cwist_proxy</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00800">cwist_proxy_transport_reset()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l00061">PROXY_DEFAULTS</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00085">cwist_proxy</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00800">cwist_proxy_transport_reset()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l00066">PROXY_DEFAULTS</a>.</p>
 
 </div>
 </div>
@@ -376,7 +435,69 @@ Variables</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>err_i16 0 on success; -1 on invalid arguments, a duplicate rule, an <a href="http://">http://</a> and <a href="https://">https://</a> origin on the same port, allocation failure, or after <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a> has started.</dd></dl>
 <p>The longest matching origin_route wins; an origin that matches but has no matching route answers 404. All origins currently share one scheme: the listeners are either all TLS or all cleartext. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00285">285</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00377">377</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+
+</div>
+</div>
+<a id="af2993997888601c165bfe5f688200981" name="af2993997888601c165bfe5f688200981"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af2993997888601c165bfe5f688200981">&#9670;&#160;</a></span>cwist_proxy_route_add_upstream()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_proxy_route_add_upstream </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>origin</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>origin_route</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>target</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>target_route</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">unsigned int&#160;</td>
+          <td class="paramname"><em>weight</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Register an upstream target (or add another weighted peer) for an origin route. </p>
+<p>Unlike <a class="el" href="../../d9/d76/proxy_8h.html#a85408303c607698a8ff90e5dcc9917e1" title="Forward requests for an origin route to a target route.">cwist_proxy_route()</a>, calling this multiple times for the same (origin, origin_route) appends another upstream backend to the route's load-balancer pool instead of failing with a duplicate-rule error. Requests are distributed across healthy upstreams using weighted round-robin; failed upstreams are marked unhealthy for cwist_proxy.health_cooldown_ms and requests fail over to healthy peers.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">origin</td><td>Origin URL (same rules as <a class="el" href="../../d9/d76/proxy_8h.html#a85408303c607698a8ff90e5dcc9917e1" title="Forward requests for an origin route to a target route.">cwist_proxy_route()</a>). </td></tr>
+    <tr><td class="paramname">origin_route</td><td>Origin path prefix. </td></tr>
+    <tr><td class="paramname">target</td><td>Upstream authority ("http://host:port", "https://host:port", or "host:port"). </td></tr>
+    <tr><td class="paramname">target_route</td><td>Target path prefix. </td></tr>
+    <tr><td class="paramname">weight</td><td>Relative selection weight (&gt;= 1; 0 defaults to 1; max 10000). </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>err_i16 0 on success; -1 on invalid arguments, scheme mismatch on the port, allocation failure, or after <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a> has started. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00388">388</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -424,7 +545,7 @@ Variables</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>err_i16 0 on success; -1 on invalid arguments, a duplicate listener, allocation failure, or after <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a> has started. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00319">319</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00423">423</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d1/de2/transport__internal_8h_source.html#l00008">CWIST_PROXY_TRANSPORT_TCP</a>.</p>
 
@@ -474,7 +595,7 @@ Variables</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>err_i16 0 on success; -1 on invalid arguments, a duplicate listener, allocation failure, or after <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a> has started. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00325">325</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00429">429</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d1/de2/transport__internal_8h_source.html#l00009">CWIST_PROXY_TRANSPORT_UDP</a>.</p>
 
@@ -503,9 +624,9 @@ Variables</h2></td></tr>
 
 <p>Settings applied by <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00075">75</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00085">85</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l03132">cwist_proxy_reset()</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00741">cwist_proxy_transport_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l03706">cwist_proxy_reset()</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00741">cwist_proxy_transport_start()</a>.</p>
 
 </div>
 </div>

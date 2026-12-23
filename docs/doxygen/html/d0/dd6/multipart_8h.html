@@ -107,6 +107,7 @@ $(document).ready(function(){initNavTree('d0/dd6/multipart_8h.html','../../'); i
 <div class="header">
   <div class="summary">
 <a href="#nested-classes">Classes</a> &#124;
+<a href="#define-members">Macros</a> &#124;
 <a href="#typedef-members">Typedefs</a> &#124;
 <a href="#func-members">Functions</a>  </div>
   <div class="headertitle"><div class="title">multipart.h File Reference</div></div>
@@ -149,6 +150,21 @@ Classes</h2></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/dd4/structcwist__multipart__result.html">cwist_multipart_result</a></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d8/d24/structcwist__multipart__part__meta.html">cwist_multipart_part_meta</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Metadata for a single part delivered to on_part_begin().  <a href="../../d8/d24/structcwist__multipart__part__meta.html#details">More...</a><br /></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/d2a/structcwist__multipart__stream__callbacks.html">cwist_multipart_stream_callbacks</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Callback table for the incremental streaming multipart/form-data parser.  <a href="../../d5/d2a/structcwist__multipart__stream__callbacks.html#details">More...</a><br /></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="define-members" name="define-members"></a>
+Macros</h2></td></tr>
+<tr class="memitem:ad4ffbddd244a235d12488ba461404f76" id="r_ad4ffbddd244a235d12488ba461404f76"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#ad4ffbddd244a235d12488ba461404f76">CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS</a>&#160;&#160;&#160;16384u</td></tr>
+<tr class="memdesc:ad4ffbddd244a235d12488ba461404f76"><td class="mdescLeft">&#160;</td><td class="mdescRight">Default maximum total header bytes allowed per part in the streaming parser (16 KiB).  <br /></td></tr>
+<tr class="separator:ad4ffbddd244a235d12488ba461404f76"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab4e4967cf7d161400903daaf075c69d4" id="r_ab4e4967cf7d161400903daaf075c69d4"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#ab4e4967cf7d161400903daaf075c69d4">CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS</a>&#160;&#160;&#160;1024u</td></tr>
+<tr class="memdesc:ab4e4967cf7d161400903daaf075c69d4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Default maximum number of parts allowed in the streaming parser.  <br /></td></tr>
+<tr class="separator:ab4e4967cf7d161400903daaf075c69d4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
@@ -156,6 +172,15 @@ Typedefs</h2></td></tr>
 <tr class="separator:a371ca74b09e7442380666042ade23875"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a9918e5caa3ddd384372149c38ae920ce" id="r_a9918e5caa3ddd384372149c38ae920ce"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="../../d3/dd4/structcwist__multipart__result.html">cwist_multipart_result</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a9918e5caa3ddd384372149c38ae920ce">cwist_multipart_result</a></td></tr>
 <tr class="separator:a9918e5caa3ddd384372149c38ae920ce"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a4e4ef5149a1f1b9cf6cce4827157f3ea" id="r_a4e4ef5149a1f1b9cf6cce4827157f3ea"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="../../d8/d24/structcwist__multipart__part__meta.html">cwist_multipart_part_meta</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a4e4ef5149a1f1b9cf6cce4827157f3ea">cwist_multipart_part_meta_t</a></td></tr>
+<tr class="memdesc:a4e4ef5149a1f1b9cf6cce4827157f3ea"><td class="mdescLeft">&#160;</td><td class="mdescRight">Metadata for a single part delivered to on_part_begin().  <br /></td></tr>
+<tr class="separator:a4e4ef5149a1f1b9cf6cce4827157f3ea"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab647b20a9dbe870ab24067a1fe8ef756" id="r_ab647b20a9dbe870ab24067a1fe8ef756"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="../../d5/d2a/structcwist__multipart__stream__callbacks.html">cwist_multipart_stream_callbacks</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#ab647b20a9dbe870ab24067a1fe8ef756">cwist_multipart_stream_callbacks_t</a></td></tr>
+<tr class="memdesc:ab647b20a9dbe870ab24067a1fe8ef756"><td class="mdescLeft">&#160;</td><td class="mdescRight">Callback table for the incremental streaming multipart/form-data parser.  <br /></td></tr>
+<tr class="separator:ab647b20a9dbe870ab24067a1fe8ef756"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a572e2b18d4edacfb21f74ffe6d96d883" id="r_a572e2b18d4edacfb21f74ffe6d96d883"><td class="memItemLeft" align="right" valign="top">typedef struct cwist_multipart_stream&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a></td></tr>
+<tr class="memdesc:a572e2b18d4edacfb21f74ffe6d96d883"><td class="mdescLeft">&#160;</td><td class="mdescRight">Opaque handle for an incremental streaming multipart/form-data parser.  <br /></td></tr>
+<tr class="separator:a572e2b18d4edacfb21f74ffe6d96d883"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -168,12 +193,61 @@ Functions</h2></td></tr>
 <tr class="memitem:a300a26bea890db4715752e2ac2cea9a7" id="r_a300a26bea890db4715752e2ac2cea9a7"><td class="memItemLeft" align="right" valign="top">char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a300a26bea890db4715752e2ac2cea9a7">cwist_multipart_extract_boundary</a> (const char *content_type)</td></tr>
 <tr class="memdesc:a300a26bea890db4715752e2ac2cea9a7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Extract the boundary string from a Content-Type header value.  <br /></td></tr>
 <tr class="separator:a300a26bea890db4715752e2ac2cea9a7"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a44a4c487d54e7b45c4eadbfcfc3fadd2" id="r_a44a4c487d54e7b45c4eadbfcfc3fadd2"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a44a4c487d54e7b45c4eadbfcfc3fadd2">cwist_multipart_stream_create</a> (const char *content_type, const <a class="el" href="../../d0/dd6/multipart_8h.html#ab647b20a9dbe870ab24067a1fe8ef756">cwist_multipart_stream_callbacks_t</a> *cbs, void *user_ctx, size_t max_part_headers_bytes, size_t max_parts)</td></tr>
+<tr class="memdesc:a44a4c487d54e7b45c4eadbfcfc3fadd2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Create a streaming multipart/form-data parser.  <br /></td></tr>
+<tr class="separator:a44a4c487d54e7b45c4eadbfcfc3fadd2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a627a16e267fbee3bacaf6aebb34680f9" id="r_a627a16e267fbee3bacaf6aebb34680f9"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a627a16e267fbee3bacaf6aebb34680f9">cwist_multipart_stream_feed</a> (<a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> *s, const char *chunk, size_t len)</td></tr>
+<tr class="memdesc:a627a16e267fbee3bacaf6aebb34680f9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Feed a chunk of raw request body bytes into the streaming parser.  <br /></td></tr>
+<tr class="separator:a627a16e267fbee3bacaf6aebb34680f9"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a2e47963fbcb534b84517a1e75474e635" id="r_a2e47963fbcb534b84517a1e75474e635"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a2e47963fbcb534b84517a1e75474e635">cwist_multipart_stream_finish</a> (<a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> *s)</td></tr>
+<tr class="memdesc:a2e47963fbcb534b84517a1e75474e635"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finalize the streaming parser after all body bytes have been fed.  <br /></td></tr>
+<tr class="separator:a2e47963fbcb534b84517a1e75474e635"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3e518569356cc8ebe1da231eea49d21d" id="r_a3e518569356cc8ebe1da231eea49d21d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dd6/multipart_8h.html#a3e518569356cc8ebe1da231eea49d21d">cwist_multipart_stream_destroy</a> (<a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> *s)</td></tr>
+<tr class="memdesc:a3e518569356cc8ebe1da231eea49d21d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Destroy a streaming multipart parser and release all owned memory.  <br /></td></tr>
+<tr class="separator:a3e518569356cc8ebe1da231eea49d21d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>RFC 7578 multipart/form-data parser. </p>
 
 <p class="definition">Definition in file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
-</div><h2 class="groupheader">Typedef Documentation</h2>
+</div><h2 class="groupheader">Macro Definition Documentation</h2>
+<a id="ad4ffbddd244a235d12488ba461404f76" name="ad4ffbddd244a235d12488ba461404f76"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad4ffbddd244a235d12488ba461404f76">&#9670;&#160;</a></span>CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS&#160;&#160;&#160;16384u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Default maximum total header bytes allowed per part in the streaming parser (16 KiB). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00056">56</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
+
+</div>
+</div>
+<a id="ab4e4967cf7d161400903daaf075c69d4" name="ab4e4967cf7d161400903daaf075c69d4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab4e4967cf7d161400903daaf075c69d4">&#9670;&#160;</a></span>CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS&#160;&#160;&#160;1024u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Default maximum number of parts allowed in the streaming parser. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00061">61</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
+
+</div>
+</div>
+<h2 class="groupheader">Typedef Documentation</h2>
 <a id="a371ca74b09e7442380666042ade23875" name="a371ca74b09e7442380666042ade23875"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a371ca74b09e7442380666042ade23875">&#9670;&#160;</a></span>cwist_multipart_field</h2>
 
@@ -188,6 +262,23 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a4e4ef5149a1f1b9cf6cce4827157f3ea" name="a4e4ef5149a1f1b9cf6cce4827157f3ea"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4e4ef5149a1f1b9cf6cce4827157f3ea">&#9670;&#160;</a></span>cwist_multipart_part_meta_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct <a class="el" href="../../d8/d24/structcwist__multipart__part__meta.html">cwist_multipart_part_meta</a> <a class="el" href="../../d0/dd6/multipart_8h.html#a4e4ef5149a1f1b9cf6cce4827157f3ea">cwist_multipart_part_meta_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Metadata for a single part delivered to on_part_begin(). </p>
+<p>All strings are NUL-terminated and valid for the duration of the on_part_begin() callback; callers needing them afterward must copy them. </p>
+
+</div>
+</div>
 <a id="a9918e5caa3ddd384372149c38ae920ce" name="a9918e5caa3ddd384372149c38ae920ce"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a9918e5caa3ddd384372149c38ae920ce">&#9670;&#160;</a></span>cwist_multipart_result</h2>
 
@@ -199,6 +290,41 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<a id="ab647b20a9dbe870ab24067a1fe8ef756" name="ab647b20a9dbe870ab24067a1fe8ef756"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab647b20a9dbe870ab24067a1fe8ef756">&#9670;&#160;</a></span>cwist_multipart_stream_callbacks_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct <a class="el" href="../../d5/d2a/structcwist__multipart__stream__callbacks.html">cwist_multipart_stream_callbacks</a> <a class="el" href="../../d0/dd6/multipart_8h.html#ab647b20a9dbe870ab24067a1fe8ef756">cwist_multipart_stream_callbacks_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Callback table for the incremental streaming multipart/form-data parser. </p>
+<p>Returning a non-zero value from any callback immediately aborts parsing and causes <a class="el" href="../../d0/dd6/multipart_8h.html#a627a16e267fbee3bacaf6aebb34680f9" title="Feed a chunk of raw request body bytes into the streaming parser.">cwist_multipart_stream_feed()</a> to return -1. Any callback may be NULL. </p>
+
+</div>
+</div>
+<a id="a572e2b18d4edacfb21f74ffe6d96d883" name="a572e2b18d4edacfb21f74ffe6d96d883"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a572e2b18d4edacfb21f74ffe6d96d883">&#9670;&#160;</a></span>cwist_multipart_stream_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct cwist_multipart_stream <a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Opaque handle for an incremental streaming multipart/form-data parser. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00090">90</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
 
 </div>
 </div>
@@ -237,9 +363,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated NUL-terminated boundary string (caller frees with cwist_free), or NULL if no boundary parameter is present or allocation failed. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l00703">703</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l00704">704</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d3/d79/multipart_8c_source.html#l00963">cwist_multipart_stream_create()</a>.</p>
 
 </div>
 </div>
@@ -297,9 +425,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated <a class="el" href="../../d3/dd4/structcwist__multipart__result.html">cwist_multipart_result</a> on success (caller owns it, release with cwist_multipart_result_destroy), NULL on invalid arguments, malformed input, or allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l00598">598</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l00599">599</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00676">cwist_multipart_result_destroy()</a>, <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00190">CWIST_SCRATCH_DEFER</a>, and <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00021">cwist_multipart_result::fields</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00677">cwist_multipart_result_destroy()</a>, <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00190">CWIST_SCRATCH_DEFER</a>, and <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00021">cwist_multipart_result::fields</a>.</p>
 
 </div>
 </div>
@@ -335,11 +463,188 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l00676">676</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l00677">677</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00014">cwist_multipart_field::content_type</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00015">cwist_multipart_field::data</a>, <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00021">cwist_multipart_result::fields</a>, <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00013">cwist_multipart_field::filename</a>, <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00012">cwist_multipart_field::name</a>, and <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00017">cwist_multipart_field::next</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/d79/multipart_8c_source.html#l00598">cwist_multipart_parse()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/d79/multipart_8c_source.html#l00599">cwist_multipart_parse()</a>.</p>
+
+</div>
+</div>
+<a id="a44a4c487d54e7b45c4eadbfcfc3fadd2" name="a44a4c487d54e7b45c4eadbfcfc3fadd2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a44a4c487d54e7b45c4eadbfcfc3fadd2">&#9670;&#160;</a></span>cwist_multipart_stream_create()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> * cwist_multipart_stream_create </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>content_type</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../d0/dd6/multipart_8h.html#ab647b20a9dbe870ab24067a1fe8ef756">cwist_multipart_stream_callbacks_t</a> *&#160;</td>
+          <td class="paramname"><em>cbs</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>user_ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>max_part_headers_bytes</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>max_parts</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Create a streaming multipart/form-data parser. </p>
+<p>Extracts and validates the boundary parameter from <code>content_type</code> without buffering the upload body in memory.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">content_type</td><td>HTTP Content-Type header value (e.g. "multipart/form-data; boundary=..."). </td></tr>
+    <tr><td class="paramname">cbs</td><td>Callback table (copied internally; may be NULL). </td></tr>
+    <tr><td class="paramname">user_ctx</td><td>Opaque pointer forwarded to every callback. </td></tr>
+    <tr><td class="paramname">max_part_headers_bytes</td><td>Maximum total header bytes per part (0 uses CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS). </td></tr>
+    <tr><td class="paramname">max_parts</td><td>Maximum number of parts in the stream (0 uses CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS). </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Newly allocated stream parser, or NULL on invalid Content-Type or allocation failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l00963">963</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00544">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00795">cwist_gc_scope_disown()</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00704">cwist_multipart_extract_boundary()</a>, <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00056">CWIST_MULTIPART_STREAM_DEFAULT_MAX_HEADERS</a>, <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00061">CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS</a>, and <a class="el" href="../../d3/d79/multipart_8c_source.html#l00770">MP_S_PREAMBLE</a>.</p>
+
+</div>
+</div>
+<a id="a3e518569356cc8ebe1da231eea49d21d" name="a3e518569356cc8ebe1da231eea49d21d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3e518569356cc8ebe1da231eea49d21d">&#9670;&#160;</a></span>cwist_multipart_stream_destroy()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_multipart_stream_destroy </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> *&#160;</td>
+          <td class="paramname"><em>s</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Destroy a streaming multipart parser and release all owned memory. </p>
+<p>Safe to call with NULL.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">s</td><td>Stream parser handle. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l01297">1297</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
+
+</div>
+</div>
+<a id="a627a16e267fbee3bacaf6aebb34680f9" name="a627a16e267fbee3bacaf6aebb34680f9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a627a16e267fbee3bacaf6aebb34680f9">&#9670;&#160;</a></span>cwist_multipart_stream_feed()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_multipart_stream_feed </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> *&#160;</td>
+          <td class="paramname"><em>s</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>chunk</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>len</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Feed a chunk of raw request body bytes into the streaming parser. </p>
+<p>Safe across arbitrary chunk boundaries (including 1-byte chunks, split boundaries/headers, and binary payloads containing NUL bytes).</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">s</td><td>Stream parser handle. </td></tr>
+    <tr><td class="paramname">chunk</td><td>Pointer to chunk bytes (may be NULL only when <code>len</code> == 0). </td></tr>
+    <tr><td class="paramname">len</td><td>Number of bytes in <code>chunk</code>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>0 on success, -1 on parse error, limit exceeded, or callback abort. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l01019">1019</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/d79/multipart_8c_source.html#l00782">MP_AFTER_CR</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00780">MP_AFTER_DASH</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00781">MP_AFTER_PAD</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00779">MP_AFTER_START</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00774">MP_S_DATA_AFTER_BOUNDARY</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00775">MP_S_EPILOGUE</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00772">MP_S_HEADER</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00773">MP_S_PART_DATA</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00770">MP_S_PREAMBLE</a>, <a class="el" href="../../d3/d79/multipart_8c_source.html#l00771">MP_S_PREAMBLE_AFTER_BOUNDARY</a>, and <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00070">cwist_multipart_part_meta::name</a>.</p>
+
+</div>
+</div>
+<a id="a2e47963fbcb534b84517a1e75474e635" name="a2e47963fbcb534b84517a1e75474e635"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2e47963fbcb534b84517a1e75474e635">&#9670;&#160;</a></span>cwist_multipart_stream_finish()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_multipart_stream_finish </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d0/dd6/multipart_8h.html#a572e2b18d4edacfb21f74ffe6d96d883">cwist_multipart_stream_t</a> *&#160;</td>
+          <td class="paramname"><em>s</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Finalize the streaming parser after all body bytes have been fed. </p>
+<p>Verifies that the closing delimiter ("--boundary--") was reached cleanly.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">s</td><td>Stream parser handle. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>0 if the stream reached its closing delimiter without error, -1 otherwise. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d79/multipart_8c_source.html#l01292">1292</a> of file <a class="el" href="../../d3/d79/multipart_8c_source.html">multipart.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/d79/multipart_8c_source.html#l00775">MP_S_EPILOGUE</a>.</p>
 
 </div>
 </div>

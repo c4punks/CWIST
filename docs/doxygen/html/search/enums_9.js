@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['ws_5fattach_5farm_5ft_0',['ws_attach_arm_t',['../d4/d57/websocket__async_8c.html#ab8d35d285deec11e1b2d51b1b00505a6',1,'websocket_async.c']]]
+  ['reactor_5fslot_5fstate_5ft_0',['reactor_slot_state_t',['../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69',1,'reactor.c']]]
 ];

@@ -6,8 +6,8 @@ var indexSectionsWithContent =
   3: "_bcghmqsw",
   4: "abcdefghijklmnopqrstuvw",
   5: "abceghjnopqrstw",
-  6: "acfgjlqrtw",
-  7: "acefghjlpqrtw",
+  6: "acfghjlmqrstw",
+  7: "acefghjlmpqrstw",
   8: "_abcdeghijklmopqrstuw",
   9: "01235abcdefghijklmnopqrstuvwz가감개검게계공교구규기데동드라런레로를리릴링마만멀메명모무문미및바방배백버베벤보복블비빌사상서설세소순스시실아않알암앱에엔연예옵원웨웹응이인자작재적절정지참캐컴코쿠쿼큐클키타테템튜티파포풀프필한핫핸현협호확회후히"
 };

@@ -1,6 +1,4 @@
 var searchData=
 [
-  ['template_5ftag_5fkind_0',['template_tag_kind',['../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1',1,'template.c']]],
-  ['tmpl_5fcmp_5fop_1',['tmpl_cmp_op',['../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48a',1,'template.c']]],
-  ['tmpl_5fval_5fkind_2',['tmpl_val_kind',['../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26',1,'template.c']]]
+  ['quic_5fnet_5fquality_5ft_0',['quic_net_quality_t',['../df/db2/quic__flow__control_8h.html#a679861111c848ea4d3f6973bf8fd128e',1,'quic_flow_control.h']]]
 ];

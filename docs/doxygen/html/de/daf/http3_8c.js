@@ -1,6 +1,7 @@
 var http3_8c =
 [
     [ "_POSIX_C_SOURCE", "de/daf/http3_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
+    [ "CWIST_HTTP3_SSE_MAX_BUF", "de/daf/http3_8c.html#abc4ab260c3de9918a90f353dd0fe2a08", null ],
     [ "H3_APPLY_INTERNAL", "de/daf/http3_8c.html#a64cb42bdd370763f701fd0d9aae07ef0", null ],
     [ "H3_APPLY_MALFORMED", "de/daf/http3_8c.html#ab0ed7ea83433826e930904cd83c87cb2", null ],
     [ "H3_ASYNC_CLOSED", "de/daf/http3_8c.html#a336dda22902d860eb503b468ffe5922a", null ],
@@ -48,6 +49,10 @@ var http3_8c =
     [ "cwist_h3_global_release", "de/daf/http3_8c.html#ae1e711ddec03b52d6caea1af75b8a7f8", null ],
     [ "cwist_h3_pending_acquire", "de/daf/http3_8c.html#a4db6b3f4c7f36b855cbe0c99fe622e88", null ],
     [ "cwist_h3_pending_release", "de/daf/http3_8c.html#adca7e68f317a617762866eff17e82f5b", null ],
+    [ "cwist_h3_sse_close", "de/daf/http3_8c.html#a64e747b17a5417604ed88c2877c40aa6", null ],
+    [ "cwist_h3_sse_is_active_req", "de/daf/http3_8c.html#a469ab726f9379acf39d71bdfe1b35e81", null ],
+    [ "cwist_h3_sse_open", "de/daf/http3_8c.html#a4d1daca4834e38d24a333da1b05ee17c", null ],
+    [ "cwist_h3_sse_send", "de/daf/http3_8c.html#aab9a7073a38ef5dc8c48b1f905334ad9", null ],
     [ "cwist_http3_destroy_context", "de/daf/http3_8c.html#a3b8be16f94dac189c5f2a8b360dea4f0", null ],
     [ "cwist_http3_init_context", "de/daf/http3_8c.html#a450069a1e05bc23a8e61e420c0bfd3e4", null ],
     [ "cwist_http3_init_context_ephemeral", "de/daf/http3_8c.html#afec2cffad5a60cfc7c08f73eb268ec3c", null ],

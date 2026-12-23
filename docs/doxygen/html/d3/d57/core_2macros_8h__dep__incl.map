@@ -83,7 +83,7 @@
 <area shape="poly" id="edge20_Node000019_Node000007" title=" " alt="" coords="797,222,669,279,667,274,795,217"/>
 <area shape="rect" id="Node000020" href="$d3/d8f/openapi_8c.html" title="Runtime OpenAPI 3.1 endpoint (#408)." alt="" coords="734,277,896,302"/>
 <area shape="poly" id="edge21_Node000019_Node000020" title=" " alt="" coords="832,228,820,277,815,276,827,227"/>
-<area shape="rect" id="Node000022" href="$d6/db1/ech_8c.html" title="ech.c interface." alt="" coords="2672,277,2827,302"/>
+<area shape="rect" id="Node000022" href="$d6/db1/ech_8c.html" title="Encrypted Client Hello (ECH) configuration for CWIST HTTPS apps." alt="" coords="2672,277,2827,302"/>
 <area shape="poly" id="edge23_Node000021_Node000022" title=" " alt="" coords="2524,222,2710,274,2708,279,2523,228"/>
 <area shape="rect" id="Node000024" href="$d0/d6b/compress_8c.html" title="Compression middleware and built&#45;in zlib/brotli/zstd backends." alt="" coords="2851,277,3024,302"/>
 <area shape="poly" id="edge25_Node000023_Node000024" title=" " alt="" coords="2711,222,2897,274,2896,279,2710,228"/>

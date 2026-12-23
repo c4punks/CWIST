@@ -6,7 +6,7 @@
 <area shape="poly" id="edge36_Node000001_Node000006" title=" " alt="" coords="1560,21,1406,22,1222,30,1132,38,1050,48,982,63,931,81,886,113,849,153,819,194,799,229,794,226,815,191,845,150,883,109,929,76,980,58,1050,43,1132,32,1222,25,1405,17,1560,16"/>
 <area shape="rect" id="Node000007" href="$d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="121,159,278,185"/>
 <area shape="poly" id="edge7_Node000001_Node000007" title=" " alt="" coords="1560,22,1304,24,968,31,797,39,638,49,501,63,399,81,351,96,305,115,230,155,228,150,303,111,349,91,397,76,501,58,637,44,797,33,968,26,1304,18,1560,16"/>
-<area shape="rect" id="Node000010" href="$d9/d76/proxy_8h.html" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams." alt="" coords="625,79,798,104"/>
+<area shape="rect" id="Node000010" href="$d9/d76/proxy_8h.html" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with wei..." alt="" coords="625,79,798,104"/>
 <area shape="poly" id="edge12_Node000001_Node000010" title=" " alt="" coords="1561,27,1233,49,817,81,812,82,811,76,816,76,1232,43,1560,22"/>
 <area shape="rect" id="Node000012" title=" " alt="" coords="1072,240,1143,265"/>
 <area shape="poly" id="edge37_Node000001_Node000012" title=" " alt="" coords="1561,25,1468,32,1368,42,1279,58,1244,69,1218,81,1182,113,1153,153,1132,193,1118,228,1113,226,1127,191,1148,150,1178,109,1215,76,1242,64,1278,53,1368,37,1468,26,1560,20"/>

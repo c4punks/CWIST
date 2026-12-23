@@ -143,12 +143,22 @@ Public Attributes</h2></td></tr>
 <tr class="separator:a90210687dbf023bf18a77f694fd7ada4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a137ec94668ce3c845e87c5ba07166f92" id="r_a137ec94668ce3c845e87c5ba07166f92"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dd0/structcwist__proxy__config.html#a137ec94668ce3c845e87c5ba07166f92">upstream_ca_path</a></td></tr>
 <tr class="separator:a137ec94668ce3c845e87c5ba07166f92"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3a9210448701cb23acae414263f16ace" id="r_a3a9210448701cb23acae414263f16ace"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d9/d76/proxy_8h.html#adf5ba395fefcf505b154f32f600a0818">cwist_proxy_upstream_http_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dd0/structcwist__proxy__config.html#a3a9210448701cb23acae414263f16ace">upstream_http_version</a></td></tr>
+<tr class="separator:a3a9210448701cb23acae414263f16ace"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a96e1b9b8e70bd15288cfabc0ec6391a8" id="r_a96e1b9b8e70bd15288cfabc0ec6391a8"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dd0/structcwist__proxy__config.html#a96e1b9b8e70bd15288cfabc0ec6391a8">health_cooldown_ms</a></td></tr>
+<tr class="separator:a96e1b9b8e70bd15288cfabc0ec6391a8"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:afa4fdaa97933b9542b6572d05bc3eb4a" id="r_afa4fdaa97933b9542b6572d05bc3eb4a"><td class="memItemLeft" align="right" valign="top">unsigned int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dd0/structcwist__proxy__config.html#afa4fdaa97933b9542b6572d05bc3eb4a">health_fail_threshold</a></td></tr>
+<tr class="separator:afa4fdaa97933b9542b6572d05bc3eb4a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a33e654074f50f54595890685911bbc95" id="r_a33e654074f50f54595890685911bbc95"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dd0/structcwist__proxy__config.html#a33e654074f50f54595890685911bbc95">health_check_path</a></td></tr>
+<tr class="separator:a33e654074f50f54595890685911bbc95"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a88408311f52a88c5030c5e164d78f8be" id="r_a88408311f52a88c5030c5e164d78f8be"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dd0/structcwist__proxy__config.html#a88408311f52a88c5030c5e164d78f8be">health_check_interval_ms</a></td></tr>
+<tr class="separator:a88408311f52a88c5030c5e164d78f8be"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Process-wide proxy settings, read by <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a>. </p>
 <p>Change fields before <a class="el" href="../../d9/d76/proxy_8h.html#a529675f7be66702e5130f28d65ed4d5e" title="Serve every registered origin port until shutdown; blocks.">cwist_proxy_listen()</a>; later changes are not applied. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00070">70</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00084">84</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 </div><h2 class="groupheader">Member Data Documentation</h2>
 <a id="a477c3b1f54e0c5df9e9d56326e96bb4f" name="a477c3b1f54e0c5df9e9d56326e96bb4f"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a477c3b1f54e0c5df9e9d56326e96bb4f">&#9670;&#160;</a></span>cert_path</h2>
@@ -163,9 +173,9 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>PEM certificate chain; required by <a href="https://">https://</a> origins, forbidden with <a href="http://">http://</a> ones. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00084">84</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00098">98</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l03020">cwist_proxy_listen()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l03592">cwist_proxy_listen()</a>.</p>
 
 </div>
 </div>
@@ -182,7 +192,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Upstream connect timeout in milliseconds (default 5000). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00090">90</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00104">104</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/d62/transport_8c_source.html#l00741">cwist_proxy_transport_start()</a>.</p>
 
@@ -201,7 +211,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Serve HTTP/2: h2 over TLS (ALPN), h2c prior knowledge in cleartext. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00072">72</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00086">86</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -218,7 +228,75 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Serve HTTP/3 on the origin port's UDP side (ephemeral cert without TLS). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00074">74</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00088">88</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+
+</div>
+</div>
+<a id="a88408311f52a88c5030c5e164d78f8be" name="a88408311f52a88c5030c5e164d78f8be"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a88408311f52a88c5030c5e164d78f8be">&#9670;&#160;</a></span>health_check_interval_ms</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_proxy_config::health_check_interval_ms</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Active health-check interval in milliseconds when health_check_path is set (default 5000). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00132">132</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+
+</div>
+</div>
+<a id="a33e654074f50f54595890685911bbc95" name="a33e654074f50f54595890685911bbc95"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a33e654074f50f54595890685911bbc95">&#9670;&#160;</a></span>health_check_path</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">const char* cwist_proxy_config::health_check_path</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Optional active health-check path (e.g. "/healthz"); NULL disables active probes. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00130">130</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+
+</div>
+</div>
+<a id="a96e1b9b8e70bd15288cfabc0ec6391a8" name="a96e1b9b8e70bd15288cfabc0ec6391a8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a96e1b9b8e70bd15288cfabc0ec6391a8">&#9670;&#160;</a></span>health_cooldown_ms</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_proxy_config::health_cooldown_ms</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Cooldown in milliseconds before a failed upstream is retried (default 10000). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00126">126</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+
+</div>
+</div>
+<a id="afa4fdaa97933b9542b6572d05bc3eb4a" name="afa4fdaa97933b9542b6572d05bc3eb4a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afa4fdaa97933b9542b6572d05bc3eb4a">&#9670;&#160;</a></span>health_fail_threshold</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">unsigned int cwist_proxy_config::health_fail_threshold</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Consecutive upstream transport failures before marking unhealthy (default 1). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00128">128</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -235,7 +313,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Let HTTP/1.1 (and HTTP/2) clients move to the newest enabled protocol: responses advertise <code>Alt-Svc: h3=":&lt;port&gt;"</code> when h3 is enabled, and TLS listeners offer h2 through ALPN when h2 is enabled. When false, proxied responses carry <code>Alt-Svc: clear</code>, so only clients that already target HTTP/3 use it. Cleartext h2c Upgrade is not offered (RFC 9113 deprecates it). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00082">82</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00096">96</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -252,7 +330,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>PEM private key matching cert_path. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00086">86</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00100">100</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -269,7 +347,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Largest upstream response body accepted, in bytes (default 64 MiB). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00095">95</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00109">109</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -286,7 +364,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Send the client's Host upstream instead of the target authority. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00088">88</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00102">102</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -303,7 +381,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Whole upstream exchange timeout in milliseconds (default 30000). Also bounds the wait for the upstream's answer to a WebSocket upgrade. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00093">93</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00107">107</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -320,7 +398,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Promote TLS to hybrid post-quantum key exchange (X25519MLKEM768, TLS 1.3) on both sides: front listeners (TCP and QUIC) prefer it, and every <a href="https://">https://</a> upstream must negotiate it or the request fails with 502. When false, an <a href="https://">https://</a> upstream keeps the client's level instead: the same minimum TLS version, and post-quantum key exchange only when the client negotiated it. <a href="http://">http://</a> targets always terminate TLS here. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00106">106</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00120">120</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -337,7 +415,24 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>PEM CA bundle for verifying <a href="https://">https://</a> upstreams; NULL uses the system store. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00108">108</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00122">122</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+
+</div>
+</div>
+<a id="a3a9210448701cb23acae414263f16ace" name="a3a9210448701cb23acae414263f16ace"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3a9210448701cb23acae414263f16ace">&#9670;&#160;</a></span>upstream_http_version</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d9/d76/proxy_8h.html#adf5ba395fefcf505b154f32f600a0818">cwist_proxy_upstream_http_t</a> cwist_proxy_config::upstream_http_version</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Upstream HTTP version policy (default CWIST_PROXY_UPSTREAM_HTTP_AUTO). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00124">124</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>
@@ -354,7 +449,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Upstream worker threads per process (default 8). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00097">97</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d76/proxy_8h_source.html#l00111">111</a> of file <a class="el" href="../../d9/d76/proxy_8h_source.html">proxy.h</a>.</p>
 
 </div>
 </div>

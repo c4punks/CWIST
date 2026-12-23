@@ -1,5 +1,5 @@
 <map id="include/cwist/net/proxy/proxy.h" name="include/cwist/net/proxy/proxy.h">
-<area shape="rect" id="Node000001" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams." alt="" coords="186,5,359,45"/>
+<area shape="rect" id="Node000001" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with wei..." alt="" coords="186,5,359,45"/>
 <area shape="rect" id="Node000002" href="$d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="89,93,232,133"/>
 <area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="249,48,198,87,195,83,246,43"/>
 <area shape="rect" id="Node000004" title=" " alt="" coords="235,181,318,207"/>

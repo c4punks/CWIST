@@ -122,7 +122,7 @@ Include dependency graph for proxy_internal.h:</div>
 <div class="center"><img src="../../de/d84/proxy__internal_8h__incl.png" border="0" usemap="#asrc_2net_2proxy_2proxy__internal_8h" alt=""/></div>
 <map name="asrc_2net_2proxy_2proxy__internal_8h" id="asrc_2net_2proxy_2proxy__internal_8h">
 <area shape="rect" title="Reverse proxy internals exposed to the in&#45;tree unit tests." alt="" coords="289,5,437,45"/>
-<area shape="rect" href="../../d9/d76/proxy_8h.html" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams." alt="" coords="153,93,326,119"/>
+<area shape="rect" href="../../d9/d76/proxy_8h.html" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with wei..." alt="" coords="153,93,326,119"/>
 <area shape="poly" title=" " alt="" coords="335,48,271,88,268,84,332,43"/>
 <area shape="rect" title=" " alt="" coords="235,255,318,280"/>
 <area shape="poly" title=" " alt="" coords="376,45,390,77,402,119,404,165,400,187,391,208,379,223,365,235,332,253,330,249,362,231,375,219,386,205,395,186,399,164,396,120,385,79,371,47"/>
@@ -166,6 +166,8 @@ Functions</h2></td></tr>
 <tr class="separator:a7b7c6e1d657aabfe840dedacff503bf6"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad89a2a596260a804df62c129c8e2172a" id="r_ad89a2a596260a804df62c129c8e2172a"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d7d/proxy__internal_8h.html#ad89a2a596260a804df62c129c8e2172a">cwist_proxy_body_grow</a> (size_t <a class="el" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a>, size_t need, size_t max)</td></tr>
 <tr class="separator:ad89a2a596260a804df62c129c8e2172a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a541cb1257b584337259be9149439f6fc" id="r_a541cb1257b584337259be9149439f6fc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d7d/proxy__internal_8h.html#a541cb1257b584337259be9149439f6fc">cwist_proxy_test_record_upstream_result</a> (unsigned short port, const char *host, const char *path, const char *target_base, bool ok)</td></tr>
+<tr class="separator:a541cb1257b584337259be9149439f6fc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Reverse proxy internals exposed to the in-tree unit tests. </p>
@@ -205,9 +207,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Next capacity for a buffered upstream body of <code>cap</code> bytes that must hold <code>need</code>. Growth scales with the body: x1.5 below 1 MiB, x2 below 8 MiB, x4 beyond, starting from 4 KiB, never past <code>max</code>. </p><dl class="section return"><dt>Returns</dt><dd>New capacity (&gt;= <code>need</code>), <code>cap</code> when it already fits, or 0 when <code>need</code> exceeds <code>max</code>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00819">819</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l01031">1031</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00072">cap</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00052">PROXY_BODY_GROW_HIGH</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00051">PROXY_BODY_GROW_MID</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l00050">PROXY_BODY_INITIAL_CAP</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00072">cap</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00053">PROXY_BODY_GROW_HIGH</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00052">PROXY_BODY_GROW_MID</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l00051">PROXY_BODY_INITIAL_CAP</a>.</p>
 
 </div>
 </div>
@@ -228,7 +230,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>name</code> is a non-empty RFC 9110 token. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00514">514</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00717">717</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -249,7 +251,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>value</code> holds no CR, LF, NUL or other control byte except HTAB. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00523">523</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00726">726</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -270,9 +272,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>path</code> is an origin-form path the proxy forwards unchanged. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00471">471</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
-
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l00431">cwist_proxy_resolve_url()</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00674">674</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -293,9 +293,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>query</code> (raw, without '?') may be forwarded; NULL and "" are safe. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00504">504</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
-
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l00431">cwist_proxy_resolve_url()</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00707">707</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -350,9 +348,56 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Heap URL (free with cwist_free), or NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00431">431</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00610">610</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00031">CWIST_HTTP_BAD_REQUEST</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00471">cwist_proxy_path_is_safe()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l00504">cwist_proxy_query_is_safe()</a>.</p>
+</div>
+</div>
+<a id="a541cb1257b584337259be9149439f6fc" name="a541cb1257b584337259be9149439f6fc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a541cb1257b584337259be9149439f6fc">&#9670;&#160;</a></span>cwist_proxy_test_record_upstream_result()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_proxy_test_record_upstream_result </td>
+          <td>(</td>
+          <td class="paramtype">unsigned short&#160;</td>
+          <td class="paramname"><em>port</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>host</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>path</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>target_base</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool&#160;</td>
+          <td class="paramname"><em>ok</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Record a passive upstream health outcome for unit tests. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00615">615</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>

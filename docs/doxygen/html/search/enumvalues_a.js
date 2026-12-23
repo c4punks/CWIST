@@ -1,7 +1,7 @@
 var searchData=
 [
-  ['reactor_5fslot_5factive_0',['REACTOR_SLOT_ACTIVE',['../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69abbfa188e7fa8b83ab87a3b7c5d56e66d',1,'reactor.c']]],
-  ['reactor_5fslot_5fdispatching_1',['REACTOR_SLOT_DISPATCHING',['../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69af8a8079368286c3d19003a258da512d5',1,'reactor.c']]],
-  ['reactor_5fslot_5ffree_2',['REACTOR_SLOT_FREE',['../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69a403cdb3033af00bf92a6882c365dc490',1,'reactor.c']]],
-  ['reactor_5fslot_5fretired_3',['REACTOR_SLOT_RETIRED',['../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69a2e25838a1caadbd1e9e3a39fe1283e71',1,'reactor.c']]]
+  ['quic_5fnet_5fquality_5fexcellent_0',['QUIC_NET_QUALITY_EXCELLENT',['../df/db2/quic__flow__control_8h.html#a679861111c848ea4d3f6973bf8fd128eaed82052bf7e1e62f27be7788454ffcf9',1,'quic_flow_control.h']]],
+  ['quic_5fnet_5fquality_5fhigh_5frtt_1',['QUIC_NET_QUALITY_HIGH_RTT',['../df/db2/quic__flow__control_8h.html#a679861111c848ea4d3f6973bf8fd128ea54f168d84d4ae9a61bef2aac0696cf27',1,'quic_flow_control.h']]],
+  ['quic_5fnet_5fquality_5fnormal_2',['QUIC_NET_QUALITY_NORMAL',['../df/db2/quic__flow__control_8h.html#a679861111c848ea4d3f6973bf8fd128ea0ee6813937f6f59f0ac0d9074a0611ad',1,'quic_flow_control.h']]],
+  ['quic_5fnet_5fquality_5fpoor_3',['QUIC_NET_QUALITY_POOR',['../df/db2/quic__flow__control_8h.html#a679861111c848ea4d3f6973bf8fd128ea346e1de7a1c07a0aad78748d0d178d79',1,'quic_flow_control.h']]]
 ];

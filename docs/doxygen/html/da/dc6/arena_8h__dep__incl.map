@@ -8,10 +8,10 @@
 <area shape="poly" id="edge57_Node000001_Node000049" title=" " alt="" coords="7629,57,7647,94,7673,132,7705,163,7738,186,7735,191,7702,167,7669,135,7643,97,7624,59"/>
 <area shape="rect" id="Node000054" href="$da/df2/livemsg_8c.html" title="Experimental transport&#45;independent message dispatch runtime." alt="" coords="7852,189,8041,214"/>
 <area shape="poly" id="edge58_Node000001_Node000054" title=" " alt="" coords="7640,54,7681,99,7716,131,7748,145,7795,160,7896,186,7895,191,7794,165,7747,150,7713,136,7677,103,7636,58"/>
-<area shape="rect" id="Node000093" href="$de/d6c/arena_8c.html" title="Request&#45;scoped arena allocator built on libttak arena generations." alt="" coords="7727,101,7889,126"/>
-<area shape="poly" id="edge51_Node000001_Node000093" title=" " alt="" coords="7670,49,7783,98,7781,103,7668,53"/>
-<area shape="rect" id="Node000094" href="$df/dcd/async__gc_8h.html" title=" " alt="" coords="7234,101,7406,126"/>
-<area shape="poly" id="edge52_Node000001_Node000094" title=" " alt="" coords="7537,52,7360,103,7358,98,7535,47"/>
+<area shape="rect" id="Node000094" href="$de/d6c/arena_8c.html" title="Request&#45;scoped arena allocator built on libttak arena generations." alt="" coords="7727,101,7889,126"/>
+<area shape="poly" id="edge51_Node000001_Node000094" title=" " alt="" coords="7670,49,7783,98,7781,103,7668,53"/>
+<area shape="rect" id="Node000095" href="$df/dcd/async__gc_8h.html" title=" " alt="" coords="7234,101,7406,126"/>
+<area shape="poly" id="edge52_Node000001_Node000095" title=" " alt="" coords="7537,52,7360,103,7358,98,7535,47"/>
 <area shape="rect" id="Node000003" href="$d2/db5/db_8c.html" title="SQLite convenience wrappers for query execution and JSON healing." alt="" coords="3686,189,3810,214"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="3866,142,3771,191,3769,186,3864,137"/>
 <area shape="rect" id="Node000004" href="$d7/da4/migrate_8c.html" title="Schema migration helpers for applying and rolling back ordered SQL revisions." alt="" coords="3834,189,3993,214"/>
@@ -104,7 +104,7 @@
 <area shape="poly" id="edge22_Node000022_Node000023" title=" " alt="" coords="356,227,323,271,319,268,352,224"/>
 <area shape="poly" id="edge34_Node000034_Node000031" title=" " alt="" coords="1838,232,1782,271,1779,267,1835,227"/>
 <area shape="poly" id="edge35_Node000034_Node000033" title=" " alt="" coords="1914,227,1969,267,1966,271,1911,232"/>
-<area shape="poly" id="edge53_Node000094_Node000036" title=" " alt="" coords="7272,133,7093,191,7092,186,7271,128"/>
-<area shape="poly" id="edge54_Node000094_Node000040" title=" " alt="" coords="7300,138,7244,190,7240,186,7296,134"/>
-<area shape="poly" id="edge55_Node000094_Node000044" title=" " alt="" coords="7344,134,7392,179,7389,183,7340,137"/>
+<area shape="poly" id="edge53_Node000095_Node000036" title=" " alt="" coords="7272,133,7093,191,7092,186,7271,128"/>
+<area shape="poly" id="edge54_Node000095_Node000040" title=" " alt="" coords="7300,138,7244,190,7240,186,7296,134"/>
+<area shape="poly" id="edge55_Node000095_Node000044" title=" " alt="" coords="7344,134,7392,179,7389,183,7340,137"/>
 </map>
