@@ -43,10 +43,16 @@ static pthread_once_t g_atexit_once = PTHREAD_ONCE_INIT;
 static pthread_once_t g_atfork_once = PTHREAD_ONCE_INIT;
 
 /* Retained in forked children solely so LeakSanitizer does not report inherited
- * parent allocations as leaked when a child exits without closing parent handles. */
-static sqlite3 *g_fork_detached_disk_db = NULL;
-static sqlite3 *g_fork_detached_mem_db = NULL;
-static char *g_fork_detached_disk_path = NULL;
+ * parent allocations as leaked when a child exits without closing parent handles.
+ * volatile + used prevent dead-store elimination under -O2/-Ofast and LTO. */
+#if defined(__GNUC__) || defined(__clang__)
+#define CWIST_NUKE_LSAN_ROOT __attribute__((used))
+#else
+#define CWIST_NUKE_LSAN_ROOT
+#endif
+static CWIST_NUKE_LSAN_ROOT sqlite3 *volatile g_fork_detached_disk_db = NULL;
+static CWIST_NUKE_LSAN_ROOT sqlite3 *volatile g_fork_detached_mem_db = NULL;
+static CWIST_NUKE_LSAN_ROOT char *volatile g_fork_detached_disk_path = NULL;
 
 static void nuke_register_atexit(void) {
     atexit(cwist_nuke_close);
