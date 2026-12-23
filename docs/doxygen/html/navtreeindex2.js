@@ -1,5 +1,6 @@
 var NAVTREEINDEX2 =
 {
+"d1/d22/logger_8c.html#a64dc773c3b1dba994bb3dfef1d0a54e9":[128,0,2,4,0,10,6],
 "d1/d22/logger_8c.html#aa0fe18643d565c90ccc7d436bc1aceac":[128,0,2,4,0,10,7],
 "d1/d22/logger_8c.html#ad47777d52e51ac0bb1e7ceca2c94a574":[128,0,2,4,0,10,5],
 "d1/d22/logger_8c.html#ad55e4c9448e174e8cfb3a90f6477304d":[128,0,2,4,0,10,8],
@@ -248,6 +249,5 @@ var NAVTREEINDEX2 =
 "d1/d92/structcwist__http2__flow__control.html#ae2b8bf335b5007b32e9f313eca5f0779":[127,0,38,8],
 "d1/da3/md_docs_2deployment_2release-assets.html":[35],
 "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md538":[35,0],
-"d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md539":[35,1],
-"d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md540":[35,2]
+"d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md539":[35,1]
 };
