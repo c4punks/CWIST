@@ -42,4 +42,8 @@ char *cwist_proxy_resolve_url(unsigned short port, const char *host, const char 
  */
 size_t cwist_proxy_body_grow(size_t cap, size_t need, size_t max);
 
+/** Record a passive upstream health outcome for unit tests. */
+void cwist_proxy_test_record_upstream_result(unsigned short port, const char *host,
+                                             const char *path, const char *target_base, bool ok);
+
 #endif

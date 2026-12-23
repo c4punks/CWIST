@@ -7814,6 +7814,17 @@ extern "C" {
     );
 }
 extern "C" {
+    #[doc = " @brief Configure the maximum number of concurrent pooled libcurl handles."]
+    pub fn cwist_http_client_set_pool_size(
+        client: *mut cwist_http_client,
+        max_conns: usize,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief Return the configured maximum pool size for @p client, or 0 if NULL."]
+    pub fn cwist_http_client_get_pool_size(client: *mut cwist_http_client) -> usize;
+}
+extern "C" {
     #[doc = " @brief Perform a synchronous HTTP request.\n\n The request is executed using libcurl's easy interface.  HTTP/2\n multiplexing is used automatically when the server supports it.\n If Alt-Svc is enabled and the server previously advertised h3,\n libcurl may upgrade to HTTP/3 transparently.\n\n @param client    Client handle.\n @param url       Fully-qualified URL (e.g. \"https://example.com/path\").\n @param method    HTTP method enum.\n @param headers   Optional request headers linked list (may be NULL).\n @param body      Optional request body (may be NULL).\n @param body_len  Length of @p body in bytes.\n @param out_response  Output pointer for the parsed response.  Caller\n                      must destroy with cwist_http_response_destroy().\n @return CWIST error, err_i16 == 0 on success."]
     pub fn cwist_http_client_request(
         client: *mut cwist_http_client,
@@ -8339,6 +8350,16 @@ extern "C" {
         origin_route: *const ::std::os::raw::c_char,
         target: *const ::std::os::raw::c_char,
         target_route: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Register an upstream target (or add another weighted peer) for an origin route."]
+    pub fn cwist_proxy_route_add_upstream(
+        origin: *const ::std::os::raw::c_char,
+        origin_route: *const ::std::os::raw::c_char,
+        target: *const ::std::os::raw::c_char,
+        target_route: *const ::std::os::raw::c_char,
+        weight: ::std::os::raw::c_uint,
     ) -> cwist_error_t;
 }
 extern "C" {

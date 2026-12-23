@@ -154,3 +154,6 @@ cwist_https_rotate_ticket_key: new v4.8 API; safe wrapper pending
 cwist_https_set_client_ca: new v4.8 API; safe wrapper pending
 cwist_https_set_ocsp_response: new v4.8 API; safe wrapper pending
 cwist_https_set_ticket_rotation_sec: new v4.8 API; safe wrapper pending
+cwist_http_client_get_pool_size: new v4.8 API; safe wrapper pending
+cwist_http_client_set_pool_size: new v4.8 API; safe wrapper pending
+cwist_proxy_route_add_upstream: new v4.8 API; safe wrapper pending
