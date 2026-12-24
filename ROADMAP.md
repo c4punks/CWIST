@@ -25,7 +25,7 @@
 [P4: Ecosystem]      ████████████████░░░░  80% (gRPC client retry policy and load balancing done)
 ```
 
-### v4 Line Status (as of 2026-12-20)
+### v4 Line Status (as of 2026-12-24)
 
 | Line | Released | Theme |
 |------|----------|-------|
@@ -39,6 +39,7 @@
 | v4.4.1 – v4.4.12 | 2026-12-02 – 2026-12-15 | Memory-safety, concurrency, HTTP/2/HTTP/3/WebSocket, and stress-suite hardening patches |
 | v4.5 – v4.5.1 | 2026-12-16 – 2026-12-17 | Security hardening (accept-loop buffer sizing, async WebSocket teardown, reverse-proxy CONNECT validation, default WebSocket Origin check) and supported Rust + Zig bindings |
 | v4.6 – v4.6.7 | 2026-12-17 – 2026-12-20 | Behavior-change minor version plus Round 1–7 security, concurrency, Full-GC disown, HTTP/1/2/3, TLS, WebSocket, gRPC, DB, and reliability hardening releases |
+| v4.7 – v4.7.1 | 2026-12-22 – 2026-12-24 | Streaming multipart parser, TLS SNI/mTLS/OCSP/STEK/ECH, HTTP client connection pooling & reverse proxy H2/LB/WS, RFC 8441 Extended CONNECT & H2/H3 Live SSE, and Rust/Zig/D binding Wave 2 coverage |
 | v4 LTS patches | 2026-10-31 – 2026-12-20 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting applicable fixes onto the `v4` LTS line, latest `v4-patch-20261220` |
 
 ### 1) Transport Layer
@@ -89,7 +90,7 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 - **v4.1 – v4.3 (2026-10-31 – 2026-11-16)**: embedded/WASI work (v4.1), protocol input validation (v4.2), and security plus protocol correctness (v4.3). WebTransport did not ship in v4.1 and remains open (#17).
 - **RFC compliance waves (v4.3.10, v4.3.11)**: issues #1306–#1337 (HTTP/1, HTTP/2, HTTP/3, multipart, JWT, WebSocket, proxy, WebRTC, ICE) and #1339–#1342 (HTTP/2 and HTTP/3 response validation) are fixed on main and backported to the v4 LTS line where applicable. h2spec passes 146/146.
 - **CWIST v3.9 released 2026-10-05**: TLS observability in `/metrics`, CI HTTPS performance gates, and WebRTC DataChannel support.
-- **CWIST v4.6.7 released 2026-12-20**: latest release on the v4 line (historical v4.0 readiness decisions are preserved under [CWIST v4.0 Readiness](#cwist-v40-readiness)).
+- **CWIST v4.7.1 released 2026-12-24**: latest release on the v4 line (historical v4.0 readiness decisions are preserved under [CWIST v4.0 Readiness](#cwist-v40-readiness)).
 - **Landed on `dev` since v3.7.2**: HTTP close-drain correctness (#292), HTTPS connection-churn optimization (#291), Rust listen-shutdown support (#287).
 - **Performance sweep done** (issue #293): CWIST C1M already leads Axum on a single CI run; batch/yield is near-optimal; RX-uring pipelining and worker ttak warmup showed no win; HTTPS handshake shards are a real niche lever (shard=1 is a bottleneck, 4+ saturate).
 - **Deferred**: HTTP/3 connection-close correctness and the lsquic re-pin are on hold until upstream lsquic ships WebTransport client support.
