@@ -1388,7 +1388,10 @@ static void proxy_sched_atfork_parent(void) {
 }
 
 static void proxy_sched_atfork_child(void) {
-    /* Child inherits no scheduler or health-check threads; reset mutex/cond and state. */
+    /* Child inherits no scheduler or health-check threads. Unlock mutexes
+     * locked by the forking thread in prepare before reinitializing them. */
+    (void)pthread_mutex_unlock(&g_proxy_health_mu);
+    (void)pthread_mutex_unlock(&g_proxy_sched_mu);
     (void)pthread_mutex_init(&g_proxy_sched_mu, NULL);
     (void)pthread_mutex_init(&g_proxy_health_mu, NULL);
     (void)pthread_cond_init(&g_proxy_health_cv, NULL);
