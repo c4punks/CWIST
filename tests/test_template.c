@@ -778,6 +778,14 @@ static void test_quoted_tag_delimiters(void) {
         /* A quote that does not start a literal still leaves the tag alone. */
         {"{{ it's }} and {{ it's }}", "key and key"},
         {"{{ n }}'{{ n }}'", "1'1'"},
+        /* Quotes count only where the tag's own grammar reads a literal. */
+        {"{% if not\"!\" %}N{% else %}Y{% endif %}<a title=\"x\">", "Y<a title=\"x\">"},
+        {"{% if not\"%}\" %}N{% else %}Y{% endif %}", "Y"},
+        {"<p>{{ item.\"name }}</p><a href=\"/x\">go</a>", "<p></p><a href=\"/x\">go</a>"},
+        {"{% if n == 2 %}{% include \"dir\\\" %}{% endif %}<a title=\"x\">{% if n %}y{% endif %}",
+         "<a title=\"x\">y"},
+        {"{% if n == 2 %}{% include \"a%}b\" %}{% endif %}.", "."},
+        {"{% if n == 2 %}{% include%} \"x%}{%endif%}\"{% if n %}y{% endif %}", "\"y"},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         cwist_template_error_t error;
@@ -794,6 +802,20 @@ static void test_quoted_tag_delimiters(void) {
     cwist_template_error_t error;
     assert(cwist_template_render_ex("{% if open == \"x %}yes{% endif %}", ctx, &error) == NULL);
     assert_error(&error, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT, 0, "", "if");
+
+    /* Unterminated literals must not rescan the rest of the template per tag:
+     * quadratic work on this input takes minutes. */
+    static const char tag[] = "{% if \\\" %}{% endif %}";
+    const size_t copies = 200000;
+    char *big = malloc(copies * (sizeof(tag) - 1) + 64);
+    assert(big != NULL);
+    char *w = big + sprintf(big, "{%% if n == 2 %%}");
+    for (size_t i = 0; i < copies; i++, w += sizeof(tag) - 1) memcpy(w, tag, sizeof(tag) - 1);
+    strcpy(w, "{% endif %}.");
+    cwist_sstring *out = cwist_template_render_ex(big, ctx, &error);
+    assert(out != NULL && strcmp(out->data, ".") == 0);
+    cwist_sstring_destroy(out);
+    free(big);
     cJSON_Delete(ctx);
 }
 
