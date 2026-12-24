@@ -1283,15 +1283,19 @@ static void test_https_sni_mtls_ocsp_stek_ech(void) {
         cwist_https_context *sni_ctx = NULL;
         err = cwist_https_init_context(&sni_ctx, TEST_CERT, TEST_KEY);
         assert(cwist_error_is_ok(&err));
-        err = cwist_https_add_sni_cert(sni_ctx, "SNI.Example.Test", sni_crt, sni_key);
+        err = cwist_https_add_sni_cert(sni_ctx, "sni.example.test", wild_crt, wild_key);
         assert(cwist_error_is_ok(&err));
         err = cwist_https_add_sni_cert(sni_ctx, "*.wild.test", wild_crt, wild_key);
         assert(cwist_error_is_ok(&err));
-        /* Replacing an existing SNI hostname must succeed cleanly */
-        err = cwist_https_add_sni_cert(sni_ctx, "sni.example.test", sni_crt, sni_key);
+        /* Also matches sni.example.test, where the exact name must win. */
+        err = cwist_https_add_sni_cert(sni_ctx, "*.example.test", wild_crt, wild_key);
+        assert(cwist_error_is_ok(&err));
+        /* Replacing an existing SNI hostname, in any case, must serve the new
+         * certificate. */
+        err = cwist_https_add_sni_cert(sni_ctx, "SNI.Example.Test", sni_crt, sni_key);
         assert(cwist_error_is_ok(&err));
 
-        /* Exact SNI match */
+        /* Exact SNI match: the replacement certificate */
         {
             int sv[2];
             assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
