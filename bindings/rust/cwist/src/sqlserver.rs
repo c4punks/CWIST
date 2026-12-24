@@ -9,7 +9,6 @@ use crate::Error;
 use cwist_sys as sys;
 use std::ffi::CStr;
 use std::mem::ManuallyDrop;
-use std::ops::{Deref, DerefMut};
 use std::os::raw::{c_char, c_int};
 use std::ptr::{self, NonNull};
 use std::time::Duration;
@@ -258,16 +257,55 @@ macro_rules! sql_pool {
             conn: ManuallyDrop<$client>,
         }
 
-        impl Deref for $guard_name<'_> {
-            type Target = $client;
-            fn deref(&self) -> &$client {
-                &self.conn
+        // The client stays private: a `&mut` to it would let `std::mem::swap`
+        // put another pool's connection behind this guard, and neither pool
+        // would get its connection back.
+        impl $guard_name<'_> {
+            /// Whether the connection is open and usable.
+            pub fn is_connected(&mut self) -> bool {
+                self.conn.is_connected()
             }
-        }
 
-        impl DerefMut for $guard_name<'_> {
-            fn deref_mut(&mut self) -> &mut $client {
-                &mut self.conn
+            /// Actively checks whether the server responds cleanly on this
+            /// connection.
+            pub fn ping(&mut self) -> bool {
+                self.conn.ping()
+            }
+
+            /// Runs a statement that returns no rows. The SQL is passed
+            /// verbatim.
+            pub fn exec(&mut self, sql: &str) -> Result<(), Error> {
+                self.conn.exec(sql)
+            }
+
+            #[doc = concat!(
+                "Runs a statement with ", $placeholders, " placeholders bound to `params`, \
+                 which the server never parses as SQL. Returns the rows as a JSON array of \
+                 objects that map column names to string values."
+            )]
+            pub fn query_params(&mut self, sql: &str, params: &[&str]) -> Result<String, Error> {
+                self.conn.query_params(sql, params)
+            }
+
+            /// Begins a transaction.
+            pub fn begin(&mut self) -> Result<(), Error> {
+                self.conn.begin()
+            }
+
+            /// Commits the current transaction.
+            pub fn commit(&mut self) -> Result<(), Error> {
+                self.conn.commit()
+            }
+
+            /// Rolls the current transaction back.
+            pub fn rollback(&mut self) -> Result<(), Error> {
+                self.conn.rollback()
+            }
+
+            /// The last error message of the server or client library;
+            /// empty when there is none.
+            pub fn last_error(&mut self) -> String {
+                self.conn.last_error()
             }
         }
 
@@ -316,7 +354,24 @@ sql_pool!(
     /// `Send + Sync`.
     PgPool,
     /// A PostgreSQL connection leased from a [`PgPool`], returned to the pool
-    /// on drop. Dereferences to [`Postgres`].
+    /// on drop.
+    ///
+    /// It has the methods of [`Postgres`] but does not dereference to it, so
+    /// the connection cannot be moved out of the guard:
+    ///
+    /// ```compile_fail,E0614
+    /// fn swap(a: &mut cwist::PgPoolGuard<'_>, b: &mut cwist::PgPoolGuard<'_>) {
+    ///     std::mem::swap(&mut **a, &mut **b);
+    /// }
+    /// ```
+    ///
+    /// Swapping whole guards is fine, because each one keeps its own pool:
+    ///
+    /// ```
+    /// fn swap<'p>(a: &mut cwist::PgPoolGuard<'p>, b: &mut cwist::PgPoolGuard<'p>) {
+    ///     std::mem::swap(a, b);
+    /// }
+    /// ```
     PgPoolGuard,
     Postgres,
     sys::cwist_pg_pool_t,
@@ -328,6 +383,13 @@ sql_pool!(
     sys::cwist_pg_pool_exec,
     sys::cwist_pg_pool_exec_params
 );
+
+impl PgPoolGuard<'_> {
+    /// Configures the per-query timeout, as [`Postgres::set_timeout`] does.
+    pub fn set_timeout(&mut self, timeout: Duration) {
+        self.conn.set_timeout(timeout);
+    }
+}
 
 sql_client!(
     /// A MySQL or MariaDB connection, closed on drop. `Send`, not `Sync`.
@@ -351,7 +413,24 @@ sql_pool!(
     /// `Send + Sync`.
     MySqlPool,
     /// A MySQL/MariaDB connection leased from a [`MySqlPool`], returned to the
-    /// pool on drop. Dereferences to [`MySql`].
+    /// pool on drop.
+    ///
+    /// It has the methods of [`MySql`] but does not dereference to it, so
+    /// the connection cannot be moved out of the guard:
+    ///
+    /// ```compile_fail,E0614
+    /// fn swap(a: &mut cwist::MySqlPoolGuard<'_>, b: &mut cwist::MySqlPoolGuard<'_>) {
+    ///     std::mem::swap(&mut **a, &mut **b);
+    /// }
+    /// ```
+    ///
+    /// Swapping whole guards is fine, because each one keeps its own pool:
+    ///
+    /// ```
+    /// fn swap<'p>(a: &mut cwist::MySqlPoolGuard<'p>, b: &mut cwist::MySqlPoolGuard<'p>) {
+    ///     std::mem::swap(a, b);
+    /// }
+    /// ```
     MySqlPoolGuard,
     MySql,
     sys::cwist_mysql_pool_t,
