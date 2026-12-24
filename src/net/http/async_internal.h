@@ -171,6 +171,20 @@ struct cwist_https_connection;
 bool cwist_https_yield(struct cwist_https_connection *conn);
 
 /**
+ * @brief Park the HTTP/2 session of @p conn: cwist_https_park() with a second
+ *        descriptor that resumes it.
+ *
+ * A session with live SSE streams passes the wake descriptor of its async
+ * queue, so an event of the app resumes it like client bytes do. The session
+ * must keep the descriptor open while it is parked. When a graceful shutdown
+ * stops the pool, a session with a wake descriptor goes back to a pool thread
+ * instead of being closed at once.
+ * @param wait_ms Time until the session resumes with park_expired set.
+ * @param wake_fd Second descriptor to watch, or -1.
+ */
+bool cwist_https_park_session(struct cwist_https_connection *conn, uint64_t wait_ms, int wake_fd);
+
+/**
  * @brief Serve a cleartext HTTP/2 (h2c) connection on the HTTPS pool (#1584).
  *
  * The pool serves it as it serves TLS HTTP/2: a pool thread runs @p handler

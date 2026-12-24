@@ -62,7 +62,7 @@
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `30000` | HTTPS 연결을 닫기까지의 유휴 시간. |
 | `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTPS 응답 하나를 전부 쓰는 데 허용하는 총 시간. 30초 동안 진행이 없거나 애플리케이션 또는 풀이 종료 중일 때도 쓰기를 중단합니다. |
 | `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`~`2048` | `256` | 프로세스별 HTTPS 워커 풀의 상한. 풀은 HTTP 스레드 수로 시작하고, 큐에서 기다리는 연결이 유휴 스레드보다 많아지면 스레드를 하나 더 시작합니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. 이 풀은 TLS 연결과 평문 HTTP/2(h2c) 연결을 처리합니다. |
-| `CWIST_HTTPS_PARK` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 유휴 TLS 연결과 h2c 연결이 풀 스레드를 붙잡지 않도록 리액터에 park합니다. |
+| `CWIST_HTTPS_PARK` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 유휴 TLS 연결과 h2c 연결이 풀 스레드를 붙잡지 않도록 리액터에 park합니다. 열린 스트림이 모두 SSE 스트림(`cwist_sse_stream_open()`)인 HTTP/2 연결도 이벤트 사이에는 park합니다. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 수립이 끝난 HTTP/1.1 TLS 연결을 C1M 리액터에서 처리합니다. HTTP/2는 HTTPS 풀에 그대로 남으며, 끄면 HTTP/1.1도 풀로 돌아갑니다. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`~`16` | CPU 코어 수, `4`~`16` 범위로 제한 | 핸드셰이크 샤드 수. 연결 버스트 튜닝용입니다. |
 | `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | 밀리초, 0보다 큼 | `90000`(스톨 예산의 두 배) | 디스패치 시점부터 재는 TLS 핸드셰이크 총 예산. 클라이언트가 계속 진행하는 동안에는 스톨별 데드라인을 갱신할 수 있지만 이 상한을 넘지는 못합니다. 그래서 스톨 윈도마다 1바이트씩만 흘려보내는 상대가 연결을 끝없이 붙잡아 둘 수 없습니다. |

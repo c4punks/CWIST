@@ -5258,9 +5258,11 @@ static int h2_sse_flush_stream(h2_conn *hc, h2_stream *s) {
         h2_fc_lock(hc);
         uint32_t allowed = h2_send_allowance_raw(hc, s, want);
         if (allowed > 0) h2_commit_send_raw(hc, s, allowed);
+        bool exhausted = hc->fc.send_window == 0 || s->fc.send_window <= 0;
         h2_fc_unlock(hc);
         if (allowed == 0) {
             if (h2_out_flush(hc) != 0) return -1;
+            if (!exhausted) hc->pacing_waiting = true;
             return 1;
         }
         bool fin = s->sse_eof && (s->sse_buf_sent + allowed == s->sse_buf_len);
@@ -5416,12 +5418,15 @@ static int h2_async_drain(h2_conn *hc) {
     cwist_h2_async_queue *q = hc->async_q;
     if (!q) return 0;
     int afd = cwist_h2_async_queue_fd(q);
+    /* Clear the descriptor under the lock that producers write it under: it
+     * is then readable only while the queue has items, and a session that
+     * parks on it is not resumed for nothing. */
+    pthread_mutex_lock(&q->mu);
     if (afd >= 0) {
         uint64_t junk;
         while (read(afd, &junk, sizeof(junk)) == (ssize_t)sizeof(junk)) {
         }
     }
-    pthread_mutex_lock(&q->mu);
     h2_async_node *list = q->head;
     q->head = q->tail = NULL;
     atomic_store_explicit(&q->has_items, false, memory_order_relaxed);
@@ -5681,6 +5686,8 @@ typedef struct h2_session {
     h2_conn hc;
     bool sent_goaway;
     uint64_t goaway_close_at;
+    bool goaway_lingering;
+    uint64_t goaway_grace_end;
 } h2_session;
 
 /**
@@ -5726,19 +5733,35 @@ static void h2_session_release(void *p) {
 
 /**
  * @brief Whether the session may be parked off its thread.
- * Only a session with no stream in flight, no half-assembled header block,
- * and no hook deadline (gRPC) may leave its thread.
+ * Only a session with no half-assembled header block and no hook deadline
+ * (gRPC) may leave its thread, and every open stream must be a live SSE
+ * stream. Such a stream has nothing to do between two events, also when it
+ * waits for flow-control credit: the next event comes through the async queue
+ * and the credit through the socket, and both resume the session.
  * @param hc Connection state to check.
  * @retval true Safe to park.
  * @retval false Live work requires the connection thread.
  */
 static bool h2_can_park(h2_conn *hc) {
-    if (hc->streams || hc->expecting_continuation || hc->cont_len > 0) return false;
+    if (hc->expecting_continuation || hc->cont_len > 0 || hc->pacing_waiting) return false;
     if (hc->hooks && hc->hooks->next_deadline_ms && hc->hooks->next_deadline_ms(hc->hook_ctx))
         return false;
-    /* A parked session waits only for its socket: a handler still running
-     * (for a stream the peer reset) or a push request would not wake it. */
-    return h2_jobs_quiet(hc);
+    for (const h2_stream *s = hc->streams; s; s = s->next) {
+        if (!s->sse_handle || s->response || s->async_response || s->hook_ctx) return false;
+    }
+    return !atomic_load_explicit(&hc->async_q->has_items, memory_order_acquire);
+}
+
+/**
+ * @brief Descriptor that must resume the session while it is parked, besides
+ *        its socket: the async queue's, when an event of an SSE stream or a
+ *        handler still running (for a stream the peer reset, or feeding an
+ *        SSE stream) can use the queue.
+ * @return Wake descriptor, or -1 when only the socket can resume the session.
+ */
+static int h2_park_wake_fd(h2_conn *hc) {
+    if (!hc->streams && h2_jobs_quiet(hc)) return -1;
+    return cwist_h2_async_queue_fd(hc->async_q);
 }
 
 /**
@@ -5764,9 +5787,11 @@ static bool h2_can_yield(h2_conn *hc) {
  * @brief Hand a parkable session's allocations off this thread's full-GC
  *        pending-sweep list, so it may resume on another pool thread.
  *
- * A session that yields (h2_can_yield) may also have open streams, each
- * waiting for its handler and owning only its struct, which is disowned too.
- * A parkable session (h2_can_park) owns only the session struct, the batch
+ * A session that yields (h2_can_yield) or parks (h2_can_park) may have open
+ * streams: one that waits for its handler owns only its struct, which is
+ * disowned too, and a live SSE stream also its handle and its buffer, which
+ * are disowned when they are allocated.
+ * Otherwise such a session owns only the session struct, the batch
  * and CONTINUATION buffers, the HPACK dynamic table, and the hook context
  * (the gRPC connection context is refcounted and already released from
  * other threads; disowning a pointer this thread never tracked, such as an
@@ -5787,7 +5812,7 @@ static void h2_session_disown(h2_session *st) {
     /* Pooled streams stay with the session too: a flush that retired them
      * would leave the pool with freed entries. */
     for (h2_stream *s = hc->stream_pool; s; s = s->next) cwist_gc_scope_disown(s);
-    /* Streams waiting for their handler (h2_can_yield) own only the struct. */
+    /* Open streams (h2_can_yield, h2_can_park) own nothing else tracked. */
     for (h2_stream *s = hc->streams; s; s = s->next) cwist_gc_scope_disown(s);
     cwist_gc_scope_disown(st);
 }
@@ -5975,12 +6000,14 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
     bool sent_goaway = st->sent_goaway;
     uint64_t goaway_close_at = st->goaway_close_at; /* monotonic ms; set once GOAWAY is out */
     /* Past the grace window, still finishing announced streams. */
-    bool goaway_lingering = false;
-    uint64_t goaway_grace_end = 0;
-    if (resumed && conn->park_expired) {
+    bool goaway_lingering = st->goaway_lingering;
+    uint64_t goaway_grace_end = st->goaway_grace_end;
+    bool park_expired = resumed && conn->park_expired;
+    conn->park_expired = false;
+    if (park_expired && !sent_goaway) {
         /* Parked past the idle timeout: announce the shutdown and keep the
-         * grace window, as the in-thread idle expiry below does. */
-        conn->park_expired = false;
+         * grace window, as the in-thread idle expiry below does. After the
+         * GOAWAY the park ends at goaway_close_at, which the loop handles. */
         if (h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_NO_ERROR) != 0) {
             connected = false;
         } else {
@@ -6076,23 +6103,28 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         unsigned char hdr[9];
         unsigned char *payload CWIST_DEFER_FREE = NULL;
 
-        /* Idle between requests: hand the session to the HTTPS park set
-         * instead of holding this pool thread in poll(). */
-        bool parkable = !sent_goaway && h2_can_park(hc);
+        /* Idle between requests or SSE events: hand the session to the HTTPS
+         * park set instead of holding this pool thread in poll(). The grace
+         * window after GOAWAY is a wait like any other: many sessions that
+         * reach the idle timeout together must not take a thread each. */
+        bool parkable = h2_can_park(hc);
         bool park_tried = false;
         if (parkable) {
             if (h2_out_flush(hc) != 0) {
                 connected = false;
                 break;
             }
-            uint64_t idle_ms = (uint64_t)h2_idle_timeout_ms();
-            uint64_t idle_for = h2_now_ms() - hc->last_activity;
-            if (idle_for < idle_ms && cwist_https_conn_idle(conn)) {
+            uint64_t now = h2_now_ms();
+            uint64_t park_until =
+                sent_goaway ? goaway_close_at : hc->last_activity + (uint64_t)h2_idle_timeout_ms();
+            if (now < park_until && cwist_https_conn_idle(conn)) {
                 park_tried = true;
                 st->sent_goaway = sent_goaway;
                 st->goaway_close_at = goaway_close_at;
+                st->goaway_lingering = goaway_lingering;
+                st->goaway_grace_end = goaway_grace_end;
                 h2_session_disown(st);
-                if (cwist_https_park(conn, idle_ms - idle_for, CWIST_HTTPS_PARK_HTTP2)) {
+                if (cwist_https_park_session(conn, park_until - now, h2_park_wake_fd(hc))) {
                     /* Another pool thread may own the session now. */
                     result = make_error(CWIST_ERR_INT16);
                     result.error.err_i16 = 0;
@@ -6677,7 +6709,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 } else if (hc->ping_outstanding && memcmp(payload, hc->ping_payload, 8) == 0) {
                     /* RTT sample for the adaptive window/pacing tuner.  Keep
                      * one ping in flight while streams are active so the
-                     * estimate tracks changing network conditions. */
+                     * estimate tracks changing network conditions. SSE
+                     * streams between events are not active: a ping would
+                     * resume the parked session once per round trip. */
                     uint64_t sample = h2_now_us() - hc->ping_sent_us;
                     hc->ping_outstanding = false;
                     if (sample > 0) {
@@ -6686,7 +6720,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                         h2_pacing_retune(hc);
                         h2_fc_unlock(hc);
                     }
-                    if (hc->streams) h2_send_ping(hc);
+                    if (hc->streams && !h2_can_park(hc)) h2_send_ping(hc);
                 }
                 break;
             }
