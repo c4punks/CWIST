@@ -9,7 +9,7 @@
 vcpkg_download_distfile(ARCHIVE
     URLS "https://github.com/c4punks/CWIST/releases/download/v${VERSION}/cwist-${VERSION}.tar.gz"
     FILENAME "cwist-${VERSION}.tar.gz"
-    SHA512 c8747a62732845aa1bf06be04b6930b5e2fa12573d0000af9040b7efaed6441cec225ee302ac174f1f65e74391ad67911f82afcb600150a08c0ee4cb3114d3e4
+    SHA512 a46b5ad9f4e9f6f001ac706b7dafd5a26d29b8d5083ab919eb4e93e0d0194218c16f1a307f52c9af953f34d118db9fbd8e8303f16ef4e238b454dbc8a4377de3
 )
 
 vcpkg_extract_source_archive(
