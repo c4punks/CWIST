@@ -9,7 +9,9 @@
 //!   for a scratch database. The C tests have no live PostgreSQL or MySQL
 //!   test, so these two names are specific to this binding.
 
-use cwist::{Error, JobQueue, JobQueueOptions, MySql, Nats, Postgres, Redis, RedisReply};
+use cwist::{
+    Error, JobQueue, JobQueueOptions, MySql, MySqlPool, Nats, PgPool, Postgres, Redis, RedisReply,
+};
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -166,6 +168,37 @@ fn nats_connect_failures() {
     ));
 }
 
+// Both pool guards have the same methods; the pool has one slot, so the
+// second lease shows that dropping the first guard returned the connection.
+macro_rules! check_pool_guard {
+    ($pool:ident, $conninfo:expr, $placeholder:literal) => {{
+        let pool = $pool::new($conninfo, 1).expect("pool");
+        let table = unique("cwist_rs_pool_");
+        {
+            let mut conn = pool.acquire().expect("lease");
+            assert!(conn.is_connected());
+            assert!(conn.ping());
+            conn.exec(&format!("CREATE TABLE {table} (id INT, name TEXT)"))
+                .unwrap();
+            conn.begin().unwrap();
+            conn.exec(&format!("INSERT INTO {table} VALUES (1, 'gone')"))
+                .unwrap();
+            conn.rollback().unwrap();
+            conn.begin().unwrap();
+            conn.exec(&format!("INSERT INTO {table} VALUES (2, 'kept')"))
+                .unwrap();
+            conn.commit().unwrap();
+            assert!(conn.exec("NOT SQL").is_err());
+            assert!(!conn.last_error().is_empty());
+        }
+        let mut conn = pool.acquire().expect("second lease");
+        let sql = format!("SELECT name FROM {table} WHERE id > {}", $placeholder);
+        let rows = conn.query_params(&sql, &["0"]).unwrap();
+        assert!(rows.contains("kept") && !rows.contains("gone"), "{rows}");
+        conn.exec(&format!("DROP TABLE {table}")).unwrap();
+    }};
+}
+
 #[test]
 fn postgres_statements_parameters_and_transactions() {
     let Some(conninfo) = env("CWIST_PG_CONNINFO") else {
@@ -207,6 +240,8 @@ fn postgres_statements_parameters_and_transactions() {
         Err(Error::InteriorNul(_))
     ));
     pg.exec(&format!("DROP TABLE {table}")).unwrap();
+
+    check_pool_guard!(PgPool, &conninfo, "$1");
 }
 
 #[test]
@@ -250,4 +285,6 @@ fn mysql_statements_parameters_and_transactions() {
     assert!(!mysql.last_error().is_empty());
     assert!(matches!(mysql.exec("a\0b"), Err(Error::InteriorNul(_))));
     mysql.exec(&format!("DROP TABLE {table}")).unwrap();
+
+    check_pool_guard!(MySqlPool, &conninfo, "?");
 }
