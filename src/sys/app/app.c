@@ -5567,7 +5567,6 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
          * a file stream), so a reply stringified afterwards has lost its
          * body bytes while an explicit Content-Length still announces them
          * (#1550). Shared by both C1M and classic paths (#1861). */
-        cwist_sstring *bdr_learned = NULL;
         if (bdr_key_len > 0) {
             bool endpoint_file = cwist_endpoint_has(req->endpoint_opts, CWIST_ENDPOINT_FILE);
 
@@ -5594,8 +5593,22 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
                  * wire image for keep-alive callers (#1893). */
                 bool saved_keep_alive = res->keep_alive;
                 res->keep_alive = true;
-                bdr_learned = cwist_http_stringify_response(res);
+                cwist_sstring *bdr_learned = cwist_http_stringify_response(res);
                 res->keep_alive = saved_keep_alive;
+                /* Publish to BDR before writing bytes to the client socket so
+                 * an immediate follow-up request from the same client cannot
+                 * race ahead of cwist_bdr_put() on another worker thread under
+                 * CPU load. */
+                if (bdr_learned) {
+                    if (endpoint_fixed) {
+                        cwist_bdr_put_fixed(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
+                                            bdr_learned->size);
+                    } else {
+                        cwist_bdr_put(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
+                                      bdr_learned->size);
+                    }
+                    cwist_sstring_destroy(bdr_learned);
+                }
             }
         }
 
@@ -5607,16 +5620,6 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
                                                      req->method == CWIST_HTTP_HEAD)
                     : cwist_http_send_response_coalesced(client_fd, res, aconn, keep_alive,
                                                          req->method == CWIST_HTTP_HEAD);
-            if (bdr_learned) {
-                if (endpoint_fixed) {
-                    cwist_bdr_put_fixed(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
-                                        bdr_learned->size);
-                } else {
-                    cwist_bdr_put(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
-                                  bdr_learned->size);
-                }
-                cwist_sstring_destroy(bdr_learned);
-            }
             cwist_http_response_destroy(res);
             cwist_http_request_destroy(req);
             if (as_st == CWIST_ASYNC_SEND_DEFERRED) return APP_SERVE_DEFERRED;
@@ -5630,20 +5633,9 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
                                      ? cwist_http_send_response_head(client_fd, res)
                                      : cwist_http_send_response(client_fd, res);
         if (send_err.error.err_i16 < 0) {
-            if (bdr_learned) cwist_sstring_destroy(bdr_learned);
             cwist_http_response_destroy(res);
             cwist_http_request_destroy(req);
             return APP_SERVE_CLOSE;
-        }
-
-        if (bdr_learned) {
-            if (endpoint_fixed) {
-                cwist_bdr_put_fixed(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
-                                    bdr_learned->size);
-            } else {
-                cwist_bdr_put(app->bdr_ctx, "GET", bdr_key, bdr_learned->data, bdr_learned->size);
-            }
-            cwist_sstring_destroy(bdr_learned);
         }
         // ------------------------------
     }
