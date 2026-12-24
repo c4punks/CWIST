@@ -3455,6 +3455,16 @@ static uint64_t h2_header_pairs_list_size(const cwist_http2_header *pairs, size_
     return total;
 }
 
+/* Header list size of a response header section: :status plus @p headers. */
+static uint64_t h2_status_headers_list_size(int status, const cwist_http2_header *headers,
+                                            size_t count) {
+    char status_str[16];
+    snprintf(status_str, sizeof(status_str), "%d", status);
+    uint64_t list_size = h2_header_list_add(0, 7, strlen(status_str));
+    uint64_t pairs_size = h2_header_pairs_list_size(headers, count);
+    return (pairs_size > UINT64_MAX - list_size) ? UINT64_MAX : list_size + pairs_size;
+}
+
 static bool h2_exceeds_peer_header_list_size(const h2_conn *hc, uint64_t list_size) {
     if (!hc) return false;
     uint64_t limit = atomic_load_explicit(&hc->peer_max_header_list_size, memory_order_acquire);
@@ -4028,11 +4038,7 @@ int cwist_http2_stream_send_headers(cwist_h2_stream *stream, int status,
                                     int end_stream) {
     if (!stream || !stream->hc) return -1;
     h2_conn *hc = stream->hc;
-    char status_str[16];
-    snprintf(status_str, sizeof(status_str), "%d", status);
-    uint64_t list_size = h2_header_list_add(0, 7, strlen(status_str));
-    uint64_t pairs_size = h2_header_pairs_list_size(headers, header_count);
-    list_size = (pairs_size > UINT64_MAX - list_size) ? UINT64_MAX : list_size + pairs_size;
+    uint64_t list_size = h2_status_headers_list_size(status, headers, header_count);
     if (h2_exceeds_peer_header_list_size(hc, list_size)) {
         CWIST_LOG_WARN("[HTTP/2] stream %u headers (%llu bytes) exceed peer "
                        "SETTINGS_MAX_HEADER_LIST_SIZE",
@@ -5294,8 +5300,20 @@ static int h2_sse_open_on_conn(h2_conn *hc, uint32_t stream_id, struct cwist_h2_
         {"cache-control", "no-cache"},
         {"x-accel-buffering", "no"},
     };
-    if (cwist_http2_stream_send_headers(s, 200, sse_headers,
-                                        sizeof(sse_headers) / sizeof(sse_headers[0]),
+    const size_t sse_header_count = sizeof(sse_headers) / sizeof(sse_headers[0]);
+    /* Over the peer's limit nothing is on the wire yet: reset only this stream. */
+    uint64_t list_size = h2_status_headers_list_size(200, sse_headers, sse_header_count);
+    if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+        CWIST_LOG_WARN("[HTTP/2] stream %u SSE headers (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
+                       stream_id, (unsigned long long)list_size);
+        atomic_store_explicit(&h->dead, 1, memory_order_release);
+        cwist_h2_sse_handle_release(h);
+        int rst_rc = h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+        h2_stream_remove(hc, stream_id);
+        return rst_rc == 0 ? 0 : -1;
+    }
+    if (cwist_http2_stream_send_headers(s, 200, sse_headers, sse_header_count,
                                         head_only ? 1 : 0) != 0) {
         atomic_store_explicit(&h->dead, 1, memory_order_release);
         cwist_h2_sse_handle_release(h);
