@@ -936,12 +936,16 @@ static int mp_stream_parse_header_line(cwist_multipart_stream_t *s, const char *
             mp_disposition_param(val_copy, "filename", &s->cur_filename) < 0 ||
             ext_rc < 0) {
             cwist_free(ext_filename);
+            mp_stream_reset_part_meta(s);
             return -1;
         }
         if (ext_rc > 0) {
             char *decoded_ext = mp_decode_rfc5987(ext_filename);
             cwist_free(ext_filename);
-            if (!decoded_ext) return -1;
+            if (!decoded_ext) {
+                mp_stream_reset_part_meta(s);
+                return -1;
+            }
             cwist_free(s->cur_filename);
             s->cur_filename = decoded_ext;
         }
