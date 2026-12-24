@@ -5537,6 +5537,70 @@ static void test_http2_live_sse(void) {
     printf("Passed HTTP/2 live SSE streaming.\n");
 }
 
+/* GET /events opens a live SSE stream; any other path gets a normal response. */
+static void h2_sse_header_limit_handler(void *user_ctx, cwist_http_request *req,
+                                        cwist_http_response *res) {
+    (void)user_ctx;
+    if (strcmp(req->path->data, "/events") != 0) {
+        cwist_sstring_assign(res->body, "ok");
+        return;
+    }
+    cwist_sse_stream_t *stream = cwist_sse_stream_open(req);
+    assert(stream != NULL);
+    cwist_sse_stream_close(stream);
+}
+
+/* SSE response headers over the peer's SETTINGS_MAX_HEADER_LIST_SIZE reset only
+ * the SSE stream; another stream on the connection still completes. */
+static void test_http2_sse_peer_max_header_list_size(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* SETTINGS_MAX_HEADER_LIST_SIZE (0x0006) = 200: less than the SSE headers. */
+    static const unsigned char settings[] = {0x00, 0x06, 0x00, 0x00, 0x00, 0xc8};
+    /* Stream 1: GET /events */
+    static const unsigned char req_sse[] = {0x82, 0x87, 0x04, 0x07, '/',  'e',  'v',
+                                            'e',  'n',  't',  's',  0x01, 0x01, 'h'};
+    /* Stream 3: GET / */
+    static const unsigned char req_small[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = h2_sse_header_limit_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, settings, sizeof(settings));
+    test_http2_write_frame(client, 0x1, 0x5, 1, req_sse, sizeof(req_sse));
+
+    /* Request stream 3 only after the reset, so the connection must outlive it. */
+    bool stream1_reset = false, stream3_end = false;
+    for (int i = 0; i < 64 && !stream3_end; i++) {
+        unsigned char fh[9];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t sid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                       ((uint32_t)fh[7] << 8) | fh[8];
+        unsigned char payload[4096];
+        assert(flen <= sizeof(payload));
+        if (flen) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7); /* must not GOAWAY the whole connection */
+        if (sid == 1) {
+            assert(!stream1_reset && fh[3] == 0x3 && flen == 4);
+            assert(payload[0] == 0 && payload[1] == 0 && payload[2] == 0 &&
+                   payload[3] == 0x2); /* INTERNAL_ERROR */
+            stream1_reset = true;
+            test_http2_write_frame(client, 0x1, 0x5, 3, req_small, sizeof(req_small));
+        } else if (sid == 3 && fh[3] == 0x0 && flen > 0) {
+            assert(flen == 2 && memcmp(payload, "ok", 2) == 0);
+            stream3_end = (fh[4] & 0x1) != 0;
+        }
+    }
+    assert(stream1_reset && stream3_end);
+
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 SSE peer SETTINGS_MAX_HEADER_LIST_SIZE enforcement.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     test_hpack_integer_boundaries();
@@ -5633,6 +5697,7 @@ int main(void) {
     test_http2_app_ws_route_no_extended_connect();
 #endif
     test_http2_live_sse();
+    test_http2_sse_peer_max_header_list_size();
     printf("All HTTP/2 tests passed!\n");
     return 0;
 }
