@@ -381,8 +381,8 @@ void sqlLeaseClose(alias giveBack, P)(ref P pool)
         shared bool acquired;
         auto next = new Thread({
             auto again = pool.acquire();
-            again.exec("SELECT 1");
             atomicStore(acquired, true);
+            again.exec("SELECT 1");
         });
         next.start();
         foreach (i; 0 .. 200)
