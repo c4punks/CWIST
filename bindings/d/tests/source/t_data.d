@@ -13,7 +13,7 @@ module t_data;
 import app;
 import cwist;
 
-import core.atomic : atomicLoad, atomicOp;
+import core.atomic : atomicLoad, atomicOp, atomicStore;
 import core.thread : Thread;
 import core.time : dur;
 import std.conv : to;
@@ -337,6 +337,8 @@ void testSqlServers()
     {
         auto c = Postgres.connect(pg);
         sqlRoundTrip(c, "$%d");
+        auto pool = PostgresPool.create(pg, 1);
+        sqlLeaseClose!cwist_pg_pool_release(pool);
         writeln("ok: PostgreSQL (exec, parameters, transactions, errors)");
     }
     auto my = environment.get("CWIST_MYSQL_CONNINFO");
@@ -346,6 +348,53 @@ void testSqlServers()
     {
         auto c = MySql.connect(my);
         sqlRoundTrip(c, "?");
+        auto pool = MySqlPool.create(my, 1);
+        sqlLeaseClose!cwist_mysql_pool_release(pool);
         writeln("ok: MySQL (exec, parameters, transactions, errors)");
+    }
+}
+
+/**
+ * Closing a lease, or the connection view inside it, must not lose the slot
+ * of a one-slot pool. `giveBack` is the C release function: on failure it
+ * frees the slot, so the test reports the bug instead of blocking.
+ */
+void sqlLeaseClose(alias giveBack, P)(ref P pool)
+{
+    foreach (closeView; [false, true])
+    {
+        auto lease = pool.acquire();
+        auto slot = lease.ptr;
+        if (closeView)
+            lease.tupleof[0].close();
+        else
+            lease.close();
+        bool closed;
+        try
+            lease.exec("SELECT 1");
+        catch (CwistException)
+            closed = true;
+        assert(closed, "a closed lease must not run SQL");
+        lease.release();
+        lease.release();
+
+        shared bool acquired;
+        auto next = new Thread({
+            auto again = pool.acquire();
+            again.exec("SELECT 1");
+            atomicStore(acquired, true);
+        });
+        next.start();
+        foreach (i; 0 .. 200)
+        {
+            if (atomicLoad(acquired))
+                break;
+            Thread.sleep(dur!"msecs"(25));
+        }
+        const returned = atomicLoad(acquired);
+        if (!returned)
+            giveBack(pool.ptr, slot);
+        next.join();
+        assert(returned, "release after close must return the slot to the pool");
     }
 }
