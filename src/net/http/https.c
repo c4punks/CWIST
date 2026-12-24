@@ -28,6 +28,10 @@
 #include <poll.h>
 #ifdef __linux__
 #include <sys/epoll.h>
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+#include <sys/types.h>
+#include <sys/event.h>
+#define HTTPS_PARK_KQUEUE 1
 #endif
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -621,9 +625,9 @@ void https_pool_destroy(void) {
  * pool thread, and with one or two pool threads per worker only a few dozen
  * TLS connections could be served at once; the rest queued behind idle
  * ones.  A pool thread with nothing to read now parks the connection here
- * and returns.  One epoll thread per process watches every parked fd and
- * resubmits a connection to the pool when bytes arrive, so an idle
- * connection costs memory, not a thread.
+ * and returns.  One thread per process watches every parked fd (epoll on
+ * Linux, kqueue on macOS and the BSDs) and resubmits a connection to the
+ * pool when bytes arrive, so an idle connection costs memory, not a thread.
  *
  * Each class keeps a FIFO list; every entry of a class gets the same idle
  * budget at park time, so the list is (nearly) ordered by deadline and
@@ -635,7 +639,7 @@ void https_pool_destroy(void) {
  * Parking is disabled under full GC: its allocations are owned per thread,
  * and a parked HTTP/2 session would move between threads with them.
  * ------------------------------------------------------------------------- */
-#ifdef __linux__
+#if defined(__linux__) || defined(HTTPS_PARK_KQUEUE)
 typedef struct https_parked {
     cwist_https_connection *conn;
     uint64_t deadline_ms;
@@ -644,10 +648,66 @@ typedef struct https_parked {
     struct https_parked *prev, *next;
 } https_parked_t;
 
+/* The poller of the park thread. It reports a descriptor once. */
+#ifdef __linux__
+typedef struct epoll_event park_event_t;
+
+static int park_poller_create(void) {
+    return epoll_create1(EPOLL_CLOEXEC);
+}
+
+static int park_poller_add(int poller, int fd, https_parked_t *p) {
+    struct epoll_event ev = {.events = EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, .data.ptr = p};
+    return epoll_ctl(poller, EPOLL_CTL_ADD, fd, &ev);
+}
+
+static void park_poller_del(int poller, int fd) {
+    epoll_ctl(poller, EPOLL_CTL_DEL, fd, NULL);
+}
+
+static int park_poller_wait(int poller, park_event_t *events, int max, int timeout_ms) {
+    return epoll_wait(poller, events, max, timeout_ms);
+}
+
+static https_parked_t *park_event_entry(const park_event_t *ev) {
+    return (https_parked_t *)ev->data.ptr;
+}
+#else
+typedef struct kevent park_event_t;
+
+static int park_poller_create(void) {
+    int kq = kqueue();
+    if (kq >= 0) fcntl(kq, F_SETFD, FD_CLOEXEC);
+    return kq;
+}
+
+static int park_poller_add(int poller, int fd, https_parked_t *p) {
+    struct kevent ev;
+    EV_SET(&ev, fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, p);
+    return kevent(poller, &ev, 1, NULL, 0, NULL);
+}
+
+static void park_poller_del(int poller, int fd) {
+    struct kevent ev;
+    EV_SET(&ev, fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
+    kevent(poller, &ev, 1, NULL, 0, NULL); /* ENOENT when it was reported */
+}
+
+static int park_poller_wait(int poller, park_event_t *events, int max, int timeout_ms) {
+    struct timespec ts = {.tv_sec = timeout_ms / 1000,
+                          .tv_nsec = (long)(timeout_ms % 1000) * 1000000};
+    return kevent(poller, NULL, 0, events, max, &ts);
+}
+
+static https_parked_t *park_event_entry(const park_event_t *ev) {
+    return (https_parked_t *)ev->udata;
+}
+#endif
+
 static struct {
     pthread_mutex_t lock;
     pthread_t thread;
-    int epoll_fd;
+    int poll_fd;
     bool running;
     /* Set by https_park_stop() until the next https_pool_init(): pool
      * workers still run while the pool shuts down, and one that parked a
@@ -656,7 +716,7 @@ static struct {
     bool closed;
     pid_t owner;
     https_parked_t *head[2], *tail[2];
-} g_park = {.lock = PTHREAD_MUTEX_INITIALIZER, .epoll_fd = -1};
+} g_park = {.lock = PTHREAD_MUTEX_INITIALIZER, .poll_fd = -1};
 
 /**
  * @brief Detach a parked entry from its class list.
@@ -688,7 +748,7 @@ static void park_resubmit(cwist_https_connection *conn, bool expired) {
 }
 
 /**
- * @brief Park-thread main loop: epoll-wait on parked fds, resubmit
+ * @brief Park-thread main loop: wait on the parked fds, resubmit
  *        connections that become readable, and expire idle ones past their
  *        deadline (HTTP/1.1 closed, HTTP/2 resubmitted with park_expired).
  * @param arg Unused.
@@ -696,25 +756,25 @@ static void park_resubmit(cwist_https_connection *conn, bool expired) {
  */
 static void *https_park_thread(void *arg) {
     (void)arg;
-    struct epoll_event events[1024];
+    park_event_t events[1024];
     while (1) {
-        /* epoll_fd is (re)assigned under the lock by https_park_start_locked(),
+        /* poll_fd is (re)assigned under the lock by https_park_start_locked(),
          * so read it there together with running. */
         pthread_mutex_lock(&g_park.lock);
         bool running = g_park.running;
-        int epfd = g_park.epoll_fd;
+        int poller = g_park.poll_fd;
         pthread_mutex_unlock(&g_park.lock);
         if (!running) break;
 
-        int n = epoll_wait(epfd, events, 1024, 200);
+        int n = park_poller_wait(poller, events, 1024, 200);
         for (int i = 0; i < n; i++) {
-            https_parked_t *p = (https_parked_t *)events[i].data.ptr;
+            https_parked_t *p = park_event_entry(&events[i]);
             pthread_mutex_lock(&g_park.lock);
             bool mine = p->linked;
             if (mine) park_unlink_locked(p);
             pthread_mutex_unlock(&g_park.lock);
             if (!mine) continue;
-            epoll_ctl(epfd, EPOLL_CTL_DEL, p->conn->fd, NULL);
+            park_poller_del(poller, p->conn->fd);
             /* Readable or hung up: the pool thread's read reports either. */
             park_resubmit(p->conn, false);
             cwist_free(p);
@@ -734,7 +794,7 @@ static void *https_park_thread(void *arg) {
             while (expired) {
                 https_parked_t *p = expired;
                 expired = p->next;
-                epoll_ctl(epfd, EPOLL_CTL_DEL, p->conn->fd, NULL);
+                park_poller_del(poller, p->conn->fd);
                 if (cls == CWIST_HTTPS_PARK_HTTP1) {
                     https_park_teardown(p->conn);
                 } else {
@@ -748,30 +808,30 @@ static void *https_park_thread(void *arg) {
 }
 
 /**
- * @brief Ensure the park thread and its epoll set are running for this
+ * @brief Ensure the park thread and its poller are running for this
  *        process. After a fork the child starts a fresh, empty set because the
  *        parent's parked connections belong to the parent.
  * @return true if the park set is running when the call returns, false on
- *         epoll/thread creation failure.
+ *         poller/thread creation failure.
  * @note Called with g_park.lock held.
  */
 static bool https_park_start_locked(void) {
     pid_t pid = getpid();
     if (g_park.running && g_park.owner == pid) return true;
     if (g_park.closed && g_park.owner == pid) return false; /* pool is shutting down */
-    /* A forked worker inherits the parent's lists and epoll fd but not its
+    /* A forked worker inherits the parent's lists and poll_fd but not its
      * thread; start its own set (the parent's parked connections are the
      * parent's to serve). */
     g_park.head[0] = g_park.head[1] = g_park.tail[0] = g_park.tail[1] = NULL;
     g_park.running = false;
-    g_park.epoll_fd = epoll_create1(EPOLL_CLOEXEC);
-    if (g_park.epoll_fd < 0) return false;
+    g_park.poll_fd = park_poller_create();
+    if (g_park.poll_fd < 0) return false;
     g_park.running = true;
     g_park.owner = pid;
     if (pthread_create(&g_park.thread, NULL, https_park_thread, NULL) != 0) {
         g_park.running = false;
-        close(g_park.epoll_fd);
-        g_park.epoll_fd = -1;
+        close(g_park.poll_fd);
+        g_park.poll_fd = -1;
         return false;
     }
     return true;
@@ -849,8 +909,7 @@ bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_http
     bool disowned = cwist_conn_registry_disown(conn);
     /* Register while holding the lock: once the fd is armed the park thread
      * may resubmit the connection, and it takes this lock first. */
-    struct epoll_event ev = {.events = EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, .data.ptr = p};
-    if (epoll_ctl(g_park.epoll_fd, EPOLL_CTL_ADD, conn->fd, &ev) != 0) {
+    if (park_poller_add(g_park.poll_fd, conn->fd, p) != 0) {
         park_unlink_locked(p);
         pthread_mutex_unlock(&g_park.lock);
         if (disowned) cwist_conn_registry_adopt(conn);
@@ -889,8 +948,8 @@ static void https_park_stop(void) {
         }
         g_park.head[cls] = g_park.tail[cls] = NULL;
     }
-    close(g_park.epoll_fd);
-    g_park.epoll_fd = -1;
+    close(g_park.poll_fd);
+    g_park.poll_fd = -1;
 }
 #else
 bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_https_park_class cls) {
