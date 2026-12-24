@@ -1537,12 +1537,18 @@ static void http_async_stash_idle_shrink(cwist_http_async_conn_t *conn) {
             }
         }
     }
-    if (conn->olen == 0 && conn->ocap > CWIST_ASYNC_STASH_IDLE) {
-        char *nb = cwist_realloc(conn->obuf, CWIST_ASYNC_STASH_IDLE);
-        if (nb) {
-            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
-            conn->obuf = nb;
-            conn->ocap = CWIST_ASYNC_STASH_IDLE;
+    if (conn->olen == 0 && conn->obuf) {
+        if (!conn->https_conn && cwist_reactor_rx_pbuf_supported(conn->reactor)) {
+            cwist_free(conn->obuf);
+            conn->obuf = NULL;
+            conn->ocap = 0;
+        } else if (conn->ocap > CWIST_ASYNC_STASH_IDLE) {
+            char *nb = cwist_realloc(conn->obuf, CWIST_ASYNC_STASH_IDLE);
+            if (nb) {
+                if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
+                conn->obuf = nb;
+                conn->ocap = CWIST_ASYNC_STASH_IDLE;
+            }
         }
     }
 }

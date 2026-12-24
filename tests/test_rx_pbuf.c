@@ -205,6 +205,10 @@ static void pbuf_rx_cb(void *conn_ptr, int res, char *buf, uint16_t bid, bool ha
             assert(!has_buf);
             g_enobufs_seen++;
             assert(cwist_reactor_rx_pbuf_grow(g_loop));
+            /* Burst rate-limit: a second grow in the same dispatch round must
+             * be a no-op so one burst cannot burn all 4 groups at once. */
+            assert(!cwist_reactor_rx_pbuf_grow(g_loop));
+            assert(g_loop->pbuf_group_n == 2);
             /* Re-arm on the newly registered larger buffer group. */
             assert(cwist_reactor_recv_pbuf_arm(g_loop, c->fd, c, NULL));
             return;

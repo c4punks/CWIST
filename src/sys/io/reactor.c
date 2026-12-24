@@ -364,6 +364,7 @@ struct cwist_reactor {
     uint16_t pbuf_group_n;
     _Atomic uint16_t pbuf_active_bgid;
     bool pbuf_active;
+    bool pbuf_grew_this_round;
     uint32_t pbuf_next_bid;
 #endif
     /* Persistent multishot-accept registrations (bit-1-tagged ACCEPT SQEs);
@@ -1043,13 +1044,18 @@ void cwist_reactor_rx_pbuf_return(cwist_reactor_t *reactor, uint16_t bid) {
 bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor) {
 #ifdef REACTOR_HAS_PBUF_RING
     if (!reactor || !reactor->pbuf_active || !reactor_on_run_thread(reactor)) return false;
+    if (reactor->pbuf_grew_this_round) return false;
     if (reactor->pbuf_group_n == 0 || reactor->pbuf_group_n >= CWIST_RX_PBUF_MAX_GROUPS) {
         return false;
     }
     uint32_t prev_entries = reactor->pbuf_groups[reactor->pbuf_group_n - 1].entries;
     uint32_t next_entries = prev_entries * 2u;
     if (next_entries > 16384u) next_entries = 16384u;
-    return reactor_pbuf_add_group(reactor, next_entries);
+    if (reactor_pbuf_add_group(reactor, next_entries)) {
+        reactor->pbuf_grew_this_round = true;
+        return true;
+    }
+    return false;
 #else
     (void)reactor;
     return false;
@@ -2573,6 +2579,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
             reactor_idle_note_eventful(reactor);
             reactor_tsan_acquire(&reactor->impl);
             reactor->dispatching = true;
+#ifdef REACTOR_HAS_PBUF_RING
+            reactor->pbuf_grew_this_round = false;
+#endif
             const uint64_t round_budget_us = reactor_round_budget_us();
             uint64_t round_start_ns = 0;
             if (round_budget_us) {
