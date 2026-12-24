@@ -674,13 +674,14 @@ private mixin template SqlClient(alias isConnected, alias execFn, alias execPara
 
     /**
      * Runs a parameterized query and returns an array of row objects with
-     * string values. Parameters are sent apart from the SQL text.
+     * string values. Parameters are sent apart from the SQL text; a `null`
+     * parameter is SQL NULL.
      */
     JSONValue query(scope const(char)[] sql, scope const(string)[] params = null) @trusted
     {
-        enforceCwist(params.length <= cast(size_t) int.max, "too many query parameters");
+        auto cparams = sqlParams(params);
         cJSON* rows;
-        auto err = execParams(live(), cz(sql), cast(int) params.length, czArray(params), &rows);
+        auto err = execParams(live(), cz(sql), cast(int) params.length, cparams.length ? cparams.ptr : null, &rows);
         scope (exit)
             if (rows !is null)
                 cJSON_Delete(rows);
@@ -1527,6 +1528,62 @@ unittest
     assert(throws({ noMyPool.exec("SELECT 1"); }));
     assert(throws({ noMyPool.query("SELECT ?", ["1"]); }));
     noMyPool.close();
+}
+
+// `SqlClient.query` passes `null` to C as NULL (SQL NULL) and "" as empty text.
+unittest
+{
+    static const(char)*[] sent;
+    static struct FakeSql
+    {
+        private int* raw;
+        private bool borrowed;
+
+        static bool connectedFn(int*)
+        {
+            return true;
+        }
+
+        static cwist_error_t execFn(int*, const(char)*)
+        {
+            return make_error(CWIST_ERR_INT16);
+        }
+
+        static cwist_error_t paramsFn(int*, const(char)*, int n, const(char*)* values, cJSON** rows)
+        {
+            sent = null;
+            foreach (i; 0 .. n)
+                sent ~= values[i];
+            return make_error(CWIST_ERR_INT16);
+        }
+
+        static cwist_error_t txFn(int*)
+        {
+            return make_error(CWIST_ERR_INT16);
+        }
+
+        static const(char)* errorFn(int*)
+        {
+            return "";
+        }
+
+        static void closeFn(int*)
+        {
+        }
+
+        mixin SqlClient!(connectedFn, execFn, paramsFn, txFn, txFn, txFn, errorFn, closeFn, "fake");
+    }
+
+    int handle;
+    FakeSql c;
+    c.raw = &handle;
+    c.query("SELECT ?, ?, ?", [null, "", "x"]);
+    assert(sent.length == 3);
+    assert(sent[0] is null);
+    assert(sent[1] !is null && cstr(sent[1]) == "");
+    assert(cstr(sent[2]) == "x");
+    c.query("SELECT 1");
+    assert(sent.length == 0);
 }
 
 unittest
