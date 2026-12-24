@@ -4,6 +4,9 @@
 #include <cwist/net/http/sse.h>
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/seq/seq.h>
+#ifdef CWIST_WS
+#include <cwist/sys/app/app.h>
+#endif
 
 #include <openssl/ssl.h>
 #include <openssl/err.h>
@@ -5045,11 +5048,12 @@ static void test_http2_rfc8441_extended_connect(void) {
     printf("Testing HTTP/2 RFC 8441 Extended CONNECT...\n");
     static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
-    /* 1. Server advertises SETTINGS_ENABLE_CONNECT_PROTOCOL (0x08 = 1),
-     * accepts peer 0x08=0 and 0x08=1, and handles valid Extended CONNECT
+    /* 1. With CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL=1, server advertises
+     * SETTINGS_ENABLE_CONNECT_PROTOCOL (0x08 = 1), accepts peer 0x08=0 and
+     * 0x08=1, and handles valid Extended CONNECT
      * (:method=CONNECT, :protocol=websocket, :scheme=https, :path=/chat,
      * :authority=example.com without port). */
-    unsetenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL");
+    setenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL", "1", 1);
     {
         int sv[2];
         assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
@@ -5283,6 +5287,132 @@ static void test_http2_rfc8441_extended_connect(void) {
     printf("Passed HTTP/2 RFC 8441 Extended CONNECT.\n");
 }
 
+#ifdef CWIST_WS
+static _Atomic int h2_ws_route_calls;
+
+static void h2_ws_route_handler(cwist_websocket *ws) {
+    (void)ws;
+    atomic_fetch_add(&h2_ws_route_calls, 1);
+}
+
+static void h2_ws_app_ping(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign(res->body, "pong");
+}
+
+/* TLS connection to @p app through the HTTPS pool; @p alpn is the only
+ * protocol offered (length-prefixed). */
+static SSL *h2_ws_app_connect(cwist_app *app, const char *alpn, int *fd) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    https_pool_submit(sv[0], app->ssl_ctx, app->https_request_handler, app);
+    struct timeval tv = {.tv_sec = 5};
+    assert(setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL && SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_set_alpn_protos(client, (const unsigned char *)alpn, (unsigned)strlen(alpn)) == 0);
+    assert(SSL_connect(client) == 1);
+    *fd = sv[1];
+    return client;
+}
+
+static void h2_ws_app_disconnect(SSL *client, int fd) {
+    SSL_CTX *client_ctx = SSL_get_SSL_CTX(client);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(fd);
+}
+
+/* cwist_app_ws() routes serve WebSocket over HTTP/1.1 only. An HTTP/2 app must
+ * not offer Extended CONNECT by default, or a browser opens wss:// on its
+ * HTTP/2 connection and never reaches the route (RFC 8441 section 3). */
+static void test_http2_app_ws_route_no_extended_connect(void) {
+    printf("Testing HTTP/2 app with a WebSocket route...\n");
+    unsetenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL");
+    assert(https_pool_init() == 0);
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_https(app, TEST_CERT, TEST_KEY).error.err_i16 == 0);
+    assert(cwist_app_use_https2(app, true).error.err_i16 == 0);
+    cwist_app_ws(app, "/ws", h2_ws_route_handler);
+    cwist_app_get(app, "/ping", h2_ws_app_ping);
+
+    /* HTTP/2: no 0x08 in SETTINGS; :protocol is malformed and resets only its
+     * own stream. */
+    int fd;
+    SSL *client = h2_ws_app_connect(app, "\x02h2", &fd);
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    unsigned char blk[256];
+    size_t blen = 0;
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "CONNECT");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":protocol", "websocket");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/ws");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "localhost");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, "sec-websocket-version", "13");
+    assert(h2_test_send_headers_frame(client, 1, blk, blen, 0x04) == 0);
+    blen = 0;
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "GET");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/ping");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "localhost");
+    assert(h2_test_send_headers_frame(client, 3, blk, blen, 0x05) == 0);
+
+    bool saw_settings = false, s1_reset = false, s3_body = false;
+    for (int i = 0; i < 32 && !(saw_settings && s1_reset && s3_body); ++i) {
+        unsigned char fh[9];
+        unsigned char payload[1024];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t sid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                       ((uint32_t)fh[7] << 8) | fh[8];
+        assert(flen <= sizeof(payload));
+        if (flen > 0) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7); /* no GOAWAY */
+        if (fh[3] == 0x4 && !(fh[4] & 0x1)) {
+            for (uint32_t off = 0; off + 6 <= flen; off += 6)
+                assert(((payload[off] << 8) | payload[off + 1]) != 0x08);
+            saw_settings = true;
+        } else if (sid == 1) {
+            assert(fh[3] == 0x3 && flen == 4 && payload[3] == 0x01); /* PROTOCOL_ERROR */
+            s1_reset = true;
+        } else if (sid == 3 && fh[3] == 0x0 && flen > 0) {
+            assert(flen == 4 && memcmp(payload, "pong", 4) == 0);
+            s3_body = true;
+        }
+    }
+    assert(saw_settings && s1_reset && s3_body);
+    assert(atomic_load(&h2_ws_route_calls) == 0);
+    h2_ws_app_disconnect(client, fd);
+
+    /* HTTP/1.1 on the same app: the upgrade reaches the route. */
+    client = h2_ws_app_connect(app, "\x08http/1.1", &fd);
+    static const char upgrade[] = "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
+                                  "Connection: Upgrade\r\n"
+                                  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                  "Sec-WebSocket-Version: 13\r\n\r\n";
+    assert(ssl_write_all(client, upgrade, sizeof(upgrade) - 1) == 0);
+    char status[13] = {0};
+    assert(ssl_read_exact(client, status, sizeof(status) - 1) == 0);
+    assert(strcmp(status, "HTTP/1.1 101") == 0);
+    /* The handler returns at once, and the server then closes the connection. */
+    char rest[256];
+    while (SSL_read(client, rest, sizeof(rest)) > 0) {
+    }
+    assert(atomic_load(&h2_ws_route_calls) == 1);
+    h2_ws_app_disconnect(client, fd);
+
+    https_pool_destroy();
+    cwist_app_destroy(app);
+    printf("Passed HTTP/2 app with a WebSocket route.\n");
+}
+#endif
+
 static void *h2_sse_async_producer(void *arg) {
     cwist_sse_stream_t *stream = (cwist_sse_stream_t *)arg;
     struct timespec delay = {.tv_nsec = 40 * 1000000L};
@@ -5500,6 +5630,9 @@ int main(void) {
     test_http2_push_does_not_count_against_client_concurrency();
     test_http2_concurrent_settings_header_table_size_frame_limit();
     test_http2_rfc8441_extended_connect();
+#ifdef CWIST_WS
+    test_http2_app_ws_route_no_extended_connect();
+#endif
     test_http2_live_sse();
     printf("All HTTP/2 tests passed!\n");
     return 0;
