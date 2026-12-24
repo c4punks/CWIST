@@ -128,9 +128,10 @@ Public Attributes</h2></td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Callback table for the incremental streaming multipart/form-data parser. </p>
-<p>Returning a non-zero value from any callback immediately aborts parsing and causes <a class="el" href="../../d0/dd6/multipart_8h.html#a627a16e267fbee3bacaf6aebb34680f9" title="Feed a chunk of raw request body bytes into the streaming parser.">cwist_multipart_stream_feed()</a> to return -1. Any callback may be NULL. </p>
+<p>Returning a non-zero value from any callback immediately aborts parsing and causes <a class="el" href="../../d0/dd6/multipart_8h.html#a627a16e267fbee3bacaf6aebb34680f9" title="Feed a chunk of raw request body bytes into the streaming parser.">cwist_multipart_stream_feed()</a> to return -1. Any callback may be NULL.</p>
+<p><a class="el" href="../../d5/d2a/structcwist__multipart__stream__callbacks.html#a030a701d08ebd5a4a3656714c08d4823">on_part_data()</a> receives a part body in one or more pieces. Its <code>data</code> is not NUL-terminated and is valid only for the duration of the callback: it may point into the chunk passed to <a class="el" href="../../d0/dd6/multipart_8h.html#a627a16e267fbee3bacaf6aebb34680f9" title="Feed a chunk of raw request body bytes into the streaming parser.">cwist_multipart_stream_feed()</a> or into temporary storage of the parser. Callers needing the bytes afterward must copy them. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00081">81</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00087">87</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
 </div><h2 class="groupheader">Member Data Documentation</h2>
 <a id="ad8378c4056872a64b49e8cbb840cce13" name="ad8378c4056872a64b49e8cbb840cce13"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ad8378c4056872a64b49e8cbb840cce13">&#9670;&#160;</a></span>on_part_begin</h2>
@@ -144,7 +145,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00082">82</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00088">88</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
 
 </div>
 </div>
@@ -160,7 +161,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00083">83</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00089">89</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
 
 </div>
 </div>
@@ -176,7 +177,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00084">84</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dd6/multipart_8h_source.html#l00090">90</a> of file <a class="el" href="../../d0/dd6/multipart_8h_source.html">multipart.h</a>.</p>
 
 </div>
 </div>

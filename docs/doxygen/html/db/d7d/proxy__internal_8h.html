@@ -207,9 +207,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Next capacity for a buffered upstream body of <code>cap</code> bytes that must hold <code>need</code>. Growth scales with the body: x1.5 below 1 MiB, x2 below 8 MiB, x4 beyond, starting from 4 KiB, never past <code>max</code>. </p><dl class="section return"><dt>Returns</dt><dd>New capacity (&gt;= <code>need</code>), <code>cap</code> when it already fits, or 0 when <code>need</code> exceeds <code>max</code>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l01031">1031</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l01032">1032</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00072">cap</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00053">PROXY_BODY_GROW_HIGH</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00052">PROXY_BODY_GROW_MID</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l00051">PROXY_BODY_INITIAL_CAP</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00072">cap</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00054">PROXY_BODY_GROW_HIGH</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00053">PROXY_BODY_GROW_MID</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l00052">PROXY_BODY_INITIAL_CAP</a>.</p>
 
 </div>
 </div>
@@ -230,7 +230,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>name</code> is a non-empty RFC 9110 token. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00717">717</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00718">718</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -251,7 +251,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>value</code> holds no CR, LF, NUL or other control byte except HTAB. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00726">726</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00727">727</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -272,7 +272,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>path</code> is an origin-form path the proxy forwards unchanged. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00674">674</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00675">675</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -293,7 +293,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True when <code>query</code> (raw, without '?') may be forwarded; NULL and "" are safe. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00707">707</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00708">708</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -348,7 +348,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Heap URL (free with cwist_free), or NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00610">610</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00611">611</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>
@@ -397,7 +397,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Record a passive upstream health outcome for unit tests. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00615">615</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da0/proxy_8c_source.html#l00616">616</a> of file <a class="el" href="../../dc/da0/proxy_8c_source.html">proxy.c</a>.</p>
 
 </div>
 </div>

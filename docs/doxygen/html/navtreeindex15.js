@@ -1,5 +1,7 @@
 var NAVTREEINDEX15 =
 {
+"d8/deb/md_docs_2api_2json.html#autotoc_md287":[12,1,10],
+"d8/deb/md_docs_2api_2json.html#autotoc_md288":[12,1,11],
 "d8/deb/md_docs_2api_2json.html#autotoc_md289":[12,1,12],
 "d8/deb/md_docs_2api_2json.html#autotoc_md290":[12,1,13],
 "d8/deb/md_docs_2api_2json.html#autotoc_md291":[12,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX15 =
 "d9/dab/net_2http_2http_8h.html#a4416bbcd7cb058bcb1a34a5b1bd18fd4":[128,0,1,0,2,3,4,23],
 "d9/dab/net_2http_2http_8h.html#a488d35c02c682661ba4e8ab6e24d41e0":[128,0,1,0,2,3,4,11],
 "d9/dab/net_2http_2http_8h.html#a4b7c0c3aa8ba60625a3d0d5c26f12271":[128,0,1,0,2,3,4,106],
-"d9/dab/net_2http_2http_8h.html#a4b8dc6315415b734664b6cf31676bf30":[128,0,1,0,2,3,4,116],
-"d9/dab/net_2http_2http_8h.html#a4c65cb45ed044efd14f8fb4853a0a3e1":[128,0,1,0,2,3,4,102],
-"d9/dab/net_2http_2http_8h.html#a4d9cb2d2fb1e7ea1475c1bef7aeb7e5f":[128,0,1,0,2,3,4,103]
+"d9/dab/net_2http_2http_8h.html#a4b8dc6315415b734664b6cf31676bf30":[128,0,1,0,2,3,4,116]
 };

@@ -1,5 +1,7 @@
 var NAVTREEINDEX17 =
 {
+"d9/dba/grpc_8c.html#ab70d77489f060ba6548ce07d52deb578":[128,0,2,2,2,0,39],
+"d9/dba/grpc_8c.html#abf534feea7cbfb1b487db48ee1b73ec4":[128,0,2,2,2,0,1],
 "d9/dba/grpc_8c.html#ac0fa2e09a8756dd7f7806849e8e47761":[128,0,2,2,2,0,21],
 "d9/dba/grpc_8c.html#ac262c7ef78102de6a4889a146c111107":[128,0,2,2,2,0,20],
 "d9/dba/grpc_8c.html#ac4ec4e9c829dfb7928285ba003cd0fc8":[128,0,2,2,2,0,44],
@@ -247,7 +249,5 @@ var NAVTREEINDEX17 =
 "da/d54/md_docs_2api_2security-and-ops.html#autotoc_md385":[18,7],
 "da/d54/md_docs_2api_2security-and-ops.html#autotoc_md386":[18,8],
 "da/d58/deprecated.html":[126],
-"da/d65/structcwist__grpc__client__options.html":[127,0,28],
-"da/d65/structcwist__grpc__client__options.html#a04b2c0e299109ff5c96b01338cbd57c7":[127,0,28,3],
-"da/d65/structcwist__grpc__client__options.html#a08c5ee6fbb1a23c063da80e61b02a1bd":[127,0,28,0]
+"da/d65/structcwist__grpc__client__options.html":[127,0,28]
 };

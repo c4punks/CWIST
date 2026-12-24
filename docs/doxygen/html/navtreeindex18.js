@@ -1,5 +1,7 @@
 var NAVTREEINDEX18 =
 {
+"da/d65/structcwist__grpc__client__options.html#a04b2c0e299109ff5c96b01338cbd57c7":[127,0,28,3],
+"da/d65/structcwist__grpc__client__options.html#a08c5ee6fbb1a23c063da80e61b02a1bd":[127,0,28,0],
 "da/d65/structcwist__grpc__client__options.html#a0bd122d07a2a1d51ed938d9e76490ae0":[127,0,28,2],
 "da/d65/structcwist__grpc__client__options.html#ae02fcdf9f37ba1fce035d2e7699a8512":[127,0,28,1],
 "da/d65/structcwist__grpc__client__options.html#aebdb7dcd0ef3aa8e1884084089fa3427":[127,0,28,4],
@@ -247,7 +249,5 @@ var NAVTREEINDEX18 =
 "da/dc7/net_2graphql_2graphql__ws_8h.html#aff69f58e0ca64106d16fbbc62218edc9":[128,0,1,0,2,1,1,18],
 "da/dc7/net_2graphql_2graphql__ws_8h_source.html":[128,0,1,0,2,1,1],
 "da/dca/md_docs_2REFERENCE.html":[113],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md1378":[113,0],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md1379":[113,0,0],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md1380":[113,0,1]
+"da/dca/md_docs_2REFERENCE.html#autotoc_md1378":[113,0]
 };

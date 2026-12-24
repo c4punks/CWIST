@@ -5,6 +5,8 @@ var template_8c =
     [ "CWIST_TEMPLATE_MAX_OUTPUT_BYTES", "d6/d06/template_8c.html#a0925e9758db720648fac2c793d524b58", null ],
     [ "CWIST_TEMPLATE_MAX_STEPS", "d6/d06/template_8c.html#a309433167ca1445d86ff4d1feefdc68d", null ],
     [ "TAG_DELIMS", "d6/d06/template_8c.html#a2390e87d3f317fa0ed10c808482c107a", null ],
+    [ "TEMPLATE_MAX_TAG", "d6/d06/template_8c.html#a88d005bf80d9fae7bfa0147ed4a90af0", null ],
+    [ "TEMPLATE_MAX_VARIABLE", "d6/d06/template_8c.html#a751f97528f1f0c5839d9e0530f82174e", null ],
     [ "TEMPLATE_NOINLINE", "d6/d06/template_8c.html#acab5ace3405dbbb905ad2c10565f5eb7", null ],
     [ "template_block_entry", "d6/d06/template_8c.html#a89eae9250c0c1b231739e32e64b88baa", null ],
     [ "template_scope", "d6/d06/template_8c.html#a28b854f92cc26883d7fe7c771b8e39ef", null ],
