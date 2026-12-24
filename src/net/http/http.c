@@ -1687,8 +1687,13 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
          * or the wait was a POLL), same as at re-arm. */
         /* Never hold a reactor provided buffer across a deferred response
          * (#1955): copy any leftover pipelined bytes into a heap stash and
-         * detach before http_rx_pbuf_cb returns the slot to the ring. */
-        (void)http_async_pbuf_detach(conn);
+         * detach before http_rx_pbuf_cb returns the slot to the ring.
+         * If copying fails (OOM), mark peer_eof so the connection closes
+         * after the deferred response rather than silently keeping alive
+         * with lost pipelined bytes. */
+        if (!http_async_pbuf_detach(conn)) {
+            conn->peer_eof = true;
+        }
         conn->stash_grown_sec = 0;
         http_async_stash_idle_shrink(conn);
         return;

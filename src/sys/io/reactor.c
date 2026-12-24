@@ -945,13 +945,21 @@ static char *reactor_pbuf_lookup(cwist_reactor_t *r, uint16_t bid) {
 static void reactor_pbuf_destroy_all(cwist_reactor_t *r) {
     if (!r || !r->pbuf_active) return;
     for (uint16_t i = 0; i < r->pbuf_group_n; i++) {
+        bool unreg_ok = true;
         if (r->pbuf_groups[i].registered) {
             struct io_uring_buf_reg reg;
             memset(&reg, 0, sizeof(reg));
             reg.bgid = r->pbuf_groups[i].bgid;
-            (void)sys_io_uring_register(r->impl.ring_fd, IORING_UNREGISTER_PBUF_RING, &reg, 1);
-            r->pbuf_groups[i].registered = false;
+            int rc = sys_io_uring_register(r->impl.ring_fd, IORING_UNREGISTER_PBUF_RING, &reg, 1);
+            if (rc == 0) {
+                r->pbuf_groups[i].registered = false;
+            } else {
+                unreg_ok = false;
+            }
         }
+        /* Keep mappings intact if unregister failed so the kernel never
+         * references unmapped slab/ring pages. */
+        if (!unreg_ok) continue;
         if (r->pbuf_groups[i].slab) {
             munmap(r->pbuf_groups[i].slab, r->pbuf_groups[i].slab_sz);
             r->pbuf_groups[i].slab = NULL;
@@ -1051,11 +1059,10 @@ bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor) {
     uint32_t prev_entries = reactor->pbuf_groups[reactor->pbuf_group_n - 1].entries;
     uint32_t next_entries = prev_entries * 2u;
     if (next_entries > 16384u) next_entries = 16384u;
-    if (reactor_pbuf_add_group(reactor, next_entries)) {
-        reactor->pbuf_grew_this_round = true;
-        return true;
-    }
-    return false;
+    /* Rate-limit attempts as well as successes so a burst of -ENOBUFS after
+     * mmap/register failure does not retry on every completion in the round. */
+    reactor->pbuf_grew_this_round = true;
+    return reactor_pbuf_add_group(reactor, next_entries);
 #else
     (void)reactor;
     return false;

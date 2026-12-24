@@ -87,6 +87,14 @@ static void fail_timeout_cb(void *ctx) {
     abort();
 }
 
+static void phase4_do_cancel(void *ctx) {
+    (void)ctx;
+    assert(cwist_reactor_del(g_loop, g_cancel_conn.fd));
+    /* Deferring the stop briefly lets any -ECANCELED CQE drain cleanly. */
+    cwist_reactor_timer_init(&g_timer, (void (*)(void *))cwist_reactor_stop, g_loop);
+    assert(cwist_reactor_timer_arm(g_loop, &g_timer, 50000));
+}
+
 static void start_phase4_cancel(void *ctx) {
     (void)ctx;
     g_phase = 4;
@@ -97,10 +105,10 @@ static void start_phase4_cancel(void *ctx) {
     g_cancel_conn.fd = sv[0];
     g_cancel_conn.peer = sv[1];
     assert(cwist_reactor_recv_pbuf_arm(g_loop, sv[0], &g_cancel_conn, NULL));
-    assert(cwist_reactor_del(g_loop, sv[0]));
-    /* Deferring the stop briefly lets any -ECANCELED CQE drain cleanly. */
-    cwist_reactor_timer_init(&g_timer, (void (*)(void *))cwist_reactor_stop, g_loop);
-    assert(cwist_reactor_timer_arm(g_loop, &g_timer, 50000));
+    /* Cancel in a subsequent timer turn so the deferred RECV SQE has been
+     * submitted to io_uring first. */
+    cwist_reactor_timer_init(&g_timer, phase4_do_cancel, NULL);
+    assert(cwist_reactor_timer_arm(g_loop, &g_timer, 5000));
 }
 
 static void start_phase3_exhaust(void *ctx) {
@@ -208,7 +216,9 @@ static void pbuf_rx_cb(void *conn_ptr, int res, char *buf, uint16_t bid, bool ha
             /* Burst rate-limit: a second grow in the same dispatch round must
              * be a no-op so one burst cannot burn all 4 groups at once. */
             assert(!cwist_reactor_rx_pbuf_grow(g_loop));
+#ifdef REACTOR_HAS_PBUF_RING
             assert(g_loop->pbuf_group_n == 2);
+#endif
             /* Re-arm on the newly registered larger buffer group. */
             assert(cwist_reactor_recv_pbuf_arm(g_loop, c->fd, c, NULL));
             return;

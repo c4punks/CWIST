@@ -1887,6 +1887,7 @@ test_reactor_deferred_submit: tests/test_reactor_deferred_submit.c src/sys/io/re
 # RX-epoll receive path (reactor_rx.h) on a forced epoll reactor.
 test_rx_epoll: tests/test_rx_epoll.c src/sys/io/reactor.c src/sys/io/reactor_rx.h
 	$(CC) $(CFLAGS) -o $@ tests/test_rx_epoll.c -pthread
+	./$@
 
 test_rx_pbuf: tests/test_rx_pbuf.c src/sys/io/reactor.c src/sys/io/reactor_rx.h
 	$(CC) $(CFLAGS) -o $@ tests/test_rx_pbuf.c -pthread
