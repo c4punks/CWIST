@@ -720,6 +720,33 @@ private mixin template SqlClient(alias isConnected, alias execFn, alias execPara
 }
 
 /**
+ * The lease side of a server pool. The pool gets `slot` back, not the handle
+ * in the public `view`, so closing the view does not lose the slot.
+ */
+private mixin template SqlLease(alias view, Pool, Conn, alias releaseFn)
+{
+    private Pool* pool;
+    private Conn* slot;
+
+    @disable this(this);
+
+    ~this() @trusted
+    {
+        release();
+    }
+
+    /// Returns the connection to the pool, also after `close()`. Idempotent.
+    void release() @trusted
+    {
+        view.close();
+        if (slot !is null && pool !is null)
+            releaseFn(pool, slot);
+        slot = null;
+        pool = null;
+    }
+}
+
+/**
  * A PostgreSQL connection (placeholders `$1`, `$2`, ...). Non-copyable;
  * one thread at a time. Needs a CWIST build with libpq.
  */
@@ -765,23 +792,8 @@ struct PooledPostgres
 {
     Postgres pg;
     alias pg this;
-    private cwist_pg_pool_t* pool;
 
-    @disable this(this);
-
-    ~this() @trusted
-    {
-        release();
-    }
-
-    /// Returns the connection to the pool. Idempotent.
-    void release() @trusted
-    {
-        if (pg.raw !is null && pool !is null)
-            cwist_pg_pool_release(pool, pg.raw);
-        pg.raw = null;
-        pool = null;
-    }
+    mixin SqlLease!(pg, cwist_pg_pool_t, cwist_pg_t, cwist_pg_pool_release);
 }
 
 /**
@@ -833,6 +845,7 @@ struct PostgresPool
         if (l.pg.raw is null)
             throw new CwistException("cannot acquire a pooled PostgreSQL connection");
         l.pg.borrowed = true;
+        l.slot = l.pg.raw;
         l.pool = raw;
         return l;
     }
@@ -903,23 +916,8 @@ struct PooledMySql
 {
     MySql mysql;
     alias mysql this;
-    private cwist_mysql_pool_t* pool;
 
-    @disable this(this);
-
-    ~this() @trusted
-    {
-        release();
-    }
-
-    /// Returns the connection to the pool. Idempotent.
-    void release() @trusted
-    {
-        if (mysql.raw !is null && pool !is null)
-            cwist_mysql_pool_release(pool, mysql.raw);
-        mysql.raw = null;
-        pool = null;
-    }
+    mixin SqlLease!(mysql, cwist_mysql_pool_t, cwist_mysql_t, cwist_mysql_pool_release);
 }
 
 /**
@@ -971,6 +969,7 @@ struct MySqlPool
         if (l.mysql.raw is null)
             throw new CwistException("cannot acquire a pooled MySQL connection");
         l.mysql.borrowed = true;
+        l.slot = l.mysql.raw;
         l.pool = raw;
         return l;
     }
@@ -1678,4 +1677,61 @@ unittest
     assert(some);
     auto lone = OwnedRequest.parse("GET / HTTP/1.1\r\nHost: h\r\n\r\n");
     assert(requestDb(lone).isNull);
+}
+
+// `SqlLease` returns the slot once, whether the view was closed or not.
+unittest
+{
+    static struct FakeView
+    {
+        int* raw;
+
+        void close()
+        {
+            raw = null;
+        }
+    }
+
+    static struct FakePool
+    {
+        int conn;
+        int* idle;
+        int releases;
+    }
+
+    static void giveBack(FakePool* pool, int* conn)
+    {
+        pool.idle = conn;
+        pool.releases++;
+    }
+
+    static struct FakeLease
+    {
+        FakeView conn;
+        alias conn this;
+
+        mixin SqlLease!(conn, FakePool, int, giveBack);
+    }
+
+    FakePool pool;
+    foreach (round; 0 .. 3)
+    {
+        pool.idle = null;
+        pool.releases = 0;
+        {
+            FakeLease l;
+            l.conn.raw = &pool.conn;
+            l.slot = l.conn.raw;
+            l.pool = &pool;
+            if (round == 1)
+                l.close();
+            if (round == 2)
+                l.conn.close();
+            assert(pool.releases == 0);
+            l.release();
+            l.release();
+            assert(l.raw is null);
+        }
+        assert(pool.idle is &pool.conn && pool.releases == 1);
+    }
 }
