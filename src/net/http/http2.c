@@ -1143,9 +1143,11 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     atomic_init(&hc->peer_max_header_list_size, UINT64_MAX);
     hc->peer_enable_push = true;
     {
+        /* Off unless the application handles :protocol itself: cwist_app_ws()
+         * routes do not work over HTTP/2, and a browser that sees the setting
+         * may open wss:// there instead of over HTTP/1.1. */
         const char *ext_connect_env = getenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL");
-        hc->enable_connect_protocol =
-            !(ext_connect_env && ext_connect_env[0] == '0' && ext_connect_env[1] == '\0');
+        hc->enable_connect_protocol = ext_connect_env && strcmp(ext_connect_env, "1") == 0;
     }
     hc->peer_enable_connect_protocol = false;
     hc->next_server_stream_id = 2;
