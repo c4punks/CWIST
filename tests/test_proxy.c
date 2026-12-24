@@ -51,6 +51,8 @@
 #define UP_H2_PORT 19979       /* https/h2 upstream echoing negotiated HTTP version */
 #define TLS_TUNNEL_PORT 19980  /* https/1.1 front for wss:// and TLS CONNECT passthrough */
 
+#define DROP_UP_PORT 19981     /* upstream that reads a request, then closes unanswered */
+
 static char g_cert[256];
 static char g_key[256];
 
@@ -375,6 +377,37 @@ static void stop_group(pid_t pgid) {
      * draining listener cannot join the next run's SO_REUSEPORT group. */
     for (int i = 0; i < 200 && kill(-pgid, 0) == 0; i++) usleep(50000);
     if (kill(-pgid, 0) == 0) kill(-pgid, SIGKILL);
+}
+
+/* Raw upstream that takes a whole request and closes without answering, as a
+ * peer that crashes mid-request does. */
+static void run_drop_upstream(void) {
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(DROP_UP_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(ls, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(ls, 16) != 0) _exit(3);
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) continue;
+        char buf[4096];
+        size_t used = 0;
+        while (used < sizeof(buf) - 1) {
+            ssize_t n = read(fd, buf + used, sizeof(buf) - 1 - used);
+            if (n <= 0) break;
+            used += (size_t)n;
+            buf[used] = '\0';
+            const char *end = strstr(buf, "\r\n\r\n");
+            const char *cl = strcasestr(buf, "\r\ncontent-length:");
+            size_t want = cl && cl < end ? strtoul(cl + 17, NULL, 10) : 0;
+            if (end && used >= (size_t)(end + 4 - buf) + want) break;
+        }
+        close(fd);
+    }
 }
 
 static bool upstream_options_only(cwist_app *app, cwist_http_request *req) {
@@ -759,6 +792,19 @@ static void run_single_port_proxy(void) {
                                    "/v1", 1);
     cwist_proxy_route_add_upstream("http://front.test:19962", "/lb", "http://127.0.0.1:19961",
                                    "/v1", 1);
+    /* One route per case: a failed peer sits out its cooldown, so only the
+     * first request on a route is sure to reach it. */
+    static const char *const drop_routes[] = {"/drop-post", "/drop-get", "/drop-put"};
+    for (size_t i = 0; i < sizeof(drop_routes) / sizeof(drop_routes[0]); i++) {
+        cwist_proxy_route_add_upstream("http://front.test:19962", drop_routes[i],
+                                       "http://127.0.0.1:19981", "/v1", 1);
+        cwist_proxy_route_add_upstream("http://front.test:19962", drop_routes[i],
+                                       "http://127.0.0.1:19961", "/v1", 1);
+    }
+    cwist_proxy_route_add_upstream("http://front.test:19962", "/refused-post",
+                                   "http://127.0.0.1:19965", "/v1", 1);
+    cwist_proxy_route_add_upstream("http://front.test:19962", "/refused-post",
+                                   "http://127.0.0.1:19961", "/v1", 1);
     cwist_proxy.max_response_bytes = 100000;
     cwist_proxy.workers = 2;
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
@@ -1706,6 +1752,35 @@ static void test_lb_and_failover(void) {
     }
 }
 
+/* RFC 9110 section 9.2.2: a proxy must not retry a non-idempotent request that
+ * the first upstream may already have processed. */
+static void test_failover_does_not_replay(void) {
+    printf("failover and non-idempotent requests\n");
+    static const struct {
+        const char *method, *route, *msg;
+        int want;
+    } cases[] = {
+        {"POST", "/drop-post", "POST taken by a peer that then died is not sent to another", 502},
+        {"GET", "/drop-get", "GET still fails over after it was sent", 200},
+        {"PUT", "/drop-put", "PUT still fails over after it was sent", 200},
+        {"POST", "/refused-post", "POST still fails over when the peer refused to connect", 200},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        bool get = strcmp(cases[i].method, "GET") == 0;
+        char req[256];
+        snprintf(req, sizeof(req),
+                 "%s %s/echo HTTP/1.1\r\nHost: front.test:19962\r\n%sConnection: close\r\n\r\n%s",
+                 cases[i].method, cases[i].route, get ? "" : "Content-Length: 5\r\n",
+                 get ? "" : "pay=1");
+        char *r = exchange(PROXY_PORT, req);
+        CHECK(status_is(r, cases[i].want) &&
+                  (has(r, "path=/v1/echo") != 0) == (cases[i].want == 200) &&
+                  (get || cases[i].want != 200 || has(r, "body=pay=1")),
+              cases[i].msg);
+        free(r);
+    }
+}
+
 static void test_h2_upstream(void) {
     printf("HTTP/2 upstream negotiation\n");
     char *b = NULL;
@@ -1842,6 +1917,7 @@ int main(void) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     pid_t up = spawn(run_upstream);
+    pid_t dropu = spawn(run_drop_upstream);
     pid_t px = spawn(run_single_port_proxy);
     pid_t mp = spawn(run_multiport_proxy);
     pid_t wsu = spawn(run_ws_upstream);
@@ -1864,12 +1940,14 @@ int main(void) {
         wait_port(TLS_PROMOTE_PORT) != 0 || wait_port(WS_UP_PORT) != 0 ||
         wait_port(WS_PROXY_PORT) != 0 || wait_port(WS_PRESERVE_PROXY_PORT) != 0 ||
         wait_port(LIMIT_PROXY_PORT) != 0 || wait_port(WS_STRICT_UP_PORT) != 0 ||
-        wait_port(SLOW_WS_UP_PORT) != 0 || wait_port(DEFER_PROXY_PORT) != 0) {
+        wait_port(SLOW_WS_UP_PORT) != 0 || wait_port(DEFER_PROXY_PORT) != 0 ||
+        wait_port(DROP_UP_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
         test_end_to_end();
         test_lb_and_failover();
+        test_failover_does_not_replay();
         test_tls_levels();
         test_h2_upstream();
         test_h3_front();
@@ -1894,6 +1972,7 @@ int main(void) {
     stop_group(wss);
     stop_group(wsu);
     stop_group(px);
+    stop_group(dropu);
     stop_group(mp);
     stop_group(up);
     curl_global_cleanup();
