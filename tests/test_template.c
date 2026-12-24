@@ -757,6 +757,46 @@ static void test_nested_block_super_and_extends_hardening(void) {
     assert(rmdir(dir) == 0);
 }
 
+/* A delimiter inside a quoted literal is text, not the end of the tag. */
+static void test_quoted_tag_delimiters(void) {
+    cJSON *ctx = cJSON_Parse("{\"open\":\"%}\",\"it's\":\"key\",\"n\":1}");
+    assert(ctx != NULL);
+    const struct {
+        const char *text;
+        const char *want;
+    } cases[] = {
+        {"[{{ missing|default(\"a}}b\") }}]", "[a}}b]"},
+        {"[{{ missing|default('a}}b')|upper }}]", "[A}}B]"},
+        {"{% if open == \"%}\" %}yes{% else %}no{% endif %}", "yes"},
+        {"{% if n == 2 %}a{% elif open == '%}' %}b{% else %}c{% endif %}", "b"},
+        {"{% if open == \"\\\"%}\" %}yes{% else %}no{% endif %}", "no"},
+        /* The same literals inside a block body that is scanned, not rendered. */
+        {"{% if n %}{{ missing|default(\"}}{% endif %}\") }}{% endif %}.", "}}{% endif %}."},
+        {"{% if n == 2 %}{% if open == '%}{% endif %}' %}x{% endif %}{% endif %}.", "."},
+        {"{% block b %}{{ missing|default(\"}}{% endblock %}\") }}{% endblock %}.",
+         "}}{% endblock %}."},
+        /* A quote that does not start a literal still leaves the tag alone. */
+        {"{{ it's }} and {{ it's }}", "key and key"},
+        {"{{ n }}'{{ n }}'", "1'1'"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_template_error_t error;
+        cwist_sstring *out = cwist_template_render_ex(cases[i].text, ctx, &error);
+        if (!out || strcmp(out->data, cases[i].want) != 0) {
+            fprintf(stderr, "case %zu: %s\n  want: %s\n  got:  %s (error %d)\n", i, cases[i].text,
+                    cases[i].want, out ? out->data : "(null)", (int)error.code);
+        }
+        assert(out != NULL && strcmp(out->data, cases[i].want) == 0);
+        cwist_sstring_destroy(out);
+    }
+
+    /* An unterminated literal does not hide the end of its own tag. */
+    cwist_template_error_t error;
+    assert(cwist_template_render_ex("{% if open == \"x %}yes{% endif %}", ctx, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT, 0, "", "if");
+    cJSON_Delete(ctx);
+}
+
 int main(void) {
     test_loop_variable_shadows_context();
     test_tag_whitespace();
@@ -923,6 +963,7 @@ int main(void) {
     test_block_super();
     test_nested_block_super_and_extends_hardening();
     test_raw_block();
+    test_quoted_tag_delimiters();
     puts("test_template: all passed");
     return 0;
 }

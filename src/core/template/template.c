@@ -329,6 +329,34 @@ static bool if_branch_list_push(if_branch_list *list, const char *tag_pos, const
     return true;
 }
 
+/**
+ * @brief Find the delimiter that ends a tag, skipping quoted literals.
+ *
+ * A quote directly after an identifier character does not start a literal, so
+ * a key such as "it's" keeps working; an unterminated literal is plain text.
+ *
+ * @param body  First character after the opening "{{" or "{%".
+ * @param close '}' for a variable, '%' for a control tag. Only expressions in
+ *              control tags have backslash escapes.
+ * @return Pointer to the closing delimiter, or NULL when there is none.
+ */
+static const char *find_tag_end(const char *body, char close) {
+    const char delim[] = {close, '}', '\0'};
+    const char *p = body;
+    while (*p) {
+        if (p[0] == close && p[1] == '}') return p;
+        if ((*p == '"' || *p == '\'') &&
+            (p == body || !(isalnum((unsigned char)p[-1]) || p[-1] == '_'))) {
+            const char *q = p + 1;
+            while (*q && *q != *p) q += (close == '%' && q[0] == '\\' && q[1]) ? 2 : 1;
+            if (!*q) return strstr(p, delim);
+            p = q;
+        }
+        p++;
+    }
+    return NULL;
+}
+
 /** @brief Locate the matching {% endraw %} terminator after {% raw %}. */
 static const char *find_raw_end(const char *start) {
     const char *scan = start;
@@ -370,12 +398,12 @@ static const char *find_block_end(const char *start, const char *opening,
                 scan = end + 2;
                 break;
             case '{':
-                end = strstr(scan + 2, "}}");
+                end = find_tag_end(scan + 2, '}');
                 if (!end) goto unclosed_tag;
                 scan = end + 2;
                 break;
             case '%': {
-                end = strstr(scan + 2, "%}");
+                end = find_tag_end(scan + 2, '%');
                 if (!end) goto unclosed_tag;
                 template_tag_kind kind = tag_command(scan + 2);
                 if (kind == TAG_NONE) {
@@ -1207,7 +1235,7 @@ static bool extract_child_blocks_depth(const char *template_str, const template_
             continue;
         }
         if (p[1] == '{') {
-            const char *end = strstr(p + 2, "}}");
+            const char *end = find_tag_end(p + 2, '}');
             if (!end) {
                 template_report_error(source, p, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                 goto fail;
@@ -1217,7 +1245,7 @@ static bool extract_child_blocks_depth(const char *template_str, const template_
         }
         if (p[1] == '%') {
             const char *opening = p;
-            const char *tag_end = strstr(p + 2, "%}");
+            const char *tag_end = find_tag_end(p + 2, '%');
             if (!tag_end) {
                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                 goto fail;
@@ -1413,7 +1441,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
         const char *scan = p;
         while (isspace((unsigned char)*scan)) scan++;
         if (scan[0] == '{' && scan[1] == '%') {
-            const char *tag_end = strstr(scan + 2, "%}");
+            const char *tag_end = find_tag_end(scan + 2, '%');
             if (tag_end) {
                 char first_tag[512] = {0};
                 size_t ftlen = (size_t)(tag_end - (scan + 2));
@@ -1510,8 +1538,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     goto fail;
                 p += 2;
                 const char *var_start = p;
-                while (*p && (p[0] != '}' || p[1] != '}')) p++;
-                if (!*p) {
+                p = find_tag_end(p, '}');
+                if (!p) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                     goto fail;
                 }
@@ -1657,8 +1685,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     goto fail;
                 p += 2;
                 const char *tag_start = p;
-                while (*p && (p[0] != '%' || p[1] != '}')) p++;
-                if (!*p) {
+                p = find_tag_end(p, '%');
+                if (!p) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                     goto fail;
                 }
