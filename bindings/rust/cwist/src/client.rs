@@ -2,7 +2,7 @@
 //! lsquic-backed HTTP/3 client.
 
 use crate::http::{Headers, OwnedResponse};
-use crate::support::{check, cstr, opt_cstr, opt_ptr, rc};
+use crate::support::{check, cstr, opt_cstr, opt_ptr, rc, timeout_ms};
 use crate::{Error, Method};
 use cwist_sys as sys;
 use std::ptr::{self, NonNull};
@@ -58,10 +58,10 @@ impl HttpClient {
         unsafe { sys::cwist_http_client_set_timeout_ms(self.raw.as_ptr(), millis(timeout)) };
     }
 
-    /// The TCP/TLS connection timeout; zero uses the libcurl default.
+    /// The TCP/TLS connection timeout, rounded up to a whole millisecond;
+    /// zero uses the libcurl default.
     pub fn set_connect_timeout(&mut self, timeout: Duration) {
-        let ms = std::os::raw::c_long::try_from(timeout.as_millis())
-            .unwrap_or(std::os::raw::c_long::MAX);
+        let ms = timeout_ms(timeout, std::os::raw::c_long::MAX);
         // SAFETY: as above.
         unsafe { sys::cwist_http_client_set_connect_timeout_ms(self.raw.as_ptr(), ms) };
     }

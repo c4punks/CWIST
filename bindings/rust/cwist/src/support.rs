@@ -4,6 +4,7 @@ use std::ffi::{c_void, CString};
 use std::os::raw::{c_char, c_int};
 use std::panic::{self, AssertUnwindSafe};
 use std::ptr::NonNull;
+use std::time::Duration;
 
 /// Runs `f` inside `catch_unwind`, containing any panic at a C callback
 /// boundary (extern "C" must not unwind). A caught payload is leaked rather
@@ -75,6 +76,16 @@ pub(crate) fn rc(code: c_int, op: &'static str) -> Result<(), Error> {
     } else {
         Err(Error::Call(op))
     }
+}
+
+/// `d` in milliseconds, for a C timeout that reads 0 as "use the default".
+///
+/// Only [`Duration::ZERO`] becomes 0: any other value is rounded up to a
+/// whole millisecond. `max` is the largest value of the C type and replaces
+/// everything above it.
+pub(crate) fn timeout_ms<T: TryFrom<u128>>(d: Duration, max: T) -> T {
+    let ms = (d.as_nanos() + 999_999) / 1_000_000;
+    T::try_from(ms).unwrap_or(max)
 }
 
 /// Copies and destroys a `cwist_sstring` CWIST handed to the caller.
@@ -237,4 +248,30 @@ pub(crate) unsafe fn take_json(tree: *mut sys::cJSON) -> Option<String> {
     // SAFETY: the tree is owned here and released once.
     unsafe { sys::cJSON_Delete(tree.as_ptr()) };
     printed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::timeout_ms;
+    use std::os::raw::{c_int, c_long};
+    use std::time::Duration;
+
+    #[test]
+    fn timeout_ms_reserves_zero_and_clamps() {
+        let int = |d| timeout_ms(d, c_int::MAX);
+        let long = |d| timeout_ms(d, c_long::MAX);
+
+        assert_eq!((int(Duration::ZERO), long(Duration::ZERO)), (0, 0));
+        for (micros, ms) in [(500, 1), (1000, 1), (1001, 2)] {
+            let d = Duration::from_micros(micros);
+            assert_eq!((int(d), long(d)), (ms, ms.into()), "{d:?}");
+        }
+        assert_eq!(int(Duration::from_nanos(1)), 1);
+
+        let int_max = Duration::from_millis(c_int::MAX as u64);
+        assert_eq!(int(int_max), c_int::MAX);
+        assert_eq!(int(int_max + Duration::from_nanos(1)), c_int::MAX);
+        assert_eq!(int(Duration::MAX), c_int::MAX);
+        assert_eq!(long(Duration::MAX), c_long::MAX);
+    }
 }

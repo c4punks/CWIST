@@ -288,3 +288,13 @@ fn mysql_statements_parameters_and_transactions() {
 
     check_pool_guard!(MySqlPool, &conninfo, "?");
 }
+
+#[test]
+fn postgres_sub_millisecond_timeout_is_not_the_default() {
+    let Some(conninfo) = env("CWIST_PG_CONNINFO") else {
+        return;
+    };
+    let mut pg = Postgres::connect(&conninfo).expect("connect");
+    pg.set_timeout(Duration::from_micros(500));
+    assert!(pg.exec("SELECT pg_sleep(2)").is_err());
+}
