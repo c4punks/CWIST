@@ -785,6 +785,7 @@ static void test_quoted_tag_delimiters(void) {
         {"{% if n == 2 %}{% include \"dir\\\" %}{% endif %}<a title=\"x\">{% if n %}y{% endif %}",
          "<a title=\"x\">y"},
         {"{% if n == 2 %}{% include \"a%}b\" %}{% endif %}.", "."},
+        {"{% if n == 2 %}{% include%} \"x%}{%endif%}\"{% if n %}y{% endif %}", "\"y"},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         cwist_template_error_t error;

@@ -363,7 +363,7 @@ static const char *find_tag_end(const char *body, char close) {
             case TAG_INCLUDE:
             case TAG_EXTENDS:
                 while (isspace((unsigned char)*p)) p++;
-                p += strcspn(p, TAG_DELIMS);
+                p += strcspn(p, TAG_DELIMS "%}");
                 while (isspace((unsigned char)*p)) p++;
                 if (*p != '"' && *p != '\'') return plain_end;
                 break;
