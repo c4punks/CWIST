@@ -403,7 +403,7 @@ static void run_drop_upstream(void) {
             buf[used] = '\0';
             const char *end = strstr(buf, "\r\n\r\n");
             const char *cl = strcasestr(buf, "\r\ncontent-length:");
-            size_t want = cl && cl < end ? strtoul(cl + 17, NULL, 10) : 0;
+            size_t want = cl && end && cl < end ? strtoul(cl + 17, NULL, 10) : 0;
             if (end && used >= (size_t)(end + 4 - buf) + want) break;
         }
         close(fd);

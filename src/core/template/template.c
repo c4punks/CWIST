@@ -117,6 +117,9 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
 
 /** @brief Separators between the words of a {% ... %} tag. */
 #define TAG_DELIMS " \t\r\n"
+/* Buffer sizes for one tag body, terminator included. */
+#define TEMPLATE_MAX_VARIABLE 256
+#define TEMPLATE_MAX_TAG 512
 
 /**
  * @brief Extract the directory component of a file path into a caller-supplied buffer.
@@ -332,29 +335,54 @@ static bool if_branch_list_push(if_branch_list *list, const char *tag_pos, const
 /**
  * @brief Find the delimiter that ends a tag, skipping quoted literals.
  *
- * A quote directly after an identifier character does not start a literal, so
- * a key such as "it's" keeps working; an unterminated literal is plain text.
+ * Quotes count only where the tag's grammar reads a literal: filter arguments
+ * of a variable, if/elif expressions, and include/extends paths. A literal has
+ * to close within the longest tag the renderer accepts; otherwise its quote is
+ * plain text, which also keeps the lookahead short.
  *
  * @param body  First character after the opening "{{" or "{%".
- * @param close '}' for a variable, '%' for a control tag. Only expressions in
- *              control tags have backslash escapes.
+ * @param close '}' for a variable, '%' for a control tag.
  * @return Pointer to the closing delimiter, or NULL when there is none.
  */
 static const char *find_tag_end(const char *body, char close) {
     const char delim[] = {close, '}', '\0'};
     const char *p = body;
-    while (*p) {
+    size_t max_len = TEMPLATE_MAX_VARIABLE;
+    bool escapes = false;
+
+    const char *plain_end = strstr(body, delim);
+    if (!plain_end) return NULL;
+    if (close == '}') {
+        p = memchr(body, '|', (size_t)(plain_end - body));
+        if (!p) return plain_end;
+    } else {
+        max_len = TEMPLATE_MAX_TAG;
+        switch (tag_command(body)) {
+            case TAG_IF:
+            case TAG_ELIF: escapes = true; break;
+            case TAG_INCLUDE:
+            case TAG_EXTENDS:
+                while (isspace((unsigned char)*p)) p++;
+                p += strcspn(p, TAG_DELIMS "%}");
+                while (isspace((unsigned char)*p)) p++;
+                if (*p != '"' && *p != '\'') return plain_end;
+                break;
+            default: return plain_end;
+        }
+    }
+
+    const char *limit = body + strnlen(body, max_len);
+    while (p < limit) {
         if (p[0] == close && p[1] == '}') return p;
-        if ((*p == '"' || *p == '\'') &&
-            (p == body || !(isalnum((unsigned char)p[-1]) || p[-1] == '_'))) {
+        if (*p == '"' || *p == '\'') {
             const char *q = p + 1;
-            while (*q && *q != *p) q += (close == '%' && q[0] == '\\' && q[1]) ? 2 : 1;
-            if (!*q) return strstr(p, delim);
+            while (q < limit && *q != *p) q += (escapes && q[0] == '\\' && q[1]) ? 2 : 1;
+            if (q >= limit) break;
             p = q;
         }
         p++;
     }
-    return NULL;
+    return strstr(p, delim);
 }
 
 /** @brief Locate the matching {% endraw %} terminator after {% raw %}. */
@@ -1250,7 +1278,7 @@ static bool extract_child_blocks_depth(const char *template_str, const template_
                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                 goto fail;
             }
-            char tag[512] = {0};
+            char tag[TEMPLATE_MAX_TAG] = {0};
             size_t tag_len = (size_t)(tag_end - (p + 2));
             if (tag_len >= sizeof(tag)) {
                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1443,7 +1471,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
         if (scan[0] == '{' && scan[1] == '%') {
             const char *tag_end = find_tag_end(scan + 2, '%');
             if (tag_end) {
-                char first_tag[512] = {0};
+                char first_tag[TEMPLATE_MAX_TAG] = {0};
                 size_t ftlen = (size_t)(tag_end - (scan + 2));
                 if (ftlen >= sizeof(first_tag)) {
                     template_report_error(source, scan, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1544,7 +1572,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     goto fail;
                 }
 
-                char var_buf[256] = {0};
+                char var_buf[TEMPLATE_MAX_VARIABLE] = {0};
                 size_t var_len = (size_t)(p - var_start);
                 if (var_len >= sizeof(var_buf)) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1691,7 +1719,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     goto fail;
                 }
 
-                char tag[512] = {0};
+                char tag[TEMPLATE_MAX_TAG] = {0};
                 size_t tag_len = (size_t)(p - tag_start);
                 if (tag_len >= sizeof(tag)) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1741,7 +1769,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 }
                                 const char *et_start = branches.items[bi].tag_pos + 2;
                                 size_t et_len = (size_t)(branches.items[bi].tag_end - et_start);
-                                char elif_buf[512] = {0};
+                                char elif_buf[TEMPLATE_MAX_TAG] = {0};
                                 if (et_len >= sizeof(elif_buf)) {
                                     const char *err_pos = branches.items[bi].tag_pos;
                                     if_branch_list_free(&branches);

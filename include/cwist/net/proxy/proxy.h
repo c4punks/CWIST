@@ -174,8 +174,9 @@ cwist_error_t cwist_proxy_route(const char *origin, const char *origin_route, co
  * round-robin; failed upstreams are marked unhealthy for
  * cwist_proxy.health_cooldown_ms and requests fail over to healthy peers.
  * A POST, PATCH or other non-idempotent request fails over only when none of it
- * was sent (e.g. connection refused); otherwise the client gets 502 or 504, so
- * no request is processed twice (RFC 9110 section 9.2.2).
+ * was sent (e.g. connection refused), so no request is processed twice
+ * (RFC 9110 section 9.2.2). Otherwise the client gets 502 or 504, or a closed
+ * connection if a streamed response had already started.
  *
  * @param origin       Origin URL (same rules as cwist_proxy_route()).
  * @param origin_route Origin path prefix.
