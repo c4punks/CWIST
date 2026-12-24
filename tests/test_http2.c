@@ -4360,9 +4360,20 @@ static void test_http2_content_length_rst_budget(void) {
     SSL *client = test_http2_start_client(sv, &server, &tid);
     assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
     test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
-    for (uint32_t sid = 1; sid <= 401; sid += 2) {
-        test_http2_write_frame(client, 0x1, 0x5, sid, bad_cl, sizeof(bad_cl));
+    /* Send every request in one write, which fits one TLS record. The budget
+     * runs out partway through, and a later write could race the server's
+     * close (EPIPE). */
+    enum { REQUESTS = 201, FRAME_LEN = 9 + sizeof(bad_cl) };
+    unsigned char burst[REQUESTS * FRAME_LEN];
+    for (uint32_t i = 0; i < REQUESTS; i++) {
+        uint32_t sid = 2 * i + 1;
+        unsigned char *frame = burst + (size_t)i * FRAME_LEN;
+        const unsigned char hdr[9] = {
+            0, 0, sizeof(bad_cl), 0x1, 0x5, 0, 0, (unsigned char)(sid >> 8), (unsigned char)sid};
+        memcpy(frame, hdr, sizeof(hdr));
+        memcpy(frame + sizeof(hdr), bad_cl, sizeof(bad_cl));
     }
+    assert(ssl_write_all(client, burst, sizeof(burst)) == 0);
     uint32_t goaway_err = UINT32_MAX;
     unsigned rsts = 0;
     for (int i = 0; i < 1024; i++) {
@@ -4902,7 +4913,7 @@ static void *h2_max_hdr_sender(void *arg) {
     h2_max_hdr_hook_stream_t *hs = (h2_max_hdr_hook_stream_t *)arg;
     /* Build ~18 KiB of headers so HEADERS fills peer_max_frame_size (16384)
      * and splits into CONTINUATION. */
-    static char val[1000];
+    char val[1000];
     memset(val, 'v', sizeof(val) - 1);
     val[sizeof(val) - 1] = '\0';
     cwist_http2_header pairs[20];
