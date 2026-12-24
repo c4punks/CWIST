@@ -1,6 +1,6 @@
 //! NATS client: publish strings and receive one subscription's messages.
 
-use crate::support::{bytes, catch_leak, check, cstr};
+use crate::support::{bytes, catch_leak, check, cstr, timeout_ms};
 use crate::Error;
 use cwist_sys as sys;
 use std::ffi::{c_void, CStr};
@@ -148,12 +148,11 @@ impl Nats {
         unsafe { sys::cwist_nats_dispatch(self.raw.as_ptr()) };
     }
 
-    /// Flushes buffered outgoing NATS messages with an optional timeout.
-    /// `None` (or zero duration) uses the library default flush timeout.
+    /// Flushes buffered outgoing NATS messages with an optional timeout,
+    /// rounded up to a whole millisecond. `None` (or zero duration) uses the
+    /// library default flush timeout.
     pub fn flush_timeout(&self, timeout: Option<std::time::Duration>) -> Result<(), Error> {
-        let ms = timeout.map_or(0, |d| {
-            std::os::raw::c_int::try_from(d.as_millis()).unwrap_or(std::os::raw::c_int::MAX)
-        });
+        let ms = timeout.map_or(0, |d| timeout_ms(d, std::os::raw::c_int::MAX));
         // SAFETY: the handle is live; `ms >= 0`.
         check(
             unsafe { sys::cwist_nats_flush(self.raw.as_ptr(), ms) },

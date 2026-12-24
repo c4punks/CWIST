@@ -8,7 +8,7 @@
 //! is set.
 
 use cwist::{
-    middleware, App, Db, DbCrypt, DbPool, Error, Migration, MySql, Nuke, NukeError, Orm,
+    middleware, App, Db, DbCrypt, DbPool, Error, Migration, MySql, Nats, Nuke, NukeError, Orm,
     OrmDialect, OrmValue, Postgres, RdbmsProvider, Redis, RedisPool, RedisReply, TestClient,
 };
 use std::collections::HashMap;
@@ -1030,4 +1030,28 @@ fn sql_server_clients_report_connection_failures() {
         MySql::connect("host=a\0b"),
         Err(Error::InteriorNul(_))
     ));
+}
+
+#[test]
+fn nats_sub_millisecond_flush_timeout_is_not_the_default() {
+    // A NATS server that answers the PING of the handshake and no later one,
+    // so only a timeout ends the flush.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .write_all(b"INFO {\"server_id\":\"test\",\"max_payload\":1048576}\r\n")
+            .unwrap();
+        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+        assert!(lines.by_ref().flatten().any(|line| line == "PING"));
+        stream.write_all(b"PONG\r\n").unwrap();
+        lines.for_each(drop);
+    });
+    let nats = Nats::connect(&format!("nats://127.0.0.1:{port}")).unwrap();
+    let start = Instant::now();
+    assert!(nats
+        .flush_timeout(Some(Duration::from_micros(500)))
+        .is_err());
+    assert!(start.elapsed() < Duration::from_secs(5));
 }

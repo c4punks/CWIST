@@ -4,7 +4,7 @@
 //! `query_params` for parameterized statements with rows returned as JSON,
 //! explicit transactions, health pings, and thread-safe connection pools.
 
-use crate::support::{check, cstr, take_json};
+use crate::support::{check, cstr, take_json, timeout_ms};
 use crate::Error;
 use cwist_sys as sys;
 use std::ffi::CStr;
@@ -302,10 +302,10 @@ sql_client!(
 );
 
 impl Postgres {
-    /// Configures the per-query timeout. Passing [`Duration::ZERO`] restores
-    /// the default 30 s timeout.
+    /// Configures the per-query timeout, rounded up to a whole millisecond.
+    /// Passing [`Duration::ZERO`] restores the default 30 s timeout.
     pub fn set_timeout(&mut self, timeout: Duration) {
-        let ms = c_int::try_from(timeout.as_millis()).unwrap_or(c_int::MAX);
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: the connection is live and exclusively borrowed.
         unsafe { sys::cwist_pg_set_timeout_ms(self.raw.as_ptr(), ms) };
     }
