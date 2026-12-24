@@ -1182,6 +1182,15 @@ static void proxy_compute_upstream_tls_for_url(const char *url, uint16_t front_t
     *pq_only_out = front_tls_pq;
 }
 
+/* Methods safe to send twice (RFC 9110 section 9.2.2). */
+static bool proxy_method_is_idempotent(const char *method) {
+    static const char *const idempotent[] = {"GET", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE"};
+    for (size_t i = 0; i < sizeof(idempotent) / sizeof(idempotent[0]); i++) {
+        if (strcmp(method, idempotent[i]) == 0) return true;
+    }
+    return false;
+}
+
 /* Run the upstream exchange and write the outcome into @p res. */
 static void proxy_execute(proxy_job *job, cwist_http_response *res) {
     CURL *curl = proxy_curl_thread_get();
@@ -1285,6 +1294,14 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
         if (cwist_async_is_streamed(job->async)) break;
         if (cc == CURLE_OK) break;
         if (!rule || attempt + 1 >= max_attempts) break;
+
+        /* Once any of the request went out, the peer may have acted on it: only
+         * an idempotent one may go to another peer. */
+        long sent = 0;
+        if (!proxy_method_is_idempotent(job->method) &&
+            (curl_easy_getinfo(curl, CURLINFO_REQUEST_SIZE, &sent) != CURLE_OK || sent > 0)) {
+            break;
+        }
 
         /* Transport failure before any bytes streamed to client: fail over to
          * the next healthy peer on this route. */
