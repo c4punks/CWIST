@@ -1500,6 +1500,7 @@ TEST_TARGETS = test_worker_affinity \
                test_reactor_timer \
                test_reactor_deferred_submit \
                test_rx_epoll \
+               test_rx_pbuf \
                test_reactor_accept \
                test_reactor_drain_chunk \
                test_latency_probe \
@@ -1886,6 +1887,9 @@ test_reactor_deferred_submit: tests/test_reactor_deferred_submit.c src/sys/io/re
 # RX-epoll receive path (reactor_rx.h) on a forced epoll reactor.
 test_rx_epoll: tests/test_rx_epoll.c src/sys/io/reactor.c src/sys/io/reactor_rx.h
 	$(CC) $(CFLAGS) -o $@ tests/test_rx_epoll.c -pthread
+
+test_rx_pbuf: tests/test_rx_pbuf.c src/sys/io/reactor.c src/sys/io/reactor_rx.h
+	$(CC) $(CFLAGS) -o $@ tests/test_rx_pbuf.c -pthread
 	./$@
 
 # Multishot-accept contract test (issue #406): functional run on the default

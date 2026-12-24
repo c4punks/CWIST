@@ -116,6 +116,8 @@
 |------|------|----|--------|------|
 | `CWIST_REACTOR_BACKEND` | tuning | `epoll` | io_uring | Linux: epoll 백엔드를 강제합니다. A/B 측정용입니다. |
 | `CWIST_RX_URING` | tuning | `0`이면 끔 | 켜짐 | POLL과 `recv` 조합 대신 `IORING_OP_RECV`로 수신합니다. |
+| `CWIST_RX_PBUF` | tuning | `0`이면 끔 | 켜짐 | 유휴 keep-alive 연결의 4 KiB 스태시를 없애기 위해 리액터별 `io_uring` 제공 버퍼 링(`IORING_REGISTER_PBUF_RING` + `IOSQE_BUFFER_SELECT`)을 사용합니다(Linux 5.19+, `CWIST_RX_URING` 필요). |
+| `CWIST_RX_PBUF_COUNT` | tuning | 정수 `16`–`16384` (2의 거듭제곱) | `256` | 각 리액터의 제공 버퍼 링 초기 4 KiB 버퍼 개수입니다. `-ENOBUFS` 발생 시 최대 4개 그룹까지 동적 확장됩니다. |
 | `CWIST_ACCEPT_URING` | tuning | `0`이면 끔 | 켜짐 | 원샷 POLL과 `accept4` 드레인 루프 대신 multishot `IORING_OP_ACCEPT`로 새 연결을 받습니다. multishot accept를 지원하지 않는 커널에서는 별도 알림 없이 poll 루프로 폴백합니다. |
 | `CWIST_RX_EPOLL` | tuning | `0`이면 끔 | 켜짐 | epoll 리액터(io_uring 링이 없거나 `CWIST_REACTOR_BACKEND=epoll`인 경우)에서 keep-alive 연결을 edge-triggered로 등록해 둔 채 리액터에서 수신합니다. 요청마다 `epoll_ctl`로 원샷 poll을 re-arm하지 않습니다. |
 | `CWIST_REACTOR_DRAIN_CHUNK` | tuning | 0 이상의 정수 | `8` (`CWIST_PROFILE`이 설정하며, 프로파일이 없으면 `64`) | post된 작업을 드레인하는 사이사이에 처리하는 연결 콜백 수. 모든 리액터 백엔드(io_uring, epoll, kqueue)에 적용됩니다. `0`이면 배치 중간 드레인을 끕니다(기존 동작). [협력적 큐잉](cooperative-queuing.md)을 참고하세요. |

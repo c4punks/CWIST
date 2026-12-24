@@ -117,6 +117,8 @@ a positive integer nor `auto` selects one worker.
 |----------|--------|--------|---------|--------|
 | `CWIST_REACTOR_BACKEND` | tuning | `epoll` | io_uring | Linux: force the epoll backend, for A/B measurement. |
 | `CWIST_RX_URING` | tuning | `0` disables | on | Receive with `IORING_OP_RECV` instead of POLL + `recv`. |
+| `CWIST_RX_PBUF` | tuning | `0` disables | on | Use per-reactor `io_uring` provided buffer rings (`IORING_REGISTER_PBUF_RING` + `IOSQE_BUFFER_SELECT`) for zero-stash idle keep-alive connections (Linux 5.19+, requires `CWIST_RX_URING`). |
+| `CWIST_RX_PBUF_COUNT` | tuning | integer `16`–`16384` (power of 2) | `256` | Initial number of 4 KiB buffers in each reactor's provided buffer ring; grows dynamically up to 4 groups on `-ENOBUFS`. |
 | `CWIST_ACCEPT_URING` | tuning | `0` disables | on | Accept new connections with a multishot `IORING_OP_ACCEPT` instead of a one-shot POLL + `accept4` drain loop. Kernels without multishot accept fall back to the poll loop silently. |
 | `CWIST_RX_EPOLL` | tuning | `0` disables | on | On the epoll reactor (no io_uring ring, or `CWIST_REACTOR_BACKEND=epoll`), keep keep-alive connections registered edge-triggered and receive from the reactor, instead of re-arming a one-shot poll with `epoll_ctl` per request. |
 | `CWIST_REACTOR_DRAIN_CHUNK` | tuning | integer ≥ 0 | `8` (set by `CWIST_PROFILE`; `64` without it) | Connection callbacks handled between drains of posted work, on every reactor backend (io_uring, epoll, kqueue). `0` disables the mid-batch drain (legacy). See [cooperative queuing](cooperative-queuing.md). |

@@ -436,6 +436,32 @@ static http_dynamic_pool_t g_dyn_pool;
  * with the async helpers below.  Registered as the reactor's rx_cb in
  * cwist_http_pool_init. */
 static void http_rx_recv_cb(void *conn_ptr, int res);
+static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, bool has_buf);
+
+#define CWIST_RX_PBUF_BORROWED  (1u << 0)
+#define CWIST_RX_PBUF_SKIP_ONCE (1u << 1)
+/* Reuse tls_wait on cleartext connections (!conn->https_conn) to preserve
+ * cwist_http_async_conn_t ABI layout unchanged. */
+#define HTTP_CONN_PBUF_IS_BORROWED(c)                                                              \
+    (!(c)->https_conn && (((c)->tls_wait & CWIST_RX_PBUF_BORROWED) != 0))
+#define HTTP_CONN_PBUF_SET_BORROWED(c)                                                             \
+    do {                                                                                           \
+        if (!(c)->https_conn) (c)->tls_wait |= CWIST_RX_PBUF_BORROWED;                             \
+    } while (0)
+#define HTTP_CONN_PBUF_CLR_BORROWED(c)                                                             \
+    do {                                                                                           \
+        if (!(c)->https_conn) (c)->tls_wait &= (uint8_t)~CWIST_RX_PBUF_BORROWED;                   \
+    } while (0)
+#define HTTP_CONN_PBUF_IS_SKIP_ONCE(c)                                                             \
+    (!(c)->https_conn && (((c)->tls_wait & CWIST_RX_PBUF_SKIP_ONCE) != 0))
+#define HTTP_CONN_PBUF_SET_SKIP_ONCE(c)                                                            \
+    do {                                                                                           \
+        if (!(c)->https_conn) (c)->tls_wait |= CWIST_RX_PBUF_SKIP_ONCE;                            \
+    } while (0)
+#define HTTP_CONN_PBUF_CLR_SKIP_ONCE(c)                                                            \
+    do {                                                                                           \
+        if (!(c)->https_conn) (c)->tls_wait &= (uint8_t)~CWIST_RX_PBUF_SKIP_ONCE;                  \
+    } while (0)
 
 /* --- Classic connection registry (shutdown) -------------------------------
  * Detached workers register active connections so cwist_http_pool_destroy()
@@ -788,6 +814,7 @@ int cwist_http_pool_init_mode(bool use_c1m) {
             /* RX-uring receive path: route tagged RECV completions into the
              * HTTP connection state machine (no-op where unsupported). */
             cwist_reactor_set_rx_cb(g_workers[i].reactor, http_rx_recv_cb);
+            cwist_reactor_set_rx_pbuf_cb(g_workers[i].reactor, http_rx_pbuf_cb);
             g_workers[i].worker_id = (uint32_t)i;
             atomic_init(&g_workers[i].reap_incoming, NULL);
             /* Armed before the reactor runs, which the timer API allows. */
@@ -1442,7 +1469,9 @@ static void http_async_conn_release(cwist_http_async_conn_t *conn) {
     if (g_worker_loads && conn->worker_id < (uint32_t)g_http_thread_count) {
         atomic_fetch_sub_explicit(&g_worker_loads[conn->worker_id], 1, memory_order_relaxed);
     }
-    cwist_free(conn->rbuf);
+    if (!HTTP_CONN_PBUF_IS_BORROWED(conn)) {
+        cwist_free(conn->rbuf);
+    }
     cwist_free(conn->obuf);
     http_nb_state_discard(conn);
     cwist_free(conn);
@@ -1487,8 +1516,12 @@ static void http_async_conn_release(cwist_http_async_conn_t *conn) {
 static void http_async_stash_idle_shrink(cwist_http_async_conn_t *conn) {
     uint32_t now = cwist_fast_monotonic_sec();
     if (now - conn->stash_grown_sec < http_async_stash_idle_sec()) return;
-    if (conn->len == 0) {
-        if (conn->cap > 65536) {
+    if (conn->len == 0 && !HTTP_CONN_PBUF_IS_BORROWED(conn)) {
+        if (!conn->https_conn && conn->rbuf && cwist_reactor_rx_pbuf_supported(conn->reactor)) {
+            cwist_free(conn->rbuf);
+            conn->rbuf = NULL;
+            conn->cap = 0;
+        } else if (conn->cap > 65536) {
             cwist_free(conn->rbuf);
             conn->rbuf = NULL;
             conn->cap = 0;
@@ -1525,6 +1558,33 @@ static void http_async_stash_idle_shrink(cwist_http_async_conn_t *conn) {
  * so the two can never double-dispatch.  The stash buffer never moves or is
  * consumed while a RECV referencing it is in flight; growth and compaction
  * happen only after the completion lands (rx_recv_inflight == false). */
+static bool http_async_pbuf_detach(cwist_http_async_conn_t *conn) {
+    if (!HTTP_CONN_PBUF_IS_BORROWED(conn)) return true;
+    if (conn->len == 0) {
+        conn->rbuf = NULL;
+        conn->cap = 0;
+        HTTP_CONN_PBUF_CLR_BORROWED(conn);
+        return true;
+    }
+    size_t cap = conn->len + 1;
+    if (cap < CWIST_ASYNC_STASH_IDLE) cap = CWIST_ASYNC_STASH_IDLE;
+    char *nb = cwist_alloc(cap);
+    if (!nb) {
+        conn->rbuf = NULL;
+        conn->cap = 0;
+        conn->len = 0;
+        HTTP_CONN_PBUF_CLR_BORROWED(conn);
+        return false;
+    }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
+    memcpy(nb, conn->rbuf, conn->len + 1);
+    conn->rbuf = nb;
+    conn->cap = cap;
+    conn->stash_grown_sec = cwist_fast_monotonic_sec();
+    HTTP_CONN_PBUF_CLR_BORROWED(conn);
+    return true;
+}
+
 static bool http_async_arm_wait(int fd, cwist_http_async_conn_t *conn,
                                 cwist_async_handler_t handler, void *ctx,
                                 cwist_reactor_t *reactor) {
@@ -1541,29 +1601,40 @@ static bool http_async_arm_wait(int fd, cwist_http_async_conn_t *conn,
     __atomic_store_n(&conn->reap_waiting, true, __ATOMIC_RELEASE);
     if (!conn->https_conn && cwist_reactor_rx_supported(reactor) && !conn->peer_eof &&
         !conn->rx_recv_inflight && !conn->rx_prefers_poll) {
-        /* Virgin stash: grow to the 4 KiB idle floor, not the 16 KiB read
-         * buffer. A mostly-idle C1M connection then pays ~4 KiB, not 16 KiB,
-         * of rbuf on first arm; any request above the floor regrows through
-         * http_async_stash_grow exactly as a regrown stash does today. */
-        if (conn->cap == 0 && !http_async_stash_grow(conn, CWIST_ASYNC_STASH_IDLE)) {
-            /* Stash allocation failed: the legacy fill path retries growth
-             * when POLL fires and closes on failure, matching today. */
-        } else if (conn->cap > 0) {
-            size_t avail = conn->cap - 1 - conn->len;
-            if (avail >= CWIST_RX_REARM_MIN_AVAIL) {
-                /* Mark the RECV in flight BEFORE submitting the SQE. The
-                 * acceptor thread is not this reactor's owner, so the kernel
-                 * can complete the SQE and the owner thread can dispatch the
-                 * connection to close (and free it) while this function is
-                 * still running; any conn write after submission is a
-                 * use-after-free. Roll back on submission failure so the
-                 * POLL fallback below sees the un-armed state. */
-                conn->rx_recv_inflight = true;
-                if (cwist_reactor_recv_arm(reactor, fd, conn->rbuf + conn->len, (unsigned)avail,
-                                           conn, &conn->rx_armed_ns)) {
-                    return true;
+        if (conn->len == 0 && conn->rbuf == NULL && cwist_reactor_rx_pbuf_supported(reactor)) {
+            /* Provided buffer ring path (#1955): arm one-shot RECV with
+             * IOSQE_BUFFER_SELECT so idle keep-alive connections hold no
+             * per-connection rbuf stash. */
+            conn->rx_recv_inflight = true;
+            if (cwist_reactor_recv_pbuf_arm(reactor, fd, conn, &conn->rx_armed_ns)) {
+                return true;
+            }
+            conn->rx_recv_inflight = false;
+        } else {
+            /* Virgin stash: grow to the 4 KiB idle floor, not the 16 KiB read
+             * buffer. A mostly-idle C1M connection then pays ~4 KiB, not 16 KiB,
+             * of rbuf on first arm; any request above the floor regrows through
+             * http_async_stash_grow exactly as a regrown stash does today. */
+            if (conn->cap == 0 && !http_async_stash_grow(conn, CWIST_ASYNC_STASH_IDLE)) {
+                /* Stash allocation failed: the legacy fill path retries growth
+                 * when POLL fires and closes on failure, matching today. */
+            } else if (conn->cap > 0) {
+                size_t avail = conn->cap - 1 - conn->len;
+                if (avail >= CWIST_RX_REARM_MIN_AVAIL) {
+                    /* Mark the RECV in flight BEFORE submitting the SQE. The
+                     * acceptor thread is not this reactor's owner, so the kernel
+                     * can complete the SQE and the owner thread can dispatch the
+                     * connection to close (and free it) while this function is
+                     * still running; any conn write after submission is a
+                     * use-after-free. Roll back on submission failure so the
+                     * POLL fallback below sees the un-armed state. */
+                    conn->rx_recv_inflight = true;
+                    if (cwist_reactor_recv_arm(reactor, fd, conn->rbuf + conn->len,
+                                               (unsigned)avail, conn, &conn->rx_armed_ns)) {
+                        return true;
+                    }
+                    conn->rx_recv_inflight = false;
                 }
-                conn->rx_recv_inflight = false;
             }
         }
         /* Low headroom or arm failure: fall through to the POLL wait. */
@@ -1608,6 +1679,10 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
          * request. RX-uring invariant holds: defer runs with no RECV SQE in
          * flight (rx_recv_inflight was cleared by the RECV completion entry,
          * or the wait was a POLL), same as at re-arm. */
+        /* Never hold a reactor provided buffer across a deferred response
+         * (#1955): copy any leftover pipelined bytes into a heap stash and
+         * detach before http_rx_pbuf_cb returns the slot to the ring. */
+        (void)http_async_pbuf_detach(conn);
         conn->stash_grown_sec = 0;
         http_async_stash_idle_shrink(conn);
         return;
@@ -1625,7 +1700,9 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
         if (g_worker_loads && conn->worker_id < (uint32_t)g_http_thread_count) {
             atomic_fetch_sub_explicit(&g_worker_loads[conn->worker_id], 1, memory_order_relaxed);
         }
-        cwist_free(conn->rbuf);
+        if (!HTTP_CONN_PBUF_IS_BORROWED(conn)) {
+            cwist_free(conn->rbuf);
+        }
         cwist_free(conn->obuf);
         cwist_free(conn);
         if (action == CWIST_ASYNC_DETACH) {
@@ -1634,6 +1711,15 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
         return;
     }
     if (action == CWIST_ASYNC_CLOSE) {
+        if (!http_async_close_https(conn)) close(fd);
+        http_async_conn_release(conn);
+        return;
+    }
+
+    /* Detach any borrowed reactor pool buffer before re-arming: a complete
+     * request drops rbuf to NULL (zero-stash idle); a partial request copies
+     * its bytes into a heap stash so the pool slot returns immediately. */
+    if (!http_async_pbuf_detach(conn)) {
         if (!http_async_close_https(conn)) close(fd);
         http_async_conn_release(conn);
         return;
@@ -1760,6 +1846,84 @@ static void http_rx_recv_cb(void *conn_ptr, int res) {
     }
 }
 
+/** Provided-buffer RX completion entry (#1955).  Handles -ENOBUFS pool
+ *  exhaustion by growing the buffer ring (up to its cap) and falling back
+ *  to one POLL + recv() turn without closing the connection.  On data,
+ *  lends @p pbuf to @p conn for in-place parsing and always returns @p bid
+ *  to the ring as soon as http_async_dispatch() returns. */
+static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, bool has_buf) {
+    cwist_http_async_conn_t *conn = (cwist_http_async_conn_t *)conn_ptr;
+    cwist_reactor_t *reactor = conn->reactor;
+
+    if (res == -ENOBUFS) {
+        if (has_buf) cwist_reactor_rx_pbuf_return(reactor, bid);
+        conn->rx_recv_inflight = false;
+        __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
+        (void)cwist_reactor_rx_pbuf_grow(reactor);
+        HTTP_CONN_PBUF_SET_SKIP_ONCE(conn);
+        __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
+        __atomic_store_n(&conn->reap_waiting, true, __ATOMIC_RELEASE);
+        http_async_ctx_t next = {
+            .client_fd = conn->fd,
+            .handler = conn->handler,
+            .ctx = conn->user_ctx,
+            .reactor = reactor,
+            .conn = conn,
+        };
+        if (!cwist_reactor_add(reactor, conn->fd, http_async_event_cb, &next, sizeof(next))) {
+            close(conn->fd);
+            http_async_conn_release(conn);
+        }
+        return;
+    }
+
+    if (!has_buf) {
+        http_rx_recv_cb(conn_ptr, res);
+        return;
+    }
+
+    if (res <= 0 || !pbuf) {
+        cwist_reactor_rx_pbuf_return(reactor, bid);
+        http_rx_recv_cb(conn_ptr, res);
+        return;
+    }
+
+    conn->rx_recv_inflight = false;
+    __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
+
+    uint64_t t0 = 0;
+    uint64_t armed_ns = conn->rx_armed_ns;
+    if (armed_ns) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        t0 = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    }
+    __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
+
+    pbuf[res] = '\0';
+    conn->rbuf = pbuf;
+    conn->len = (size_t)res;
+    conn->cap = CWIST_RX_PBUF_SIZE;
+    HTTP_CONN_PBUF_SET_BORROWED(conn);
+    conn->virgin = false;
+    conn->rx_data_ready = true;
+    conn->rx_prefers_poll = false;
+
+    http_async_dispatch(conn->fd, conn, conn->handler, conn->user_ctx, reactor);
+    /* Always return the provided buffer immediately after dispatch: every
+     * exit path (REARM, DEFER, DETACH, CLOSE) has detached or freed conn. */
+    cwist_reactor_rx_pbuf_return(reactor, bid);
+
+    if (armed_ns) {
+        uint64_t queue_us = (t0 - armed_ns) / 1000;
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        uint64_t t1 = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+        cwist_reactor_probe_record(reactor, true, queue_us);
+        cwist_reactor_probe_record(reactor, false, (t1 - t0) / 1000);
+    }
+}
+
 /* Engine-internal teardown for the async pool: drain pending receive-queue
  * bytes so the kernel answers with FIN instead of RST, then close and release.
  * Must run on the connection's reactor owner thread (the reactor may still
@@ -1794,8 +1958,13 @@ static void http_async_event_cb(int fd, void *ctx) {
     }
     __atomic_store_n(&conn->last_active_sec, now, __ATOMIC_RELEASE);
 
-    if (!conn->https_conn && cwist_reactor_rx_supported(c->reactor) && !conn->rx_recv_inflight &&
-        !conn->peer_eof && conn->len == 0 && !conn->rx_prefers_poll) {
+    bool skip_rx_once = HTTP_CONN_PBUF_IS_SKIP_ONCE(conn);
+    if (skip_rx_once) {
+        HTTP_CONN_PBUF_CLR_SKIP_ONCE(conn);
+    }
+
+    if (!skip_rx_once && !conn->https_conn && cwist_reactor_rx_supported(c->reactor) &&
+        !conn->rx_recv_inflight && !conn->peer_eof && conn->len == 0 && !conn->rx_prefers_poll) {
         /* POLL is only a readiness trigger on the RX path: with an empty
          * stash the wait moves to a RECV SQE whose completion drives the
          * state machine.  (POLL gets armed only by the -EAGAIN and
@@ -7486,6 +7655,21 @@ static bool http_async_stash_grow(cwist_http_async_conn_t *conn, size_t need) {
         cap *= 2;
     }
     if (cap > CWIST_ASYNC_STASH_MAX) cap = CWIST_ASYNC_STASH_MAX;
+    if (HTTP_CONN_PBUF_IS_BORROWED(conn)) {
+        char *nb = cwist_alloc(cap);
+        if (!nb) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
+        if (conn->len > 0) {
+            memcpy(nb, conn->rbuf, conn->len + 1);
+        } else {
+            nb[0] = '\0';
+        }
+        conn->rbuf = nb;
+        conn->cap = cap;
+        HTTP_CONN_PBUF_CLR_BORROWED(conn);
+        conn->stash_grown_sec = cwist_fast_monotonic_sec();
+        return true;
+    }
     if (cap == conn->cap) return false;
     char *nb = cwist_realloc(conn->rbuf, cap);
     if (!nb) return false;
@@ -7832,7 +8016,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
          * paths keep rbuf[len] NUL-terminated, which is the adopted region's
          * terminating slot. Pipelined leftovers and small bodies keep the
          * copy path below. */
-        if (header_len + (size_t)req->content_length == conn->len &&
+        if (!HTTP_CONN_PBUF_IS_BORROWED(conn) &&
+            header_len + (size_t)req->content_length == conn->len &&
             (size_t)req->content_length >= CWIST_HTTP_BODY_ZC_MIN) {
             char *fresh = cwist_alloc(CWIST_HTTP_READ_BUFFER_SIZE);
             if (fresh) {
