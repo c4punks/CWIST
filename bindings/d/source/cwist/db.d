@@ -1528,63 +1528,6 @@ unittest
     noMyPool.close();
 }
 
-// `SqlLease` returns the slot once, whether the view was closed or not.
-unittest
-{
-    static struct FakeView
-    {
-        int* raw;
-
-        void close()
-        {
-            raw = null;
-        }
-    }
-
-    static struct FakePool
-    {
-        int conn;
-        int* idle;
-        int releases;
-    }
-
-    static void giveBack(FakePool* pool, int* conn)
-    {
-        pool.idle = conn;
-        pool.releases++;
-    }
-
-    static struct FakeLease
-    {
-        FakeView conn;
-        alias conn this;
-
-        mixin SqlLease!(conn, FakePool, int, giveBack);
-    }
-
-    FakePool pool;
-    foreach (round; 0 .. 3)
-    {
-        pool.idle = null;
-        pool.releases = 0;
-        {
-            FakeLease l;
-            l.conn.raw = &pool.conn;
-            l.slot = l.conn.raw;
-            l.pool = &pool;
-            if (round == 1)
-                l.close();
-            if (round == 2)
-                l.conn.close();
-            assert(pool.releases == 0);
-            l.release();
-            l.release();
-            assert(l.raw is null);
-        }
-        assert(pool.idle is &pool.conn && pool.releases == 1);
-    }
-}
-
 unittest
 {
     import std.json : parseJSON;
@@ -1677,4 +1620,61 @@ unittest
     assert(some);
     auto lone = OwnedRequest.parse("GET / HTTP/1.1\r\nHost: h\r\n\r\n");
     assert(requestDb(lone).isNull);
+}
+
+// `SqlLease` returns the slot once, whether the view was closed or not.
+unittest
+{
+    static struct FakeView
+    {
+        int* raw;
+
+        void close()
+        {
+            raw = null;
+        }
+    }
+
+    static struct FakePool
+    {
+        int conn;
+        int* idle;
+        int releases;
+    }
+
+    static void giveBack(FakePool* pool, int* conn)
+    {
+        pool.idle = conn;
+        pool.releases++;
+    }
+
+    static struct FakeLease
+    {
+        FakeView conn;
+        alias conn this;
+
+        mixin SqlLease!(conn, FakePool, int, giveBack);
+    }
+
+    FakePool pool;
+    foreach (round; 0 .. 3)
+    {
+        pool.idle = null;
+        pool.releases = 0;
+        {
+            FakeLease l;
+            l.conn.raw = &pool.conn;
+            l.slot = l.conn.raw;
+            l.pool = &pool;
+            if (round == 1)
+                l.close();
+            if (round == 2)
+                l.conn.close();
+            assert(pool.releases == 0);
+            l.release();
+            l.release();
+            assert(l.raw is null);
+        }
+        assert(pool.idle is &pool.conn && pool.releases == 1);
+    }
 }
