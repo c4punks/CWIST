@@ -4896,7 +4896,7 @@ static void *h2_max_hdr_sender(void *arg) {
     h2_max_hdr_hook_stream_t *hs = (h2_max_hdr_hook_stream_t *)arg;
     /* Build ~18 KiB of headers so HEADERS fills peer_max_frame_size (16384)
      * and splits into CONTINUATION. */
-    static char val[1000];
+    char val[1000];
     memset(val, 'v', sizeof(val) - 1);
     val[sizeof(val) - 1] = '\0';
     cwist_http2_header pairs[20];
