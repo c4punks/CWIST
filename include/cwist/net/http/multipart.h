@@ -77,6 +77,12 @@ typedef struct cwist_multipart_part_meta {
  *
  * Returning a non-zero value from any callback immediately aborts parsing and
  * causes cwist_multipart_stream_feed() to return -1. Any callback may be NULL.
+ *
+ * on_part_data() receives a part body in one or more pieces. Its @p data is not
+ * NUL-terminated and is valid only for the duration of the callback: it may
+ * point into the chunk passed to cwist_multipart_stream_feed() or into
+ * temporary storage of the parser. Callers needing the bytes afterward must
+ * copy them.
  */
 typedef struct cwist_multipart_stream_callbacks {
     int (*on_part_begin)(const cwist_multipart_part_meta_t *meta, void *user_ctx);
