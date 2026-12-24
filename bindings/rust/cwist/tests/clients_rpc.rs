@@ -1096,6 +1096,21 @@ fn http_client_against_the_binding_server() {
 // ---------------------------------------------------------------------
 
 #[test]
+fn sub_millisecond_connect_timeout_is_not_the_default() {
+    let _s = serial();
+    // The kernel accepts the TCP connection, but nothing answers the TLS
+    // handshake, so only a timeout ends the request.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    let mut client = HttpClient::new().unwrap();
+    client.set_timeout(Duration::from_secs(10));
+    client.set_connect_timeout(Duration::from_micros(500));
+    let start = Instant::now();
+    assert!(client.request(Method::Get, &url, None, None).is_err());
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
 fn http3_server_and_client_exchange_requests_and_datagrams() {
     let _s = serial();
     let mut server = Http3Server::ephemeral().unwrap();
