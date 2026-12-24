@@ -328,6 +328,17 @@ void sqlRoundTrip(C)(ref C c, string placeholder)
     assert(!c.connected);
 }
 
+/// On a pool query and on a leased connection, `null` reaches the server as SQL NULL and "" as empty text.
+void sqlNullParams(P)(ref P pool, string sql)
+{
+    auto lease = pool.acquire();
+    foreach (rows; [pool.query(sql, [null, ""]), lease.query(sql, [null, ""])])
+    {
+        assert(rows[0]["a"].isNull, "null must stay SQL NULL: " ~ rows.toString);
+        assert(rows[0]["b"].str == "", "empty text must stay empty text: " ~ rows.toString);
+    }
+}
+
 void testSqlServers()
 {
     auto pg = environment.get("CWIST_PG_CONNINFO");
@@ -335,6 +346,10 @@ void testSqlServers()
         writeln("skip: PostgreSQL tests (CWIST_PG_CONNINFO is not set)");
     else
     {
+        {
+            auto pool = PostgresPool.create(pg, 2);
+            sqlNullParams(pool, "SELECT $1::text AS a, $2::text AS b");
+        }
         auto c = Postgres.connect(pg);
         sqlRoundTrip(c, "$%d");
         writeln("ok: PostgreSQL (exec, parameters, transactions, errors)");
@@ -344,6 +359,10 @@ void testSqlServers()
         writeln("skip: MySQL tests (CWIST_MYSQL_CONNINFO is not set)");
     else
     {
+        {
+            auto pool = MySqlPool.create(my, 2);
+            sqlNullParams(pool, "SELECT ? AS a, ? AS b");
+        }
         auto c = MySql.connect(my);
         sqlRoundTrip(c, "?");
         writeln("ok: MySQL (exec, parameters, transactions, errors)");
