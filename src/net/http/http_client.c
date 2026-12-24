@@ -739,18 +739,29 @@ cwist_error_t cwist_http_client_request(cwist_http_client *client, const char *u
                                                     body_len, out_response);
 
     pthread_mutex_lock(&client->lock);
-    client->pool_in_use--;
+    bool returned_to_pool = false;
     if (!client->destroying && client->idle_count < client->pool_max &&
         client->idle_count < client->idle_cap) {
         client->idle_handles[client->idle_count++] = curl;
         curl = NULL;
+        returned_to_pool = true;
     }
     bool had_share = client->share != NULL || share != NULL;
-    pthread_cond_signal(&client->pool_cond);
+    if (returned_to_pool) {
+        client->pool_in_use--;
+        pthread_cond_signal(&client->pool_cond);
+    }
     pthread_mutex_unlock(&client->lock);
 
     if (curl) {
+        /* Keep pool_in_use elevated until hc_cleanup_easy() finishes detaching
+         * CURLOPT_SHARE, so concurrent cwist_http_client_destroy() cannot free
+         * client->share and client->share_locks[] underneath libcurl. */
         hc_cleanup_easy(curl, had_share);
+        pthread_mutex_lock(&client->lock);
+        client->pool_in_use--;
+        pthread_cond_broadcast(&client->pool_cond);
+        pthread_mutex_unlock(&client->lock);
     }
     hc_request_cfg_free(&cfg);
     return err;

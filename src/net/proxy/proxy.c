@@ -24,6 +24,7 @@
 #include "../http/curl_global.h"
 #include "../http/tls_info.h"
 #include "../websocket/ws_utils.h"
+#include "../../core/mem/gc_internal.h"
 #include "../../sys/app/app_route_internal.h"
 
 #include <arpa/inet.h>
@@ -1369,19 +1370,33 @@ static cwist_scheduler_t *g_proxy_sched;
 static pid_t g_proxy_sched_pid;
 static pthread_once_t g_proxy_sched_atfork_once = PTHREAD_ONCE_INIT;
 
+static pthread_mutex_t g_proxy_health_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_proxy_health_cv = PTHREAD_COND_INITIALIZER;
+static pthread_t g_proxy_health_tid;
+static bool g_proxy_health_running;
+static bool g_proxy_health_stop_req;
+static pid_t g_proxy_health_pid;
+
 static void proxy_sched_atfork_prepare(void) {
     pthread_mutex_lock(&g_proxy_sched_mu);
+    pthread_mutex_lock(&g_proxy_health_mu);
 }
 
 static void proxy_sched_atfork_parent(void) {
+    pthread_mutex_unlock(&g_proxy_health_mu);
     pthread_mutex_unlock(&g_proxy_sched_mu);
 }
 
 static void proxy_sched_atfork_child(void) {
-    /* Child inherits no scheduler threads; reset mutex and pointer state. */
+    /* Child inherits no scheduler or health-check threads; reset mutex/cond and state. */
     (void)pthread_mutex_init(&g_proxy_sched_mu, NULL);
+    (void)pthread_mutex_init(&g_proxy_health_mu, NULL);
+    (void)pthread_cond_init(&g_proxy_health_cv, NULL);
     g_proxy_sched = NULL;
     g_proxy_sched_pid = 0;
+    g_proxy_health_running = false;
+    g_proxy_health_stop_req = false;
+    g_proxy_health_pid = 0;
     if (g_proxy_curl_key_ready) (void)pthread_setspecific(g_proxy_curl_key, NULL);
 }
 
@@ -2244,15 +2259,18 @@ static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res
     SSL *client_ssl = tls ? tls->ssl : NULL;
 
     int err_status = CWIST_HTTP_BAD_GATEWAY;
+    bool disowned_tls =
+        (owned_tls && cwist_full_gc_enabled()) ? cwist_conn_registry_disown(owned_tls) : false;
     bool started = proxy_tunnel_start_conn(cfd, owned_tls, client_ssl, preread, preread_len, curl,
                                            up_fd, &err_status);
     if (aconn && aconn->rbuf && aconn->len > 0) {
         aconn->len = 0;
         aconn->rbuf[0] = '\0';
-    } else if (tls && tls->read_buf && tls->buf_len > 0) {
+    } else if (!owned_tls && tls && tls->read_buf && tls->buf_len > 0) {
         tls->buf_len = 0;
     }
     if (!started) {
+        if (disowned_tls) cwist_conn_registry_adopt(owned_tls);
         curl_easy_cleanup(curl);
         cwist_curl_global_release();
         const char *msg = err_status == CWIST_HTTP_SERVICE_UNAVAILABLE ? "503 Service Unavailable"
@@ -3486,11 +3504,9 @@ static void proxy_snapshot_config(void) {
 
 /* --- Active upstream health checker ----------------------------------------- */
 
-static pthread_mutex_t g_proxy_health_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_proxy_health_cv = PTHREAD_COND_INITIALIZER;
-static pthread_t g_proxy_health_tid;
-static bool g_proxy_health_running;
-static bool g_proxy_health_stop_req;
+/* g_proxy_health_{mu,cv,tid,running,stop_req,pid} are declared above alongside
+ * the atfork handlers so forked children never inherit locked mutexes or join
+ * the parent's thread ID. */
 
 static size_t proxy_health_discard_cb(void *data, size_t size, size_t nmemb, void *userp) {
     (void)data;
@@ -3574,11 +3590,13 @@ out:
 static void proxy_health_start(void) {
     if (!g_proxy_cfg.health_check_path || g_proxy_cfg.health_check_path[0] != '/') return;
     if (!cwist_proxy_path_is_safe(g_proxy_cfg.health_check_path)) return;
+    pthread_once(&g_proxy_sched_atfork_once, proxy_sched_atfork_register);
     pthread_mutex_lock(&g_proxy_health_mu);
     if (!g_proxy_health_running) {
         g_proxy_health_stop_req = false;
         if (pthread_create(&g_proxy_health_tid, NULL, proxy_health_thread, NULL) == 0) {
             g_proxy_health_running = true;
+            g_proxy_health_pid = getpid();
         }
     }
     pthread_mutex_unlock(&g_proxy_health_mu);
@@ -3586,7 +3604,10 @@ static void proxy_health_start(void) {
 
 static void proxy_health_stop(void) {
     pthread_mutex_lock(&g_proxy_health_mu);
-    if (!g_proxy_health_running) {
+    if (!g_proxy_health_running || g_proxy_health_pid != getpid()) {
+        g_proxy_health_running = false;
+        g_proxy_health_stop_req = false;
+        g_proxy_health_pid = 0;
         pthread_mutex_unlock(&g_proxy_health_mu);
         return;
     }
@@ -3597,6 +3618,7 @@ static void proxy_health_stop(void) {
     pthread_mutex_lock(&g_proxy_health_mu);
     g_proxy_health_running = false;
     g_proxy_health_stop_req = false;
+    g_proxy_health_pid = 0;
     pthread_mutex_unlock(&g_proxy_health_mu);
 }
 

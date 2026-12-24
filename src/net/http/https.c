@@ -2178,7 +2178,14 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
     pthread_rwlock_wrlock(&ctx->ctx_lock);
     if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
         SSL_CTX_set_ex_data(new_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
+#ifdef CWIST_TLS_MBEDTLS
+        cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
+        pthread_rwlock_rdlock(&ring->lock);
         SSL_CTX_set_tlsext_ticket_key_cb(new_ctx, cwist_tls_ticket_key_cb);
+        pthread_rwlock_unlock(&ring->lock);
+#else
+        SSL_CTX_set_tlsext_ticket_key_cb(new_ctx, cwist_tls_ticket_key_cb);
+#endif
     } else if (!ctx->ticket_key) {
         /* No shared key was ever armed: do it now so the reloaded context
          * matches a fresh one. */
@@ -2265,7 +2272,14 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
 
     if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
         SSL_CTX_set_ex_data(sni_ssl_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
+#ifdef CWIST_TLS_MBEDTLS
+        cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
+        pthread_rwlock_rdlock(&ring->lock);
         SSL_CTX_set_tlsext_ticket_key_cb(sni_ssl_ctx, cwist_tls_ticket_key_cb);
+        pthread_rwlock_unlock(&ring->lock);
+#else
+        SSL_CTX_set_tlsext_ticket_key_cb(sni_ssl_ctx, cwist_tls_ticket_key_cb);
+#endif
     }
     SSL_CTX_set_alpn_select_cb(sni_ssl_ctx, cwist_https_alpn_select_cb, (void *)ctx);
 
