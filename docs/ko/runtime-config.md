@@ -83,6 +83,7 @@
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | 초당 리셋 수, 0보다 큼 | `100` | 위 리셋 예산이 다시 채워지는 속도. |
 | `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | 0보다 큰 정수 | `1000` | 클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수. 넘으면 ENHANCE_YOUR_CALM으로 연결을 닫습니다(제어 프레임 플러드 방어, CVE-2019-9515, CVE-2019-9518). 서버가 보낸 DATA는 WINDOW_UPDATE에만 쓰는 별도 크레딧을 쌓습니다. DATA 프레임마다 두 개, 1 KiB마다 한 개입니다. |
 | `CWIST_HTTP2_MAX_CTRL_RATE` | tuning | 초당 프레임 수, 0보다 큼 | `1000` | 위 제어 프레임 예산이 다시 채워지는 속도. |
+| `CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL` | supported | `0` 또는 `1` | `1` | 서버 SETTINGS에 RFC 8441 Extended CONNECT(`SETTINGS_ENABLE_CONNECT_PROTOCOL = 0x08`)를 광고하고 `CONNECT` 요청의 `:protocol`을 허용합니다. `0`으로 설정하면 Extended CONNECT를 비활성화하고 `:protocol`을 `PROTOCOL_ERROR`로 거부합니다. |
 | `CWIST_H2_BATCH_BYTES` | tuning | 바이트, 4096 이상 | `65536` | 나가는 프레임을 모아 두었다가 대기 중인 바이트가 이만큼 쌓이면 한 번에 씁니다. 블로킹 대기에 들어가기 전에도 씁니다. |
 | `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | 바이트, 0보다 큼 | `16777216` | 스트리밍 gRPC 호출이 읽지 않은 채 들고 있을 수 있는 요청 바이트 수. 디코딩하고 gzip까지 푼 뒤의 크기입니다. 큐가 비어 있으면 메시지 하나는 항상 받습니다. 이 한도를 넘거나 큐에 쌓인 메시지가 4096개를 넘으면 호출이 RESOURCE_EXHAUSTED로 실패합니다. 프로세스당 한 번 읽습니다. |
 
