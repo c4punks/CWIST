@@ -692,6 +692,9 @@ static void test_http2_idle_sse_streams_are_parked(void) {
     printf("Passed HTTP/2 idle SSE stream parking.\n");
 }
 
+/* The next answer to a PING waits this long, as on a slow network. */
+static int g_ping_answer_delay_ms;
+
 /* Reads one frame, header included, and answers a PING as every client does.
  * Returns the payload length, or -1 when nothing arrives for a moment. */
 static int h2_next_frame(client_t *c, unsigned char f[9 + 16384]) {
@@ -706,6 +709,8 @@ static int h2_next_frame(client_t *c, unsigned char f[9 + 16384]) {
         assert(len == 8);
         memcpy(ack, f, sizeof(ack));
         ack[4] = 0x1;
+        if (g_ping_answer_delay_ms > 0) usleep((useconds_t)g_ping_answer_delay_ms * 1000);
+        g_ping_answer_delay_ms = 0;
         ssl_write_all(c->ssl, ack, sizeof(ack));
     }
     return len;
@@ -739,9 +744,10 @@ static void test_http2_idle_sse_streams_send_no_pings(void) {
     printf("Passed HTTP/2 idle SSE streams without PINGs.\n");
 }
 
-/* A burst of events larger than the send pacing lets through at once: the
- * session must come back for the rest although neither the client nor the app
- * sends anything more. */
+/* A burst of events larger than the send pacing lets through at once, because
+ * the first PING answer was slow: the session must come back for the rest
+ * although neither the client nor the app sends anything more, and it must
+ * measure the round trip again. */
 static void test_http2_sse_burst_is_paced_to_the_end(void) {
     printf("Testing HTTP/2 SSE burst...\n");
     enum { EVENTS = 60, EVENT_LEN = 60000 };
@@ -753,10 +759,12 @@ static void test_http2_sse_burst_is_paced_to_the_end(void) {
     h2_start(&a);
     ssl_write_all(a.ssl, stream_window, sizeof(stream_window));
     ssl_write_all(a.ssl, conn_window, sizeof(conn_window));
+    g_ping_answer_delay_ms = 500;
     h2_get(&a, 1, "/sse", false);
     cwist_sse_stream_t *s = sse_take();
-    uint64_t end = now_ms() + 200;
+    uint64_t end = now_ms() + 700;
     while (now_ms() < end) (void)h2_next_frame(&a, f);
+    assert(g_ping_answer_delay_ms == 0);
 
     char *event = malloc(EVENT_LEN + 1);
     assert(event != NULL);
@@ -765,12 +773,15 @@ static void test_http2_sse_burst_is_paced_to_the_end(void) {
     for (int i = 0; i < EVENTS; i++) assert(sse_send(s, event));
     free(event);
     size_t got = 0;
+    int pings = 0;
     uint64_t deadline = now_ms() + IDLE_MS - 300; /* the idle expiry resumes it too */
     while (got < (size_t)EVENTS * EVENT_LEN) {
         assert(now_ms() < deadline);
         int len = h2_next_frame(&a, f);
         if (len > 0 && f[3] == 0x0) got += (size_t)len;
+        if (len > 0 && f[3] == 0x6) pings++;
     }
+    assert(pings > 0);
 
     cwist_sse_stream_close(s);
     client_close(&a);

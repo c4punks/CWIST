@@ -6168,6 +6168,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         uint64_t retry_ms = 0;
         if (hc->pacing_waiting) {
             retry_ms = 2;
+            /* The pacing rate follows the RTT estimate, and a single slow
+             * sample may be all it has. */
+            if (!hc->ping_outstanding) h2_send_ping(hc);
         } else if (hc->streams && !sent_goaway && conn->pool_handler && h2_yield_us() > 0) {
             retry_ms = H2_YIELD_CHECK_MS;
         }
