@@ -188,12 +188,17 @@ static inline long h2_env_long(const char *env, long fallback, long min) {
  * @brief Longest stretch, in microseconds, a busy connection keeps its thread
  * before stepping aside. Past it, at the next point where no stream needs
  * the connection thread (none open, or every open one waiting for its route
- * handler), a session served by the HTTPS pool (TLS or h2c) is re-queued
- * behind connections waiting for a pool thread; a connection served on a
- * thread of its own yields the CPU. CWIST_HTTP2_YIELD_US overrides the
- * default; 0 disables both.
+ * handler or an SSE event), a session served by the HTTPS pool (TLS or h2c)
+ * is re-queued behind connections waiting for a pool thread; a connection
+ * served on a thread of its own yields the CPU. CWIST_HTTP2_YIELD_US overrides
+ * the default; 0 disables both.
  */
 #define CWIST_HTTP2_YIELD_US_DEFAULT 250
+/* Longest wait, in milliseconds, of a session with open streams on a pool
+ * thread before it looks for such connections again. Nothing else has to end
+ * that wait while a route handler runs, or while SSE streams are quiet and the
+ * session could not park. */
+#define H2_YIELD_CHECK_MS 10
 /* These knobs are read once and cached. Several HTTPS pool threads may
  * read a cache at the same time, so it is atomic; every thread computes the
  * same value, so a relaxed race to fill it is harmless. */
@@ -6132,7 +6137,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 }
             }
         }
-        if (!park_tried && !sent_goaway && h2_yield_us() > 0 &&
+        if ((!park_tried || hc->streams) && !sent_goaway && h2_yield_us() > 0 &&
             h2_now_us() - turn_start_us >= (uint64_t)h2_yield_us() &&
             (parkable || h2_can_yield(hc))) {
             /* Busy, but no stream needs this thread right now: past its
@@ -6160,10 +6165,16 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         /* Bound the wait for the next frame with the idle deadline so an
          * idle connection cannot monopolize a pool worker forever.  A
          * hook-provided deadline (gRPC timeout) tightens the wait. */
-        uint64_t pacing_deadline = hc->pacing_waiting ? h2_now_ms() + 2 : 0;
+        uint64_t retry_ms = 0;
+        if (hc->pacing_waiting) {
+            retry_ms = 2;
+        } else if (hc->streams && !sent_goaway && conn->pool_handler && h2_yield_us() > 0) {
+            retry_ms = H2_YIELD_CHECK_MS;
+        }
+        uint64_t retry_deadline = retry_ms ? h2_now_ms() + retry_ms : 0;
         uint64_t wait_deadline = sent_goaway ? goaway_close_at : 0;
-        if (pacing_deadline && (!wait_deadline || pacing_deadline < wait_deadline))
-            wait_deadline = pacing_deadline;
+        if (retry_deadline && (!wait_deadline || retry_deadline < wait_deadline))
+            wait_deadline = retry_deadline;
         uint64_t hook_deadline = 0;
         if (hooks && hooks->next_deadline_ms) {
             hook_deadline = hooks->next_deadline_ms(hc->hook_ctx);
@@ -6184,7 +6195,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         }
         if (wait_rc != 0) {
             uint64_t now = h2_now_ms();
-            if (pacing_deadline && now >= pacing_deadline) continue;
+            if (retry_deadline && now >= retry_deadline) continue;
             /* A stream progress deadline: the sweep at the loop top acts. */
             if (stream_deadline && now >= stream_deadline) continue;
             /* The grace window or a linger check is due: the loop top

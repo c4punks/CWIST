@@ -9,6 +9,9 @@
  * while idle would stall every other one, so each case that opens a second
  * connection while the first is idle times out unless the first was parked.
  * Idle budgets are shortened so expiry is observable.
+ *
+ * The case with CWIST_HTTPS_PARK=0 runs in a child process, because cwist reads
+ * that variable once.
  */
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/compress.h>
@@ -18,17 +21,25 @@
 #include <cwist/core/mem/gc.h>
 #include <cwist/sys/app/shutdown.h>
 #include <assert.h>
+#include <dlfcn.h>
 #include <poll.h>
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <sys/epoll.h>
+#else
+#include <sys/event.h>
+#endif
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -51,6 +62,51 @@ static uint64_t now_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
+
+/* --- failing registrations of the park set --------------------------------- */
+
+static _Atomic bool g_park_fails;
+static _Atomic int g_park_failures, g_park_adds;
+
+/* Stands in for the poller call of the park set: fails to add a descriptor while
+ * g_park_fails is set, as the kernel does at a limit. */
+static bool park_add_fails(void) {
+    if (!atomic_load(&g_park_fails)) {
+        atomic_fetch_add(&g_park_adds, 1);
+        return false;
+    }
+    atomic_fetch_add(&g_park_failures, 1);
+    errno = ENOSPC;
+    return true;
+}
+
+#ifdef __linux__
+int epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev) {
+    static int (*_Atomic real)(int, int, int, struct epoll_event *);
+    if (!atomic_load(&real)) {
+        void *sym = dlsym(RTLD_NEXT, "epoll_ctl");
+        int (*fn)(int, int, int, struct epoll_event *);
+        memcpy(&fn, &sym, sizeof(fn));
+        atomic_store(&real, fn);
+    }
+    if (op == EPOLL_CTL_ADD && park_add_fails()) return -1;
+    return atomic_load(&real)(epfd, op, fd, ev);
+}
+#else
+int kevent(int kq, const struct kevent *changes, int nchanges, struct kevent *events, int nevents,
+           const struct timespec *timeout) {
+    static int (*_Atomic real)(int, const struct kevent *, int, struct kevent *, int,
+                               const struct timespec *);
+    if (!atomic_load(&real)) {
+        void *sym = dlsym(RTLD_NEXT, "kevent");
+        int (*fn)(int, const struct kevent *, int, struct kevent *, int, const struct timespec *);
+        memcpy(&fn, &sym, sizeof(fn));
+        atomic_store(&real, fn);
+    }
+    if (nchanges > 0 && (changes[0].flags & EV_ADD) && park_add_fails()) return -1;
+    return atomic_load(&real)(kq, changes, nchanges, events, nevents, timeout);
+}
+#endif
 
 /* --- routes --------------------------------------------------------------- */
 
@@ -119,16 +175,33 @@ static void sse_route(cwist_http_request *req, cwist_http_response *res) {
     (void)sse_open(req);
 }
 
-/* The handler itself waits for the next event and closes the stream. */
-static void sse_in_handler_route(cwist_http_request *req, cwist_http_response *res) {
-    (void)res;
-    cwist_sse_stream_t *s = sse_open(req);
+static void handler_wait(void) {
     pthread_mutex_lock(&g_sse_mu);
     while (!g_sse_release) pthread_cond_wait(&g_sse_cv, &g_sse_mu);
     g_sse_release = false;
     pthread_mutex_unlock(&g_sse_mu);
+}
+
+static void handler_release(void) {
+    pthread_mutex_lock(&g_sse_mu);
+    g_sse_release = true;
+    pthread_cond_broadcast(&g_sse_cv);
+    pthread_mutex_unlock(&g_sse_mu);
+}
+
+/* The handler itself waits for the next event and closes the stream. */
+static void sse_in_handler_route(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    cwist_sse_stream_t *s = sse_open(req);
+    handler_wait();
     (void)sse_send(s, "late");
     cwist_sse_stream_close(s);
+}
+
+/* An ordinary request whose handler takes long. */
+static void wait_route(cwist_http_request *req, cwist_http_response *res) {
+    handler_wait();
+    hello_route(req, res);
 }
 
 static cwist_sse_stream_t *sse_take(void) {
@@ -152,6 +225,7 @@ static cwist_app *make_app(bool http2) {
     cwist_app_get(app, "/big", big_route);
     cwist_app_get(app, "/sse", sse_route);
     cwist_app_get(app, "/sse-in-handler", sse_in_handler_route);
+    cwist_app_get(app, "/wait", wait_route);
     return app;
 }
 
@@ -718,16 +792,94 @@ static void test_http2_sse_handler_running_is_parked(void) {
     assert(h2_read_event(&a, 1, "data: hi", &seen) == 0 && !seen.ended);
     expect_new_connection_served(app);
 
-    pthread_mutex_lock(&g_sse_mu);
-    g_sse_release = true;
-    pthread_cond_broadcast(&g_sse_cv);
-    pthread_mutex_unlock(&g_sse_mu);
+    handler_release();
     assert(h2_read_event(&a, 1, "data: late", &seen) == 0);
     if (!seen.ended) assert(h2_read_event(&a, 1, NULL, &seen) == 0 && seen.ended);
 
     client_close(&a);
     cwist_app_destroy(app);
     printf("Passed HTTP/2 SSE parking with a running handler.\n");
+}
+
+/* A request with a slow handler next to a quiet SSE stream: the session cannot
+ * park, but it gives its thread to a new connection. */
+static void test_http2_sse_beside_slow_request(void) {
+    printf("Testing an HTTP/2 SSE stream beside a slow request...\n");
+    cwist_app *app = make_app(true);
+    h2_seen_t seen;
+    h2_resp_t r;
+
+    client_t a = client_open(app, true);
+    h2_start(&a);
+    cwist_sse_stream_t *s = h2_open_sse(&a, 1);
+    usleep(50 * 1000); /* parked by now */
+    h2_get(&a, 3, "/wait", false);
+    usleep(50 * 1000);
+    expect_new_connection_served(app);
+
+    handler_release();
+    assert(h2_read_response(&a, 3, &r) == 0 && !r.goaway && r.data_len == 5);
+    assert(sse_send(s, "after"));
+    assert(h2_read_event(&a, 1, "data: after", &seen) == 0 && !seen.ended);
+    cwist_sse_stream_close(s);
+    assert(h2_read_event(&a, 1, NULL, &seen) == 0 && seen.ended);
+
+    client_close(&a);
+    cwist_app_destroy(app);
+    printf("Passed an HTTP/2 SSE stream beside a slow request.\n");
+}
+
+/* Quiet SSE sessions that cannot park keep a thread, but not from a new
+ * connection. Neither the client nor the app sends anything that would wake
+ * them. */
+static void expect_unparked_sse_gives_way(void) {
+    enum { CONNS = 3 };
+    cwist_app *app = make_app(true);
+    client_t c[CONNS];
+    cwist_sse_stream_t *s[CONNS];
+    h2_seen_t seen;
+
+    for (int i = 0; i < CONNS; i++) {
+        c[i] = client_open(app, true);
+        h2_start(&c[i]);
+        s[i] = h2_open_sse(&c[i], 1);
+        expect_new_connection_served(app);
+    }
+    for (int i = 0; i < CONNS; i++) {
+        assert(sse_send(s[i], "event"));
+        assert(h2_read_event(&c[i], 1, "data: event", &seen) == 0 && !seen.ended && !seen.goaway);
+        cwist_sse_stream_close(s[i]);
+        assert(h2_read_event(&c[i], 1, NULL, &seen) == 0 && seen.ended);
+        client_close(&c[i]);
+    }
+    cwist_app_destroy(app);
+}
+
+static void test_http2_sse_with_parking_off(void) {
+    printf("Testing HTTP/2 SSE streams with CWIST_HTTPS_PARK=0...\n");
+    fflush(stdout);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        setenv("CWIST_HTTPS_PARK", "0", 1);
+        assert(https_pool_init() == 0);
+        expect_unparked_sse_gives_way();
+        assert(atomic_load(&g_park_adds) == 0);
+        _exit(0);
+    }
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    printf("Passed HTTP/2 SSE streams with CWIST_HTTPS_PARK=0.\n");
+}
+
+static void test_http2_sse_with_failing_park(void) {
+    printf("Testing HTTP/2 SSE streams that fail to park...\n");
+    atomic_store(&g_park_fails, true);
+    expect_unparked_sse_gives_way();
+    assert(atomic_load(&g_park_failures) > 0);
+    atomic_store(&g_park_fails, false);
+    printf("Passed HTTP/2 SSE streams that fail to park.\n");
 }
 
 /* Several SSE streams share one parked connection: each gets its own events,
@@ -1074,6 +1226,7 @@ int main(void) {
      * for the idle timeout does not outlast the grace window. */
     setenv("CWIST_HTTP2_STREAM_TIMEOUT_MS", "1000", 1);
     cwist_compress_register_backend(cwist_compress_backend_gzip());
+    test_http2_sse_with_parking_off(); /* forks, so before any thread starts */
     assert(https_pool_init() == 0);
 
     test_http1_idle_connection_is_parked();
@@ -1084,6 +1237,8 @@ int main(void) {
     test_http2_idle_sse_streams_send_no_pings();
     test_http2_sse_burst_is_paced_to_the_end();
     test_http2_sse_handler_running_is_parked();
+    test_http2_sse_beside_slow_request();
+    test_http2_sse_with_failing_park();
     test_http2_sse_streams_share_a_parked_connection();
     test_http2_sse_blocked_by_window_is_parked();
     test_http2_sse_client_disconnect();
