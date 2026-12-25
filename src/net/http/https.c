@@ -610,6 +610,11 @@ void https_pool_destroy(void) {
         pthread_join(g_https_pool.threads[i], NULL);
     }
     g_https_pool.nthreads = 0;
+    for (size_t i = 0; i < g_https_pool.count; i++) {
+        size_t slot = (g_https_pool.head + i) % g_https_pool.queue_len;
+        const cwist_https_connection *conn = g_https_pool.queue[slot].conn;
+        if (conn && conn->proto_state) cwist_http2_session_stop(conn->proto_state);
+    }
     while (g_https_pool.count > 0) {
         https_pool_task_t task = g_https_pool.queue[g_https_pool.head];
         g_https_pool.head = (g_https_pool.head + 1) % g_https_pool.queue_len;

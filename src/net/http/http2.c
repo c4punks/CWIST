@@ -769,12 +769,11 @@ static int cwist_h2_async_queue_fd(const cwist_h2_async_queue *q) {
 
 static void h2_job_discard(h2_job *j);
 
-/* Connection teardown: stop accepting completions, discard everything still
- * queued (the worker already gave up ownership of req/res), fail pending
- * push requests, drop handler jobs that have not started, and wait for the
- * handlers that are running. A handler may still use req->https_conn and
- * req->client_fd, so the connection must outlive it (#1583). */
-static void cwist_h2_async_queue_close(cwist_h2_async_queue *q) {
+/* Stop accepting completions, discard everything still queued (the worker
+ * already gave up ownership of req/res), fail pending push requests and drop
+ * handler jobs that have not started. Handlers still running learn it on
+ * their next SSE send or push. */
+static void h2_async_queue_stop(cwist_h2_async_queue *q) {
     pthread_mutex_lock(&q->mu);
     q->closed = true;
     h2_async_node *list = q->head;
@@ -789,6 +788,13 @@ static void cwist_h2_async_queue_close(cwist_h2_async_queue *q) {
         h2_job_discard(backlog);
         backlog = next;
     }
+}
+
+/* Connection teardown: stop the queue and wait for the handlers that are
+ * running. A handler may still use req->https_conn and req->client_fd, so the
+ * connection must outlive it (#1583). */
+static void cwist_h2_async_queue_close(cwist_h2_async_queue *q) {
+    h2_async_queue_stop(q);
     pthread_mutex_lock(&q->mu);
     while (q->jobs_active > 0) pthread_cond_wait(&q->cond, &q->mu);
     pthread_mutex_unlock(&q->mu);
@@ -5705,18 +5711,12 @@ static void h2_session_free(void *p) {
     cwist_free(st);
 }
 
-/**
- * @brief proto_state_free callback: the connection is torn down while no
- * thread serves the session (parked, or queued when the pool stops).
- * During a graceful shutdown the peer first gets GOAWAY(last processed
+/* During a graceful shutdown the peer first gets GOAWAY(last processed
  * stream, NO_ERROR), so it knows which requests are safe to retry instead
  * of seeing the socket simply close (#1531). One non-blocking write: a
- * parked session has nothing else queued, and teardown must not wait.
- * @param p h2_session to tear down.
- */
-static void h2_session_release(void *p) {
-    h2_session *st = (h2_session *)p;
-    h2_conn *hc = &st->hc;
+ * parked session has nothing else queued, and teardown must not wait. */
+void cwist_http2_session_stop(void *proto_state) {
+    h2_conn *hc = &((h2_session *)proto_state)->hc;
     if (!atomic_load(&g_cwist_running) && !hc->goaway_sent && hc->conn && hc->conn->fd >= 0) {
         unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE + 8];
         h2_make_frame_header(frame, 8, CWIST_HTTP2_FRAME_GOAWAY, 0, 0);
@@ -5732,8 +5732,19 @@ static void h2_session_release(void *p) {
             (void)send(hc->conn->fd, frame, sizeof(frame), MSG_DONTWAIT);
 #endif
         }
+        hc->goaway_sent = true;
     }
-    h2_session_free(st);
+    h2_async_queue_stop(hc->async_q);
+}
+
+/**
+ * @brief proto_state_free callback: the connection is torn down while no
+ * thread serves the session (parked, or queued when the pool stops).
+ * @param p h2_session to tear down.
+ */
+static void h2_session_release(void *p) {
+    cwist_http2_session_stop(p);
+    h2_session_free(p);
 }
 
 /**

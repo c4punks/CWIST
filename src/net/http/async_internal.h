@@ -185,6 +185,18 @@ bool cwist_https_yield(struct cwist_https_connection *conn);
 bool cwist_https_park_session(struct cwist_https_connection *conn, uint64_t wait_ms, int wake_fd);
 
 /**
+ * @brief Tell an HTTP/2 session that no thread serves that its connection will
+ *        be closed: send GOAWAY on a graceful shutdown and end its SSE streams
+ *        for the app. The caller still has to close the connection.
+ *
+ * It does not wait, but the close waits for the route handlers of the session.
+ * So a caller that closes several connections calls this for each one first,
+ * and their handlers end at the same time.
+ * @param proto_state conn->proto_state of the connection.
+ */
+void cwist_http2_session_stop(void *proto_state);
+
+/**
  * @brief Serve a cleartext HTTP/2 (h2c) connection on the HTTPS pool (#1584).
  *
  * The pool serves it as it serves TLS HTTP/2: a pool thread runs @p handler

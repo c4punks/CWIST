@@ -50,6 +50,7 @@ static const char *TEST_KEY = "example/othello-web/server.key";
 #define GRACE_MS 200
 #define DEFER_BODY "deferred-h2-body"
 #define BIG_LEN 4000
+#define HANDLER_END_MS 500
 
 typedef struct {
     SSL_CTX *ctx;
@@ -204,6 +205,17 @@ static void wait_route(cwist_http_request *req, cwist_http_response *res) {
     hello_route(req, res);
 }
 
+/* The handler sees on a send that the stream is gone, and then needs a moment
+ * before it returns. */
+static void sse_until_dead_route(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    cwist_sse_stream_t *s = cwist_sse_stream_open(req);
+    assert(s != NULL);
+    while (sse_send(s, "tick")) usleep(10 * 1000);
+    usleep(HANDLER_END_MS * 1000);
+    cwist_sse_stream_close(s);
+}
+
 static cwist_sse_stream_t *sse_take(void) {
     pthread_mutex_lock(&g_sse_mu);
     while (!g_sse_opened) pthread_cond_wait(&g_sse_cv, &g_sse_mu);
@@ -225,6 +237,7 @@ static cwist_app *make_app(bool http2) {
     cwist_app_get(app, "/big", big_route);
     cwist_app_get(app, "/sse", sse_route);
     cwist_app_get(app, "/sse-in-handler", sse_in_handler_route);
+    cwist_app_get(app, "/sse-until-dead", sse_until_dead_route);
     cwist_app_get(app, "/wait", wait_route);
     return app;
 }
@@ -1202,6 +1215,37 @@ static void test_http2_parked_sse_shutdown_open_streams(void) {
     printf("Passed shutdown with open HTTP/2 SSE streams.\n");
 }
 
+/* The handlers that feed the streams end at the same time, not one after the
+ * other, also for the sessions that no thread takes. */
+static void test_http2_parked_sse_shutdown_running_handlers(void) {
+    printf("Testing shutdown with running HTTP/2 SSE handlers...\n");
+    enum { CONNS = 6 };
+    cwist_app *app = make_app(true);
+    client_t c[CONNS];
+    h2_seen_t seen;
+    int drain_sec = g_cwist_drain_timeout_sec;
+    g_cwist_drain_timeout_sec = 0; /* the events must not extend the grace window */
+
+    for (int i = 0; i < CONNS; i++) {
+        c[i] = client_open(app, true);
+        h2_start(&c[i]);
+        h2_get(&c[i], 1, "/sse-until-dead", false);
+        assert(h2_read_event(&c[i], 1, "data: tick", &seen) == 0 && !seen.ended && !seen.goaway);
+    }
+    uint64_t t0 = now_ms();
+    shutdown_pool(NULL);
+    /* One handler on the pool thread, then all the others together. */
+    assert(now_ms() - t0 < GRACE_MS + CONNS / 2 * HANDLER_END_MS + HANDLER_END_MS);
+    for (int i = 0; i < CONNS; i++) {
+        assert(wait_closed(&c[i], 1000));
+        client_close(&c[i]);
+    }
+    g_cwist_drain_timeout_sec = drain_sec;
+    cwist_shutdown_reset();
+    cwist_app_destroy(app);
+    printf("Passed shutdown with running HTTP/2 SSE handlers.\n");
+}
+
 #ifdef TEST_HTTPS_PARK_FULL_GC
 /* Pool shutdown under full GC: the parked conn is untracked from the
  * connection registry before teardown, so the pool thread's exit sweep does
@@ -1268,6 +1312,8 @@ int main(void) {
     test_http2_parked_sse_shutdown_grace();
     assert(https_pool_init() == 0);
     test_http2_parked_sse_shutdown_open_streams();
+    assert(https_pool_init() == 0);
+    test_http2_parked_sse_shutdown_running_handlers();
     printf("All HTTPS parking tests passed!\n");
     return 0;
 }
