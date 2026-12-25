@@ -91,6 +91,11 @@ struct io_uring_getevents_arg {
 #define IORING_CQE_F_MORE (1U << 1)
 #endif
 
+#if defined(IOSQE_BUFFER_SELECT) && defined(IORING_CQE_F_BUFFER) &&                                \
+    defined(IORING_CQE_BUFFER_SHIFT) && defined(IORING_RECVSEND_POLL_FIRST)
+#define REACTOR_HAS_PBUF_RING 1
+#endif
+
 /* accept4-style flags for the SQE; on Linux these equal the O_* values. */
 #ifndef SOCK_CLOEXEC
 #define SOCK_CLOEXEC O_CLOEXEC
@@ -107,6 +112,9 @@ struct __kernel_timespec;
  *  @return Ring file descriptor on success, -1 with errno set on failure. */
 static inline int sys_io_uring_setup(unsigned entries, struct io_uring_params *p) {
     return (int)syscall(__NR_io_uring_setup, entries, p);
+}
+static inline int sys_io_uring_register(int ring_fd, unsigned opcode, void *arg, unsigned nr_args) {
+    return (int)syscall(__NR_io_uring_register, ring_fd, opcode, arg, nr_args);
 }
 /* The kernel orders an SQE's publication before its CQE, but ThreadSanitizer
  * cannot see through the io_uring rings, so a connection prepared by one
@@ -338,6 +346,27 @@ struct cwist_reactor {
     /* RX-uring completion handler for tagged (low-bit set) RECV SQEs;
      * registered by the HTTP layer once per worker reactor. */
     cwist_rx_cb_t rx_cb;
+    cwist_rx_pbuf_cb_t rx_pbuf_cb;
+#ifdef REACTOR_HAS_PBUF_RING
+#define CWIST_RX_PBUF_MAX_GROUPS 4
+    struct {
+        struct io_uring_buf_ring *ring;
+        size_t ring_sz;
+        char *slab;
+        size_t slab_sz;
+        uint32_t entries;
+        uint16_t mask;
+        uint16_t bid_base;
+        uint16_t tail;
+        uint16_t bgid;
+        bool registered;
+    } pbuf_groups[CWIST_RX_PBUF_MAX_GROUPS];
+    uint16_t pbuf_group_n;
+    _Atomic uint16_t pbuf_active_bgid;
+    bool pbuf_active;
+    bool pbuf_grew_this_round;
+    uint32_t pbuf_next_bid;
+#endif
     /* Persistent multishot-accept registrations (bit-1-tagged ACCEPT SQEs);
      * freed on terminal completion or at destroy. */
     reactor_accept_slot_t *accept_slots;
@@ -801,6 +830,243 @@ static bool rx_epoll_arm(cwist_reactor_t *reactor, int fd, void *buf, unsigned l
 
 void cwist_reactor_set_rx_cb(cwist_reactor_t *reactor, cwist_rx_cb_t cb) {
     if (reactor) reactor->rx_cb = cb;
+}
+
+void cwist_reactor_set_rx_pbuf_cb(cwist_reactor_t *reactor, cwist_rx_pbuf_cb_t cb) {
+    if (reactor) reactor->rx_pbuf_cb = cb;
+}
+
+#ifdef REACTOR_HAS_PBUF_RING
+static bool cwist_rx_pbuf_env_enabled(void) {
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        const char *s = getenv("CWIST_RX_PBUF");
+        v = (s && strcmp(s, "0") == 0) ? 0 : 1;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v == 1;
+}
+
+static uint32_t cwist_rx_pbuf_initial_count(void) {
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        uint32_t cnt = 256u;
+        const char *s = getenv("CWIST_RX_PBUF_COUNT");
+        if (s && *s) {
+            char *end = NULL;
+            errno = 0;
+            unsigned long parsed = strtoul(s, &end, 10);
+            if (end != s && *end == '\0' && errno == 0 && parsed >= 16ul && parsed <= 16384ul) {
+                /* Round down to a power of two (IORING_REGISTER_PBUF_RING requirement). */
+                uint32_t p2 = 16u;
+                while (p2 * 2u <= (uint32_t)parsed) p2 *= 2u;
+                cnt = p2;
+            }
+        }
+        v = (int)cnt;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return (uint32_t)v;
+}
+
+static bool reactor_pbuf_add_group(cwist_reactor_t *r, uint32_t entries) {
+    if (!r || r->impl.use_epoll || !r->impl.active) return false;
+    if (r->pbuf_group_n >= CWIST_RX_PBUF_MAX_GROUPS) return false;
+    if (entries < 16u || entries > 16384u || (entries & (entries - 1u)) != 0) return false;
+    if (r->pbuf_next_bid + entries > 32768u) return false;
+
+    size_t page_sz = (size_t)sysconf(_SC_PAGESIZE);
+    if (page_sz < 4096u) page_sz = 4096u;
+    size_t ring_sz = (size_t)entries * sizeof(struct io_uring_buf);
+    ring_sz = (ring_sz + page_sz - 1u) & ~(page_sz - 1u);
+    size_t slab_sz = (size_t)entries * CWIST_RX_PBUF_SIZE;
+
+    void *ring_mem =
+        mmap(NULL, ring_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (ring_mem == MAP_FAILED) return false;
+    void *slab_mem =
+        mmap(NULL, slab_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (slab_mem == MAP_FAILED) {
+        munmap(ring_mem, ring_sz);
+        return false;
+    }
+
+    uint16_t bgid = r->pbuf_group_n;
+    struct io_uring_buf_reg reg;
+    memset(&reg, 0, sizeof(reg));
+    reg.ring_addr = (uint64_t)(uintptr_t)ring_mem;
+    reg.ring_entries = entries;
+    reg.bgid = bgid;
+    if (sys_io_uring_register(r->impl.ring_fd, IORING_REGISTER_PBUF_RING, &reg, 1) < 0) {
+        munmap(slab_mem, slab_sz);
+        munmap(ring_mem, ring_sz);
+        return false;
+    }
+
+    struct io_uring_buf_ring *br = (struct io_uring_buf_ring *)ring_mem;
+    uint16_t bid_base = (uint16_t)r->pbuf_next_bid;
+    for (uint32_t i = 0; i < entries; i++) {
+        br->bufs[i].addr = (uint64_t)(uintptr_t)((char *)slab_mem + (size_t)i * CWIST_RX_PBUF_SIZE);
+        br->bufs[i].len = CWIST_RX_PBUF_SIZE - 1u;
+        br->bufs[i].bid = (uint16_t)(bid_base + i);
+    }
+    __atomic_store_n(&br->tail, (uint16_t)entries, __ATOMIC_RELEASE);
+
+    r->pbuf_groups[bgid].ring = br;
+    r->pbuf_groups[bgid].ring_sz = ring_sz;
+    r->pbuf_groups[bgid].slab = (char *)slab_mem;
+    r->pbuf_groups[bgid].slab_sz = slab_sz;
+    r->pbuf_groups[bgid].entries = entries;
+    r->pbuf_groups[bgid].mask = (uint16_t)(entries - 1u);
+    r->pbuf_groups[bgid].bid_base = bid_base;
+    r->pbuf_groups[bgid].tail = (uint16_t)entries;
+    r->pbuf_groups[bgid].bgid = bgid;
+    r->pbuf_groups[bgid].registered = true;
+
+    r->pbuf_next_bid += entries;
+    r->pbuf_group_n++;
+    atomic_store_explicit(&r->pbuf_active_bgid, bgid, memory_order_release);
+    r->pbuf_active = true;
+    return true;
+}
+
+static char *reactor_pbuf_lookup(cwist_reactor_t *r, uint16_t bid) {
+    for (uint16_t i = 0; i < r->pbuf_group_n; i++) {
+        uint16_t base = r->pbuf_groups[i].bid_base;
+        if (bid >= base && (uint32_t)(bid - base) < r->pbuf_groups[i].entries) {
+            return r->pbuf_groups[i].slab + (size_t)(bid - base) * CWIST_RX_PBUF_SIZE;
+        }
+    }
+    return NULL;
+}
+
+static void reactor_pbuf_destroy_all(cwist_reactor_t *r) {
+    if (!r || !r->pbuf_active) return;
+    for (uint16_t i = 0; i < r->pbuf_group_n; i++) {
+        bool unreg_ok = true;
+        if (r->pbuf_groups[i].registered) {
+            struct io_uring_buf_reg reg;
+            memset(&reg, 0, sizeof(reg));
+            reg.bgid = r->pbuf_groups[i].bgid;
+            int rc = sys_io_uring_register(r->impl.ring_fd, IORING_UNREGISTER_PBUF_RING, &reg, 1);
+            if (rc == 0) {
+                r->pbuf_groups[i].registered = false;
+            } else {
+                unreg_ok = false;
+            }
+        }
+        /* Keep mappings intact if unregister failed so the kernel never
+         * references unmapped slab/ring pages. */
+        if (!unreg_ok) continue;
+        if (r->pbuf_groups[i].slab) {
+            munmap(r->pbuf_groups[i].slab, r->pbuf_groups[i].slab_sz);
+            r->pbuf_groups[i].slab = NULL;
+        }
+        if (r->pbuf_groups[i].ring) {
+            munmap(r->pbuf_groups[i].ring, r->pbuf_groups[i].ring_sz);
+            r->pbuf_groups[i].ring = NULL;
+        }
+    }
+    r->pbuf_group_n = 0;
+    r->pbuf_active = false;
+}
+#endif /* REACTOR_HAS_PBUF_RING */
+
+bool cwist_reactor_rx_pbuf_supported(const cwist_reactor_t *reactor) {
+#ifdef REACTOR_HAS_PBUF_RING
+    return reactor && !reactor->impl.use_epoll && reactor->impl.active && reactor->pbuf_active &&
+           cwist_rx_uring_env_enabled();
+#else
+    (void)reactor;
+    return false;
+#endif
+}
+
+bool cwist_reactor_recv_pbuf_arm(cwist_reactor_t *reactor, int fd, void *conn, uint64_t *armed_ns) {
+#ifdef REACTOR_HAS_PBUF_RING
+    if (!reactor || fd < 0 || !conn) return false;
+    if (!cwist_reactor_rx_pbuf_supported(reactor)) return false;
+    if (((uintptr_t)conn & 1u) != 0) return false;
+
+    uint16_t bgid = atomic_load_explicit(&reactor->pbuf_active_bgid, memory_order_acquire);
+    struct io_uring_sqe sqe;
+    memset(&sqe, 0, sizeof(sqe));
+    sqe.opcode = IORING_OP_RECV;
+    sqe.fd = fd;
+    sqe.len = CWIST_RX_PBUF_SIZE - 1u;
+    sqe.flags = IOSQE_BUFFER_SELECT;
+    sqe.buf_group = bgid;
+    sqe.ioprio = IORING_RECVSEND_POLL_FIRST;
+    sqe.user_data = (uint64_t)(uintptr_t)conn | 1u;
+    if (armed_ns && latency_probe_enabled()) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        *armed_ns = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    }
+
+    if (reactor_on_run_thread(reactor) && reactor->dispatching &&
+        reactor->deferred_n <
+            (uint32_t)(sizeof(reactor->deferred_sqes) / sizeof(reactor->deferred_sqes[0]))) {
+        uint32_t slot = reactor->deferred_n++;
+        reactor->deferred_sqes[slot] = sqe;
+        reactor->deferred_ctxs[slot] = NULL;
+        reactor->deferred_gens[slot] = fd_arm_gen(fd);
+        return true;
+    }
+    return uring_submit(reactor, &sqe);
+#else
+    (void)reactor;
+    (void)fd;
+    (void)conn;
+    (void)armed_ns;
+    return false;
+#endif
+}
+
+void cwist_reactor_rx_pbuf_return(cwist_reactor_t *reactor, uint16_t bid) {
+#ifdef REACTOR_HAS_PBUF_RING
+    if (!reactor || !reactor->pbuf_active) return;
+    for (uint16_t i = 0; i < reactor->pbuf_group_n; i++) {
+        uint16_t base = reactor->pbuf_groups[i].bid_base;
+        if (bid >= base && (uint32_t)(bid - base) < reactor->pbuf_groups[i].entries) {
+            uint16_t idx = reactor->pbuf_groups[i].tail & reactor->pbuf_groups[i].mask;
+            struct io_uring_buf *b = &reactor->pbuf_groups[i].ring->bufs[idx];
+            b->addr = (uint64_t)(uintptr_t)(reactor->pbuf_groups[i].slab +
+                                            (size_t)(bid - base) * CWIST_RX_PBUF_SIZE);
+            b->len = CWIST_RX_PBUF_SIZE - 1u;
+            b->bid = bid;
+            reactor->pbuf_groups[i].tail++;
+            __atomic_store_n(&reactor->pbuf_groups[i].ring->tail, reactor->pbuf_groups[i].tail,
+                             __ATOMIC_RELEASE);
+            return;
+        }
+    }
+#else
+    (void)reactor;
+    (void)bid;
+#endif
+}
+
+bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor) {
+#ifdef REACTOR_HAS_PBUF_RING
+    if (!reactor || !reactor->pbuf_active || !reactor_on_run_thread(reactor)) return false;
+    if (reactor->pbuf_grew_this_round) return false;
+    if (reactor->pbuf_group_n == 0 || reactor->pbuf_group_n >= CWIST_RX_PBUF_MAX_GROUPS) {
+        return false;
+    }
+    uint32_t prev_entries = reactor->pbuf_groups[reactor->pbuf_group_n - 1].entries;
+    uint32_t next_entries = prev_entries * 2u;
+    if (next_entries > 16384u) next_entries = 16384u;
+    /* Rate-limit attempts as well as successes so a burst of -ENOBUFS after
+     * mmap/register failure does not retry on every completion in the round. */
+    reactor->pbuf_grew_this_round = true;
+    return reactor_pbuf_add_group(reactor, next_entries);
+#else
+    (void)reactor;
+    return false;
+#endif
 }
 
 bool cwist_reactor_recv_arm(cwist_reactor_t *reactor, int fd, void *buf, unsigned len, void *conn,
@@ -1363,6 +1629,12 @@ cwist_reactor_t *cwist_reactor_create(void) {
             /* Identity SQE mapping is fixed for the ring's lifetime; fill it
              * once here instead of rewriting sq_array on every submission. */
             for (uint32_t i = 0; i < p.sq_entries; i++) r->impl.sq_array[i] = i;
+
+#ifdef REACTOR_HAS_PBUF_RING
+            if (cwist_rx_uring_env_enabled() && cwist_rx_pbuf_env_enabled()) {
+                (void)reactor_pbuf_add_group(r, cwist_rx_pbuf_initial_count());
+            }
+#endif
         } else {
             if (sq_ptr) munmap(sq_ptr, r->impl.sq_ring_sz);
             if (cq_ptr) munmap(cq_ptr, r->impl.cq_ring_sz);
@@ -1451,6 +1723,9 @@ void cwist_reactor_destroy(cwist_reactor_t *reactor) {
     pthread_mutex_unlock(&reactor->wake_lock);
 #ifdef __linux__
     if (!reactor->impl.use_epoll) {
+#ifdef REACTOR_HAS_PBUF_RING
+        reactor_pbuf_destroy_all(reactor);
+#endif
         /* Teardown absorbed from io_uring_backend.c: unmap all three rings. */
         if (reactor->impl.sqes) munmap(reactor->impl.sqes, reactor->impl.sqes_sz);
         if (reactor->impl.cqes) {
@@ -2311,6 +2586,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
             reactor_idle_note_eventful(reactor);
             reactor_tsan_acquire(&reactor->impl);
             reactor->dispatching = true;
+#ifdef REACTOR_HAS_PBUF_RING
+            reactor->pbuf_grew_this_round = false;
+#endif
             const uint64_t round_budget_us = reactor_round_budget_us();
             uint64_t round_start_ns = 0;
             if (round_budget_us) {
@@ -2340,12 +2618,31 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                     /* Tagged data-path SQE (RX-uring RECV): the connection
                      * pointer rides in the remaining bits.  Dispatch on any
                      * res, including negative ones: -EAGAIN is the POLL
-                     * fallback signal and 0 is EOF.  Latency probe samples
-                     * are recorded by the handler itself (it owns the arm
-                     * timestamp), not by the ev_ctx wrapper below. */
-                    if (reactor->rx_cb) {
-                        reactor->rx_cb((void *)(user_data & ~(uint64_t)1u), cqe->res);
+                     * fallback signal, -ENOBUFS is provided-buffer exhaustion,
+                     * and 0 is EOF.  Latency probe samples are recorded by the
+                     * handler itself (it owns the arm timestamp), not by the
+                     * ev_ctx wrapper below. */
+                    void *conn = (void *)(uintptr_t)(user_data & ~(uint64_t)1u);
+#ifdef REACTOR_HAS_PBUF_RING
+                    bool has_buf = (cqe->flags & IORING_CQE_F_BUFFER) != 0;
+                    uint16_t bid =
+                        has_buf ? (uint16_t)(cqe->flags >> IORING_CQE_BUFFER_SHIFT) : 0;
+                    if (reactor->rx_pbuf_cb) {
+                        char *pbuf = has_buf ? reactor_pbuf_lookup(reactor, bid) : NULL;
+                        reactor->rx_pbuf_cb(conn, cqe->res, pbuf, bid, has_buf);
+                    } else if (reactor->rx_cb) {
+                        if (has_buf) cwist_reactor_rx_pbuf_return(reactor, bid);
+                        reactor->rx_cb(conn, cqe->res);
+                    } else if (has_buf) {
+                        cwist_reactor_rx_pbuf_return(reactor, bid);
                     }
+#else
+                    if (reactor->rx_pbuf_cb) {
+                        reactor->rx_pbuf_cb(conn, cqe->res, NULL, 0, false);
+                    } else if (reactor->rx_cb) {
+                        reactor->rx_cb(conn, cqe->res);
+                    }
+#endif
                 } else if (user_data & 2u) {
                     /* Multishot-accept slot (issue #406): cqe->res is the
                      * accepted fd, already CLOEXEC|NONBLOCK.  A completion
