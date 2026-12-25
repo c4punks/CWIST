@@ -48,6 +48,7 @@ static const char *TEST_KEY = "example/othello-web/server.key";
 
 #define IDLE_MS 1500
 #define GRACE_MS 200
+#define STREAM_MS 1000
 #define DEFER_BODY "deferred-h2-body"
 #define BIG_LEN 4000
 #define HANDLER_END_MS 500
@@ -653,12 +654,23 @@ static void test_http2_parked_session_expires_with_goaway(void) {
     h2_get(&a, 1, "/hello", false);
     assert(h2_read_response(&a, 1, &r) == 0 && !r.goaway);
 
+    /* Parked before the grace window of the first session starts, and for
+     * longer: it must not hold up the end of that window. */
     uint64_t t0 = now_ms();
+    usleep((IDLE_MS - 200) * 1000);
+    client_t b = client_open(app, true);
+    h2_start(&b);
+    h2_get(&b, 1, "/hello", false);
+    assert(h2_read_response(&b, 1, &r) == 0 && !r.goaway);
+
     assert(h2_read_response(&a, 99, &r) == 0 && r.goaway);
     assert(now_ms() - t0 >= IDLE_MS - 200);
+    t0 = now_ms();
     assert(wait_closed(&a, 3000));
+    assert(now_ms() - t0 < IDLE_MS / 2);
 
     client_close(&a);
+    client_close(&b);
     cwist_app_destroy(app);
     printf("Passed HTTP/2 parked session expiry.\n");
 }
@@ -1187,10 +1199,11 @@ static void test_http2_parked_sse_shutdown_grace(void) {
 }
 
 /* Streams the app never ends do not hold up the shutdown, also when there are
- * more of them than pool threads. */
+ * more of them than pool threads: the thread gives one of them the time after
+ * GOAWAY, not each of them in turn. */
 static void test_http2_parked_sse_shutdown_open_streams(void) {
     printf("Testing shutdown with open HTTP/2 SSE streams...\n");
-    enum { CONNS = 3 };
+    enum { CONNS = 10 };
     cwist_app *app = make_app(true);
     client_t c[CONNS];
     cwist_sse_stream_t *s[CONNS];
@@ -1202,7 +1215,9 @@ static void test_http2_parked_sse_shutdown_open_streams(void) {
         s[i] = h2_open_sse(&c[i], 1);
     }
     usleep(100 * 1000);
+    uint64_t t0 = now_ms();
     shutdown_pool(NULL);
+    assert(now_ms() - t0 < STREAM_MS + CONNS / 2 * GRACE_MS);
     for (int i = 0; i < CONNS; i++) {
         assert(h2_read_event(&c[i], 1, NULL, &seen) == 0 && seen.goaway && !seen.ended);
         assert(wait_closed(&c[i], 1000));
