@@ -194,11 +194,13 @@ static inline long h2_env_long(const char *env, long fallback, long min) {
  * the default; 0 disables both.
  */
 #define CWIST_HTTP2_YIELD_US_DEFAULT 250
-/* Longest wait, in milliseconds, of a session with open streams on a pool
+/* How long, in milliseconds, a session with open streams waits on a pool
  * thread before it looks for such connections again. Nothing else has to end
  * that wait while a route handler runs, or while SSE streams are quiet and the
- * session could not park. */
+ * session could not park. The wait doubles up to the maximum as long as the
+ * session keeps the thread. */
 #define H2_YIELD_CHECK_MS 10
+#define H2_YIELD_CHECK_MAX_MS 80
 /* These knobs are read once and cached. Several HTTPS pool threads may
  * read a cache at the same time, so it is atomic; every thread computes the
  * same value, so a relaxed race to fill it is harmless. */
@@ -5955,6 +5957,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
     bool resumed = st != NULL;
     /* Start of this thread's turn on the connection (see h2_yield_us). */
     uint64_t turn_start_us = h2_now_us();
+    uint64_t yield_check_ms = H2_YIELD_CHECK_MS;
     if (!st) {
         st = (h2_session *)cwist_alloc(sizeof(*st));
         if (!st) {
@@ -6183,7 +6186,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
              * sample may be all it has. */
             if (!hc->ping_outstanding) h2_send_ping(hc);
         } else if (hc->streams && !sent_goaway && conn->pool_handler && h2_yield_us() > 0) {
-            retry_ms = H2_YIELD_CHECK_MS;
+            retry_ms = yield_check_ms;
+            if (yield_check_ms < H2_YIELD_CHECK_MAX_MS) yield_check_ms *= 2;
         }
         uint64_t retry_deadline = retry_ms ? h2_now_ms() + retry_ms : 0;
         uint64_t wait_deadline = sent_goaway ? goaway_close_at : 0;
