@@ -110,7 +110,7 @@ int cwist_config_get_int(cwist_config *cfg, const char *key, int default_val);
 bool cwist_config_get_bool(cwist_config *cfg, const char *key, bool default_val);
 void cwist_config_set(cwist_config *cfg, const char *key, const char *value);
 ```
-`cwist_config_load_file()`은 `.env` 형식(`KEY=value`, 선택적 선행 `export `, 이스케이프 해석 없는 따옴표 값, 값 시작 또는 공백 뒤 `#` 주석)을 파싱합니다. 파일을 열 수 없으면 아무 항목도 적재하지 않고 넘어갑니다.
+`cwist_config_load_file()`은 `.env` 형식(`KEY=value`, 선택적 선행 `export `, 이스케이프 해석 없는 따옴표 값, 값 시작 또는 공백 뒤 `#` 주석)을 파싱합니다. 파일 맨 앞의 UTF-8 바이트 순서 표식(BOM)은 무시합니다. 파일을 열 수 없으면 아무 항목도 적재하지 않고 넘어갑니다.
 
 ## Big Dumb Reply (BDR) 응답 캐시
 
