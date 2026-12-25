@@ -85,6 +85,43 @@ typedef void (*cwist_rx_cb_t)(void *conn, int res);
  * worker reactor right after cwist_reactor_create). */
 void cwist_reactor_set_rx_cb(cwist_reactor_t *reactor, cwist_rx_cb_t cb);
 
+/* --- Pooled receive buffers (io_uring provided buffer rings, issue #1955) ---
+ * Each io_uring reactor registers a provided buffer ring
+ * (IORING_REGISTER_PBUF_RING, Linux 5.19+) of 4 KiB slots.  One-shot RECV
+ * SQEs armed with IOSQE_BUFFER_SELECT let the kernel pick a buffer only when
+ * bytes arrive, so idle keep-alive connections need no per-connection rbuf
+ * stash.  Each slot exposes CWIST_RX_PBUF_SIZE - 1 bytes to the kernel so the
+ * completion handler can NUL-terminate in place before parsing. */
+#define CWIST_RX_PBUF_SIZE 4096u
+
+/* True iff this reactor has an active io_uring provided buffer ring
+ * (Linux 5.19+, CWIST_RX_URING enabled, CWIST_RX_PBUF not "0"). */
+bool cwist_reactor_rx_pbuf_supported(const cwist_reactor_t *reactor);
+
+/* Completion handler for RX SQEs when pooled buffers are enabled.  If has_buf
+ * is true, buf points to a CWIST_RX_PBUF_SIZE-byte pool slot (bid) owned by
+ * the callback until it calls cwist_reactor_rx_pbuf_return(reactor, bid).
+ * Non-pooled RECV completions (if any) arrive with has_buf=false, buf=NULL. */
+typedef void (*cwist_rx_pbuf_cb_t)(void *conn, int res, char *buf, uint16_t bid, bool has_buf);
+
+void cwist_reactor_set_rx_pbuf_cb(cwist_reactor_t *reactor, cwist_rx_pbuf_cb_t cb);
+
+/* Arm one one-shot IORING_OP_RECV with IOSQE_BUFFER_SELECT on the reactor's
+ * provided buffer ring.  At most one buffer (CWIST_RX_PBUF_SIZE - 1 bytes)
+ * is consumed per arm, preserving the read-ahead bound.  Returns false when
+ * unsupported or on submission failure. */
+bool cwist_reactor_recv_pbuf_arm(cwist_reactor_t *reactor, int fd, void *conn, uint64_t *armed_ns);
+
+/* Return buffer @p bid back to the reactor's provided buffer ring.  Must be
+ * called on the reactor's run thread, at most once per completion that had
+ * has_buf=true. */
+void cwist_reactor_rx_pbuf_return(cwist_reactor_t *reactor, uint16_t bid);
+
+/* Grow the reactor's provided buffer ring by registering a larger buffer group
+ * (up to an internal cap) after -ENOBUFS.  Run thread only.  Returns true if a
+ * new group was registered. */
+bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor);
+
 /* Arm one IORING_OP_RECV on the reactor ring.  The SQE references
  * [buf, buf+len) and must stay valid until the completion arrives, so the
  * caller must not move or consume that buffer while the SQE is in flight.
@@ -149,6 +186,32 @@ typedef void (*cwist_rx_cb_t)(void *conn, int res);
 static inline void cwist_reactor_set_rx_cb(cwist_reactor_t *reactor, cwist_rx_cb_t cb) {
     (void)reactor;
     (void)cb;
+}
+#define CWIST_RX_PBUF_SIZE 4096u
+static inline bool cwist_reactor_rx_pbuf_supported(const cwist_reactor_t *reactor) {
+    (void)reactor;
+    return false;
+}
+typedef void (*cwist_rx_pbuf_cb_t)(void *conn, int res, char *buf, uint16_t bid, bool has_buf);
+static inline void cwist_reactor_set_rx_pbuf_cb(cwist_reactor_t *reactor, cwist_rx_pbuf_cb_t cb) {
+    (void)reactor;
+    (void)cb;
+}
+static inline bool cwist_reactor_recv_pbuf_arm(cwist_reactor_t *reactor, int fd, void *conn,
+                                               uint64_t *armed_ns) {
+    (void)reactor;
+    (void)fd;
+    (void)conn;
+    (void)armed_ns;
+    return false;
+}
+static inline void cwist_reactor_rx_pbuf_return(cwist_reactor_t *reactor, uint16_t bid) {
+    (void)reactor;
+    (void)bid;
+}
+static inline bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor) {
+    (void)reactor;
+    return false;
 }
 static inline bool cwist_reactor_recv_arm(cwist_reactor_t *reactor, int fd, void *buf, unsigned len,
                                           void *conn, uint64_t *armed_ns) {
