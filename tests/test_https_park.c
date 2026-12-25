@@ -468,7 +468,8 @@ static void sse_expect_dead(cwist_sse_stream_t *s) {
     cwist_sse_stream_close(s);
 }
 
-/* A new connection gets an answer although the others are still open. */
+/* A new connection gets an answer although the others are still open: a thread
+ * that serves one of those is not free before the idle timeout. */
 static void expect_new_connection_served(cwist_app *app) {
     h2_resp_t r;
     uint64_t t0 = now_ms();
@@ -476,7 +477,7 @@ static void expect_new_connection_served(cwist_app *app) {
     h2_start(&c);
     h2_get(&c, 1, "/hello", false);
     assert(h2_read_response(&c, 1, &r) == 0 && !r.goaway && r.data_len == 5);
-    assert(now_ms() - t0 < IDLE_MS / 2);
+    assert(now_ms() - t0 < IDLE_MS);
     client_close(&c);
 }
 
