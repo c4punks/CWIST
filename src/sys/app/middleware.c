@@ -246,6 +246,11 @@ static const char *access_log_request_id(cwist_http_request *req, cwist_http_res
 
 /**
  * @brief Render response status code and body size as strings for access logs.
+ *
+ * The size is that of the body the server sends: none for HEAD and for a
+ * status that forbids content, otherwise the file stream, pointer body or
+ * string body, in the order the serializers check them (#1978).
+ * @param req Request being answered.
  * @param res Outgoing HTTP response.
  * @param unknown Placeholder written to both outputs when @p res is deferred
  *        and its status/size cannot be read safely.
@@ -254,16 +259,25 @@ static const char *access_log_request_id(cwist_http_request *req, cwist_http_res
  * @param bytes Output buffer for the response body size.
  * @param bytes_len Size of @p bytes in bytes.
  */
-static void access_log_status_bytes(const cwist_http_response *res, const char *unknown,
-                                    char *status, size_t status_len, char *bytes,
-                                    size_t bytes_len) {
+static void access_log_status_bytes(const cwist_http_request *req, const cwist_http_response *res,
+                                    const char *unknown, char *status, size_t status_len,
+                                    char *bytes, size_t bytes_len) {
     if (cwist_async_res_deferred(res)) {
         snprintf(status, status_len, "%s", unknown);
         snprintf(bytes, bytes_len, "%s", unknown);
         return;
     }
     snprintf(status, status_len, "%d", (int)res->status_code);
-    snprintf(bytes, bytes_len, "%zu", res->body ? res->body->size : (size_t)0);
+    size_t size = 0;
+    if (req->method != CWIST_HTTP_HEAD && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
+        if (res->use_file_stream)
+            size = res->file_stream_len;
+        else if (res->is_ptr_body)
+            size = res->ptr_body_len;
+        else if (res->body)
+            size = res->body->size;
+    }
+    snprintf(bytes, bytes_len, "%zu", size);
 }
 
 /**
@@ -288,7 +302,7 @@ static void cwist_mw_access_log_common_handler(cwist_http_request *req, cwist_ht
     format_clf_time(time_buf, sizeof(time_buf), &end);
 
     char status[16], res_bytes[32];
-    access_log_status_bytes(res, "-", status, sizeof(status), res_bytes, sizeof(res_bytes));
+    access_log_status_bytes(req, res, "-", status, sizeof(status), res_bytes, sizeof(res_bytes));
 
     char *rid_text = access_log_escape(rid, false);
     char *path = access_log_escape(req->path ? req->path->data : "-", false);
@@ -329,7 +343,7 @@ static void cwist_mw_access_log_combined_handler(cwist_http_request *req, cwist_
     const char *referer = cwist_http_header_get(req->headers, "Referer");
     const char *user_agent = cwist_http_header_get(req->headers, "User-Agent");
     char status[16], res_bytes[32];
-    access_log_status_bytes(res, "-", status, sizeof(status), res_bytes, sizeof(res_bytes));
+    access_log_status_bytes(req, res, "-", status, sizeof(status), res_bytes, sizeof(res_bytes));
 
     char *rid_text = access_log_escape(rid, false);
     char *path = access_log_escape(req->path ? req->path->data : "-", false);
@@ -380,7 +394,8 @@ static void cwist_mw_access_log_json_handler(cwist_http_request *req, cwist_http
 
     size_t req_bytes = req->body ? req->body->size : 0;
     char status[16], res_bytes[32];
-    access_log_status_bytes(res, "null", status, sizeof(status), res_bytes, sizeof(res_bytes));
+    access_log_status_bytes(req, res, "null", status, sizeof(status), res_bytes,
+                            sizeof(res_bytes));
 
     char *rid_text = access_log_escape(rid, true);
     char *path = access_log_escape(req->path ? req->path->data : "-", true);
