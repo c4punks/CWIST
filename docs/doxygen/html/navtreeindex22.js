@@ -1,5 +1,7 @@
 var NAVTREEINDEX22 =
 {
+"dc/d88/structcwist__webrtc__ctx.html#a69cad689bf775a6abaddf25849ff79d4":[127,0,109,37],
+"dc/d88/structcwist__webrtc__ctx.html#a70327a24b129b0c9e92a89c07bcd4bb8":[127,0,109,17],
 "dc/d88/structcwist__webrtc__ctx.html#a7505fb83addbb4fe9caed0c6525a7fb2":[127,0,109,6],
 "dc/d88/structcwist__webrtc__ctx.html#a798ae2df50f26b6b143c18df8ab283a4":[127,0,109,40],
 "dc/d88/structcwist__webrtc__ctx.html#a838915c3f612e872017677d8833adfc4":[127,0,109,9],
@@ -247,7 +249,5 @@ var NAVTREEINDEX22 =
 "dc/dfe/nuke__db_8h.html#a982b6bdce12a61137756a8620f5592df":[128,0,1,0,0,1,2,9],
 "dc/dfe/nuke__db_8h.html#aac40c64453ec3dc134626772b228c321":[128,0,1,0,0,1,2,7],
 "dc/dfe/nuke__db_8h.html#ab0eb0dba287b8a1f66ca04f2c497c526":[128,0,1,0,0,1,2,11],
-"dc/dfe/nuke__db_8h.html#ac17144aee58fd5597d139133eafdc1e5":[128,0,1,0,0,1,2,3],
-"dc/dfe/nuke__db_8h.html#aed0d347c76753b520373e20ad3905ac1":[128,0,1,0,0,1,2,10],
-"dc/dfe/nuke__db_8h_source.html":[128,0,1,0,0,1,2]
+"dc/dfe/nuke__db_8h.html#ac17144aee58fd5597d139133eafdc1e5":[128,0,1,0,0,1,2,3]
 };

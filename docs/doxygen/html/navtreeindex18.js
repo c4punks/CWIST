@@ -1,5 +1,7 @@
 var NAVTREEINDEX18 =
 {
+"da/d58/deprecated.html":[126],
+"da/d65/structcwist__grpc__client__options.html":[127,0,28],
 "da/d65/structcwist__grpc__client__options.html#a04b2c0e299109ff5c96b01338cbd57c7":[127,0,28,3],
 "da/d65/structcwist__grpc__client__options.html#a08c5ee6fbb1a23c063da80e61b02a1bd":[127,0,28,0],
 "da/d65/structcwist__grpc__client__options.html#a0bd122d07a2a1d51ed938d9e76490ae0":[127,0,28,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX18 =
 "da/dc7/net_2graphql_2graphql__ws_8h.html#add137bbd8e154c3c007cfb8d2cbca0d5":[128,0,1,0,2,1,1,7],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#ae5c0c9c88ab2c2c0ae6b1cb7a7cdbcfc":[128,0,1,0,2,1,1,14],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#aff69f58e0ca64106d16fbbc62218edc9":[128,0,1,0,2,1,1,18],
-"da/dc7/net_2graphql_2graphql__ws_8h_source.html":[128,0,1,0,2,1,1],
-"da/dca/md_docs_2REFERENCE.html":[113],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md1378":[113,0]
+"da/dc7/net_2graphql_2graphql__ws_8h_source.html":[128,0,1,0,2,1,1]
 };

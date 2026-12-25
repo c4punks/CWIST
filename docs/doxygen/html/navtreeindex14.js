@@ -1,5 +1,7 @@
 var NAVTREEINDEX14 =
 {
+"d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1056":[70,4],
+"d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1057":[70,4,0],
 "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1058":[70,5],
 "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1059":[70,5,0],
 "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1060":[70,5,1],
@@ -247,7 +249,5 @@ var NAVTREEINDEX14 =
 "d8/deb/md_docs_2api_2json.html#autotoc_md281":[12,1,4],
 "d8/deb/md_docs_2api_2json.html#autotoc_md282":[12,1,5],
 "d8/deb/md_docs_2api_2json.html#autotoc_md283":[12,1,6],
-"d8/deb/md_docs_2api_2json.html#autotoc_md284":[12,1,7],
-"d8/deb/md_docs_2api_2json.html#autotoc_md285":[12,1,8],
-"d8/deb/md_docs_2api_2json.html#autotoc_md286":[12,1,9]
+"d8/deb/md_docs_2api_2json.html#autotoc_md284":[12,1,7]
 };
