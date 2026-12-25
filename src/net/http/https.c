@@ -10,6 +10,7 @@
 #include "../../core/utils/buffer.h"
 #include "../../core/mem/gc_internal.h"
 #include "tls_chain.h"
+#include "tls_ech.h"
 #include "async_internal.h"
 #include "http_header_internal.h"
 #include "simd_parser.h"
@@ -1718,6 +1719,9 @@ typedef struct cwist_https_context_ext {
     bool client_verify_enabled;
     uint8_t *ocsp_der;
     size_t ocsp_len;
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+    SSL_ECH_KEYS *ech_keys; /* own reference; NULL until cwist_app_use_ech() */
+#endif
 } cwist_https_context_ext;
 
 static cwist_https_context_ext *cwist_https_ext(cwist_https_context *ctx) {
@@ -2146,7 +2150,8 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
  * established (or handshaking) on the old SSL_CTX keep it alive through
  * BoringSSL's reference counting and finish on the old certificate; new
  * handshakes use the new one. The shared session-ticket key ring, SNI
- * callback, mTLS client CA, and OCSP stapled response are carried over.
+ * callback, mTLS client CA, OCSP stapled response, and ECH keys are carried
+ * over.
  */
 static pthread_mutex_t g_https_reload_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -2213,6 +2218,16 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
 #ifndef CWIST_TLS_MBEDTLS
         if (ext->ocsp_der && ext->ocsp_len > 0) {
             (void)SSL_CTX_set_ocsp_response(new_ctx, ext->ocsp_der, ext->ocsp_len);
+        }
+#endif
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+        /* Clients that hold the published ECHConfig fail the handshake against
+         * a context without its keys, so keep serving the old one instead. */
+        if (ext->ech_keys && SSL_CTX_set1_ech_keys(new_ctx, ext->ech_keys) != 1) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            pthread_mutex_unlock(&g_https_reload_lock);
+            SSL_CTX_free(new_ctx);
+            return make_ssl_error("Unable to carry over ECH keys");
         }
 #endif
     }
@@ -2432,6 +2447,26 @@ cwist_error_t cwist_https_set_ocsp_response(cwist_https_context *ctx, const uint
 #endif
 }
 
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+bool cwist_https_set_ech_keys(cwist_https_context *ctx, SSL_ECH_KEYS *keys) {
+    cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    if (!ext || !keys) return false;
+
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
+    if (!ctx->ctx || SSL_CTX_set1_ech_keys(ctx->ctx, keys) != 1) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        return false;
+    }
+    SSL_ECH_KEYS *old_keys = ext->ech_keys;
+    SSL_ECH_KEYS_up_ref(keys);
+    ext->ech_keys = keys;
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+
+    SSL_ECH_KEYS_free(old_keys);
+    return true;
+}
+#endif
+
 cwist_error_t cwist_https_set_ticket_rotation_sec(cwist_https_context *ctx,
                                                   uint64_t interval_sec) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
@@ -2513,6 +2548,10 @@ void cwist_https_destroy_context(cwist_https_context *ctx) {
             cwist_free(ext->ocsp_der);
             ext->ocsp_der = NULL;
             ext->ocsp_len = 0;
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+            SSL_ECH_KEYS_free(ext->ech_keys);
+            ext->ech_keys = NULL;
+#endif
             ext->magic = 0;
         }
         if (ctx->ctx) {
