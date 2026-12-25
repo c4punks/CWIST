@@ -771,42 +771,69 @@ static void test_http2_idle_sse_streams_send_no_pings(void) {
 
 /* A burst of events larger than the send pacing lets through at once, because
  * the first PING answer was slow: the session must come back for the rest
- * although neither the client nor the app sends anything more, and it must
- * measure the round trip again. */
+ * although the app sends nothing more, and it must measure the round trip
+ * again.
+ *
+ * The pacing budget also grows while the server makes frames, so a slow build
+ * may send a burst without a wait, and then it owes no PING. The client finds
+ * out with a PING of its own, sent once the whole burst is queued: the server
+ * reads it only when it cannot send, so an answer before the end of the burst
+ * shows that it had to wait. */
 static void test_http2_sse_burst_is_paced_to_the_end(void) {
     printf("Testing HTTP/2 SSE burst...\n");
-    enum { EVENTS = 60, EVENT_LEN = 60000 };
-    static const unsigned char stream_window[15] = {0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0x3f, 0, 0};
+    enum { BURSTS = 3, EVENTS = 4, TEXT_LEN = 900000 };
+    const size_t burst_len = EVENTS * (6 + TEXT_LEN + 2); /* "data: ", text, "\n\n" */
+    static const unsigned char stream_window[13] = {0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0x3f, 0, 0};
     static const unsigned char conn_window[13] = {0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0x3f, 0, 0};
+    static const unsigned char client_ping[17] = {0, 0, 8, 6};
     cwist_app *app = make_app(true);
     unsigned char f[9 + 16384];
     client_t a = client_open(app, true);
     h2_start(&a);
-    ssl_write_all(a.ssl, stream_window, sizeof(stream_window));
-    ssl_write_all(a.ssl, conn_window, sizeof(conn_window));
     g_ping_answer_delay_ms = 500;
     h2_get(&a, 1, "/sse", false);
     cwist_sse_stream_t *s = sse_take();
-    uint64_t end = now_ms() + 700;
-    while (now_ms() < end) (void)h2_next_frame(&a, f);
-    assert(g_ping_answer_delay_ms == 0);
-
-    char *event = malloc(EVENT_LEN + 1);
-    assert(event != NULL);
-    memset(event, 'x', EVENT_LEN);
-    event[EVENT_LEN] = '\0';
-    for (int i = 0; i < EVENTS; i++) assert(sse_send(s, event));
-    free(event);
-    size_t got = 0;
-    int pings = 0;
-    uint64_t deadline = now_ms() + IDLE_MS - 300; /* the idle expiry resumes it too */
-    while (got < (size_t)EVENTS * EVENT_LEN) {
-        assert(now_ms() < deadline);
-        int len = h2_next_frame(&a, f);
-        if (len > 0 && f[3] == 0x0) got += (size_t)len;
-        if (len > 0 && f[3] == 0x6) pings++;
+    /* The first event must not count as a part of the burst, and the server
+     * needs a moment to use the answer. */
+    bool event = false;
+    uint64_t end = now_ms() + 3000;
+    while (now_ms() < end) {
+        if (h2_next_frame(&a, f) < 0 || f[3] != 0x0) continue;
+        event = true;
+        end = now_ms() + 200;
     }
-    assert(pings > 0);
+    assert(event && g_ping_answer_delay_ms == 0);
+
+    char *text = malloc(TEXT_LEN + 1);
+    assert(text != NULL);
+    memset(text, 'x', TEXT_LEN);
+    text[TEXT_LEN] = '\0';
+    int pings = 0;
+    for (int i = 0; i < BURSTS && pings == 0; i++) {
+        size_t got = 0;
+        bool asked = false, answered = false, waited = false;
+        ssl_write_all(a.ssl, stream_window, sizeof(stream_window));
+        ssl_write_all(a.ssl, conn_window, sizeof(conn_window));
+        for (int e = 0; e < EVENTS; e++) assert(sse_send(s, text));
+        uint64_t deadline = now_ms() + IDLE_MS - 300; /* the idle expiry resumes it too */
+        while (got < burst_len || !answered) {
+            assert(now_ms() < deadline);
+            int len = h2_next_frame(&a, f);
+            if (len > 0 && f[3] == 0x0) {
+                got += (size_t)len;
+                if (!asked) ssl_write_all(a.ssl, client_ping, sizeof(client_ping));
+                asked = true;
+            } else if (len > 0 && f[3] == 0x6 && (f[4] & 0x1)) {
+                answered = true;
+                waited = got < burst_len;
+            } else if (len > 0 && f[3] == 0x6) {
+                pings++;
+            }
+        }
+        assert(got == burst_len);
+        assert(pings > 0 || !waited);
+    }
+    free(text);
 
     cwist_sse_stream_close(s);
     client_close(&a);
