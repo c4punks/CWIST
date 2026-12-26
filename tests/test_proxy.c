@@ -52,6 +52,9 @@
 #define TLS_TUNNEL_PORT 19980  /* https/1.1 front for wss:// and TLS CONNECT passthrough */
 
 #define DROP_UP_PORT 19981     /* upstream that reads a request, then closes unanswered */
+#define SIZE_PROXY_PORT 19986  /* single-worker front with an 8-byte response limit */
+#define SIZE_UP_A_PORT 19987   /* counting upstream whose answers exceed that limit */
+#define SIZE_UP_B_PORT 19988   /* counting upstream that never exceeds it */
 
 static char g_cert[256];
 static char g_key[256];
@@ -408,6 +411,71 @@ static void run_drop_upstream(void) {
         }
         close(fd);
     }
+}
+
+/* Raw upstream @p name. Only "A" answers over the 8-byte limit of
+ * run_size_proxy(), in the way the path asks for; every other answer is the
+ * name. "/hits" returns how many requests came before it. */
+static void serve_size_upstream(int port, const char *name) {
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons((unsigned short)port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(ls, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(ls, 16) != 0) _exit(3);
+    int hits = 0;
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) continue;
+        char req[4096], out[8192];
+        size_t used = 0;
+        ssize_t n;
+        req[0] = '\0';
+        while (used < sizeof(req) - 1 && !strstr(req, "\r\n\r\n") &&
+               (n = read(fd, req + used, sizeof(req) - 1 - used)) > 0) {
+            used += (size_t)n;
+            req[used] = '\0';
+        }
+        if (used == 0) { /* a wait_port() probe */
+            close(fd);
+            continue;
+        }
+        bool over = name[0] == 'A';
+        int len = snprintf(out, sizeof(out), "HTTP/1.1 200 OK\r\nConnection: close\r\n");
+        if (strncmp(req, "GET /hits ", 10) == 0) {
+            len += snprintf(out + len, sizeof(out) - (size_t)len, "\r\nhits=%d", hits);
+        } else {
+            hits++;
+            if (over && strstr(req, "/length ")) {
+                len += snprintf(out + len, sizeof(out) - (size_t)len,
+                                "Content-Length: 9\r\n\r\n123456789");
+            } else if (over && strstr(req, "/chunked ")) {
+                len += snprintf(out + len, sizeof(out) - (size_t)len,
+                                "Transfer-Encoding: chunked\r\n\r\n9\r\n123456789\r\n0\r\n\r\n");
+            } else if (over && strstr(req, "/headers ")) {
+                for (int i = 0; i < 201; i++)
+                    len += snprintf(out + len, sizeof(out) - (size_t)len, "X-Filler-%d: v\r\n", i);
+                len += snprintf(out + len, sizeof(out) - (size_t)len, "Content-Length: 0\r\n\r\n");
+            } else {
+                len += snprintf(out + len, sizeof(out) - (size_t)len, "Content-Length: 1\r\n\r\n%s",
+                                name);
+            }
+        }
+        n = write(fd, out, (size_t)len);
+        (void)n;
+        close(fd);
+    }
+}
+
+static void run_size_upstream_a(void) {
+    serve_size_upstream(SIZE_UP_A_PORT, "A");
+}
+
+static void run_size_upstream_b(void) {
+    serve_size_upstream(SIZE_UP_B_PORT, "B");
 }
 
 static bool upstream_options_only(cwist_app *app, cwist_http_request *req) {
@@ -806,6 +874,22 @@ static void run_single_port_proxy(void) {
     cwist_proxy_route_add_upstream("http://front.test:19962", "/refused-post",
                                    "http://127.0.0.1:19961", "/v1", 1);
     cwist_proxy.max_response_bytes = 100000;
+    cwist_proxy.workers = 2;
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
+/* One worker process, because the rotation and the peer health are kept per
+ * worker, and one route per case, so that each case starts at peer A. */
+static void run_size_proxy(void) {
+    setenv("CWIST_WORKERS", "1", 1);
+    static const char *const routes[] = {"/length", "/chunked", "/headers", "/stream"};
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        cwist_proxy_route_add_upstream("http://size.test:19986", routes[i],
+                                       "http://127.0.0.1:19987", "/", 1);
+        cwist_proxy_route_add_upstream("http://size.test:19986", routes[i],
+                                       "http://127.0.0.1:19988", "/", 1);
+    }
+    cwist_proxy.max_response_bytes = 8;
     cwist_proxy.workers = 2;
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
@@ -1781,6 +1865,61 @@ static void test_failover_does_not_replay(void) {
     }
 }
 
+static int size_upstream_hits(int port) {
+    char *r = exchange(port, "GET /hits HTTP/1.1\r\nHost: up\r\nConnection: close\r\n\r\n");
+    const char *h = r ? strstr(r, "hits=") : NULL;
+    int hits = h ? atoi(h + 5) : -1;
+    free(r);
+    return hits;
+}
+
+/* An answer over the proxy's own size limit comes from a working peer: the
+ * request must not go to another peer, and the peer must stay in rotation. */
+static void test_size_limit_keeps_peer(void) {
+    printf("response over the size limit and passive failover\n");
+    static const struct {
+        const char *route, *kind, *version, *msg;
+        bool started; /* the answer streams, so 200 is out before the limit hits */
+    } cases[] = {
+        {"/length", "length", "1.1", "Content-Length over the limit", false},
+        {"/chunked", "chunked", "1.0", "buffered chunked body over the limit", false},
+        {"/headers", "headers", "1.1", "too many header fields", false},
+        {"/stream", "chunked", "1.1", "streamed chunked body over the limit", true},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char req[256], msg[160];
+        int hits_a = size_upstream_hits(SIZE_UP_A_PORT);
+        int hits_b = size_upstream_hits(SIZE_UP_B_PORT);
+        snprintf(req, sizeof(req),
+                 "GET %s/%s HTTP/%s\r\nHost: size.test:19986\r\nConnection: close\r\n\r\n",
+                 cases[i].route, cases[i].kind, cases[i].version);
+        char *r = exchange(SIZE_PROXY_PORT, req);
+        snprintf(msg, sizeof(msg), "%s: %s", cases[i].msg,
+                 cases[i].started ? "the stream is cut off" : "502");
+        CHECK(cases[i].started ? status_is(r, 200) && !has(r, "\r\n0\r\n\r\n")
+                               : r && strstr(r, " 502 ") == r + 8,
+              msg);
+        free(r);
+        snprintf(msg, sizeof(msg), "%s: no second request", cases[i].msg);
+        CHECK(hits_a >= 0 && size_upstream_hits(SIZE_UP_A_PORT) == hits_a + 1 && hits_b >= 0 &&
+                  size_upstream_hits(SIZE_UP_B_PORT) == hits_b,
+              msg);
+
+        char order[5] = "";
+        for (int j = 0; j < 4; j++) {
+            snprintf(req, sizeof(req),
+                     "GET %s/who HTTP/1.1\r\nHost: size.test:19986\r\nConnection: close\r\n\r\n",
+                     cases[i].route);
+            r = exchange(SIZE_PROXY_PORT, req);
+            const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+            order[j] = body && body[4] ? body[4] : '?';
+            free(r);
+        }
+        snprintf(msg, sizeof(msg), "%s: both peers stay in rotation (%s)", cases[i].msg, order);
+        CHECK(strcmp(order, "BABA") == 0, msg);
+    }
+}
+
 static void test_h2_upstream(void) {
     printf("HTTP/2 upstream negotiation\n");
     char *b = NULL;
@@ -1918,6 +2057,9 @@ int main(void) {
 
     pid_t up = spawn(run_upstream);
     pid_t dropu = spawn(run_drop_upstream);
+    pid_t szua = spawn(run_size_upstream_a);
+    pid_t szub = spawn(run_size_upstream_b);
+    pid_t szpx = spawn(run_size_proxy);
     pid_t px = spawn(run_single_port_proxy);
     pid_t mp = spawn(run_multiport_proxy);
     pid_t wsu = spawn(run_ws_upstream);
@@ -1941,13 +2083,15 @@ int main(void) {
         wait_port(WS_PROXY_PORT) != 0 || wait_port(WS_PRESERVE_PROXY_PORT) != 0 ||
         wait_port(LIMIT_PROXY_PORT) != 0 || wait_port(WS_STRICT_UP_PORT) != 0 ||
         wait_port(SLOW_WS_UP_PORT) != 0 || wait_port(DEFER_PROXY_PORT) != 0 ||
-        wait_port(DROP_UP_PORT) != 0) {
+        wait_port(DROP_UP_PORT) != 0 || wait_port(SIZE_UP_A_PORT) != 0 ||
+        wait_port(SIZE_UP_B_PORT) != 0 || wait_port(SIZE_PROXY_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
         test_end_to_end();
         test_lb_and_failover();
         test_failover_does_not_replay();
+        test_size_limit_keeps_peer();
         test_tls_levels();
         test_h2_upstream();
         test_h3_front();
@@ -1972,6 +2116,9 @@ int main(void) {
     stop_group(wss);
     stop_group(wsu);
     stop_group(px);
+    stop_group(szpx);
+    stop_group(szub);
+    stop_group(szua);
     stop_group(dropu);
     stop_group(mp);
     stop_group(up);
