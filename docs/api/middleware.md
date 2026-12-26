@@ -23,6 +23,7 @@ cwist_app_use(app, cwist_mw_request_id(NULL));
 
 ### Access Log Middleware
 Logs request details (method, path, status, latency) to stdout.
+The logged size is the size of the response body, including static files and pointer bodies. It is 0 when no body is sent, as for `HEAD` requests and `304` responses.
 For a response deferred with `cwist_async_defer()` the status and size are not known when the chain returns; they are logged as `-` (`null` in the JSON format).
 ```c
 cwist_app_use(app, cwist_mw_access_log(CWIST_LOG_COMBINED));
