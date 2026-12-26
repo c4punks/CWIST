@@ -1111,6 +1111,46 @@ static bool ech_handshake_accepted(cwist_https_context *ctx, const uint8_t *ech_
 }
 #endif
 
+static bool mtls_handshake_ok(cwist_https_context *ctx, const char *sni_host,
+                              const char *cli_crt, const char *cli_key) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    alpn_server_ctx srv = {.fd = sv[0], .ctx = ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE,
+                           .result = make_error(CWIST_ERR_INT16)};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+    SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+    assert(cctx != NULL);
+    SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+    if (cli_crt && cli_key) {
+        assert(SSL_CTX_use_certificate_chain_file(cctx, cli_crt) == 1);
+        assert(SSL_CTX_use_PrivateKey_file(cctx, cli_key, SSL_FILETYPE_PEM) == 1);
+    }
+    SSL *cli = SSL_new(cctx);
+    assert(cli != NULL);
+    if (sni_host) {
+        assert(SSL_set_tlsext_host_name(cli, sni_host) == 1);
+    }
+    assert(SSL_set_fd(cli, sv[1]) == 1);
+    int c_rc = SSL_connect(cli);
+    if (c_rc == 1) {
+        /* In TLS 1.3 the client may see connect succeed before the server's
+         * certificate alert arrives; read once to flush it. */
+        char tmp[16];
+        (void)SSL_read(cli, tmp, sizeof(tmp));
+        SSL_shutdown(cli);
+    }
+    SSL_free(cli);
+    SSL_CTX_free(cctx);
+    close(sv[1]);
+    pthread_join(tid, NULL);
+
+    bool ok = cwist_error_is_ok(&srv.result);
+    if (!ok) cwist_error_dispose(&srv.result);
+    return ok;
+}
+
 static void test_https_sni_mtls_ocsp_stek_ech(void) {
     printf("Testing HTTPS SNI, mTLS, OCSP stapling, STEK rotation, and ECH...\n");
 
@@ -1470,6 +1510,81 @@ static void test_https_sni_mtls_ocsp_stek_ech(void) {
             assert(cwist_error_is_ok(&srv.result));
 
             cwist_https_destroy_context(mtls_ctx);
+        }
+
+        /* Client CA rotation must atomically replace (not append) the CA store
+         * on both the main SSL_CTX and all SNI SSL_CTXs, and leave all live
+         * contexts untouched on failure (#1987). */
+        {
+            char ca2_crt[PATH_MAX], ca2_key[PATH_MAX];
+            char cli2_crt[PATH_MAX], cli2_key[PATH_MAX], cli2_csr[PATH_MAX];
+            char tmp_sni_crt[PATH_MAX], tmp_sni_key[PATH_MAX];
+            snprintf(ca2_crt, sizeof(ca2_crt), "%s/ca2.crt", dir);
+            snprintf(ca2_key, sizeof(ca2_key), "%s/ca2.key", dir);
+            snprintf(cli2_crt, sizeof(cli2_crt), "%s/client2.crt", dir);
+            snprintf(cli2_key, sizeof(cli2_key), "%s/client2.key", dir);
+            snprintf(cli2_csr, sizeof(cli2_csr), "%s/client2.csr", dir);
+            snprintf(tmp_sni_crt, sizeof(tmp_sni_crt), "%s/tmp_sni.crt", dir);
+            snprintf(tmp_sni_key, sizeof(tmp_sni_key), "%s/tmp_sni.key", dir);
+
+            snprintf(cmd, sizeof(cmd),
+                     "openssl req -x509 -newkey rsa:2048 -nodes -keyout %s -out %s -days 1 -subj /CN=CWIST-Client-CA-2 -addext basicConstraints=critical,CA:TRUE >/dev/null 2>&1",
+                     ca2_key, ca2_crt);
+            assert(system(cmd) == 0);
+            snprintf(cmd, sizeof(cmd),
+                     "openssl req -newkey rsa:2048 -nodes -keyout %s -out %s -subj /CN=cwist-client-2 >/dev/null 2>&1 && "
+                     "openssl x509 -req -in %s -CA %s -CAkey %s -CAcreateserial -out %s -days 1 >/dev/null 2>&1",
+                     cli2_key, cli2_csr, cli2_csr, ca2_crt, ca2_key, cli2_crt);
+            assert(system(cmd) == 0);
+            snprintf(cmd, sizeof(cmd),
+                     "openssl req -x509 -newkey rsa:2048 -nodes -keyout %s -out %s -days 1 -subj /CN=broken.example.test >/dev/null 2>&1",
+                     tmp_sni_key, tmp_sni_crt);
+            assert(system(cmd) == 0);
+
+            cwist_https_context *rot_ctx = NULL;
+            err = cwist_https_init_context(&rot_ctx, TEST_CERT, TEST_KEY);
+            assert(cwist_error_is_ok(&err));
+            err = cwist_https_add_sni_cert(rot_ctx, "sni.example.test", sni_crt, sni_key);
+            assert(cwist_error_is_ok(&err));
+
+            /* Install CA1 */
+            err = cwist_https_set_client_ca(rot_ctx, ca_crt, true);
+            assert(cwist_error_is_ok(&err));
+            assert(mtls_handshake_ok(rot_ctx, NULL, cli_crt, cli_key));
+            assert(!mtls_handshake_ok(rot_ctx, NULL, cli2_crt, cli2_key));
+            assert(mtls_handshake_ok(rot_ctx, "sni.example.test", cli_crt, cli_key));
+            assert(!mtls_handshake_ok(rot_ctx, "sni.example.test", cli2_crt, cli2_key));
+
+            /* Failed rotation to nonexistent CA leaves CA1 active on main & SNI */
+            err = cwist_https_set_client_ca(rot_ctx, "/nonexistent/ca2.pem", true);
+            assert(!cwist_error_is_ok(&err));
+            cwist_error_dispose(&err);
+            assert(mtls_handshake_ok(rot_ctx, NULL, cli_crt, cli_key));
+            assert(!mtls_handshake_ok(rot_ctx, NULL, cli2_crt, cli2_key));
+            assert(mtls_handshake_ok(rot_ctx, "sni.example.test", cli_crt, cli_key));
+            assert(!mtls_handshake_ok(rot_ctx, "sni.example.test", cli2_crt, cli2_key));
+
+            /* Rotate to CA2: old CA1 must be rejected, new CA2 accepted (main & SNI) */
+            err = cwist_https_set_client_ca(rot_ctx, ca2_crt, true);
+            assert(cwist_error_is_ok(&err));
+            assert(!mtls_handshake_ok(rot_ctx, NULL, cli_crt, cli_key));
+            assert(mtls_handshake_ok(rot_ctx, NULL, cli2_crt, cli2_key));
+            assert(!mtls_handshake_ok(rot_ctx, "sni.example.test", cli_crt, cli_key));
+            assert(mtls_handshake_ok(rot_ctx, "sni.example.test", cli2_crt, cli2_key));
+
+            /* Failed SNI rebuild must propagate error and leave CA2 active everywhere */
+            err = cwist_https_add_sni_cert(rot_ctx, "broken.example.test", tmp_sni_crt, tmp_sni_key);
+            assert(cwist_error_is_ok(&err));
+            assert(unlink(tmp_sni_key) == 0);
+            err = cwist_https_set_client_ca(rot_ctx, ca_crt, true);
+            assert(!cwist_error_is_ok(&err));
+            cwist_error_dispose(&err);
+            assert(!mtls_handshake_ok(rot_ctx, NULL, cli_crt, cli_key));
+            assert(mtls_handshake_ok(rot_ctx, NULL, cli2_crt, cli2_key));
+            assert(!mtls_handshake_ok(rot_ctx, "sni.example.test", cli_crt, cli_key));
+            assert(mtls_handshake_ok(rot_ctx, "sni.example.test", cli2_crt, cli2_key));
+
+            cwist_https_destroy_context(rot_ctx);
         }
 
 #ifndef CWIST_TLS_MBEDTLS
