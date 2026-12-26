@@ -110,7 +110,7 @@ int cwist_config_get_int(cwist_config *cfg, const char *key, int default_val);
 bool cwist_config_get_bool(cwist_config *cfg, const char *key, bool default_val);
 void cwist_config_set(cwist_config *cfg, const char *key, const char *value);
 ```
-`cwist_config_load_file()` parses `.env` files (`KEY=value`, optional leading `export `, quoted values without escape processing, `#` comments at start of value or after whitespace). Unreadable files are ignored without error.
+`cwist_config_load_file()` parses `.env` files (`KEY=value`, optional leading `export `, quoted values without escape processing, `#` comments at start of value or after whitespace). A UTF-8 byte order mark at the start of the file is ignored. Unreadable files are ignored without error.
 
 ## Big Dumb Reply (BDR) Response Cache
 

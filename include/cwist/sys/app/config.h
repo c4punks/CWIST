@@ -52,8 +52,8 @@ void cwist_config_load_env(cwist_config *cfg, const char *prefix);
  * with a single or double quote ends at the matching quote and is taken as
  * is, without escape processing. In an unquoted value, '#' at its start or
  * after a space or tab starts a comment (`PORT=8080 # dev` is "8080"), while
- * '#' inside a word is kept (`URL=a#b`). A file that cannot be opened loads
- * nothing.
+ * '#' inside a word is kept (`URL=a#b`). A UTF-8 byte order mark at the start
+ * of the file is ignored. A file that cannot be opened loads nothing.
  */
 void cwist_config_load_file(cwist_config *cfg, const char *path);
 
