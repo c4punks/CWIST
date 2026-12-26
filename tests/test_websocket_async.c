@@ -781,6 +781,31 @@ static void close_task_cb(void *ctx) {
 /* Post the close and read the server's Close 4408 on @p fd. With
  * @p peer_head0 set, the client frame (@p peer_payload, @p peer_len bytes)
  * reaches the server socket right before the Close is sent. */
+static void drain_big_binary_frame(int fd, size_t big_len) {
+    uint8_t head[10];
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+    assert(read(fd, head, 2) == 2);
+    assert((head[0] & 0x0F) == CWIST_WS_FRAME_BINARY && (head[1] & 0x7F) == 127);
+    size_t got = 0;
+    while (got < 8) {
+        ssize_t n = read(fd, head + 2 + got, 8 - got);
+        assert(n > 0);
+        got += (size_t)n;
+    }
+    uint8_t *buf = (uint8_t *)cwist_alloc(65536);
+    assert(buf);
+    got = 0;
+    while (got < big_len) {
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        size_t want = big_len - got < 65536 ? big_len - got : 65536;
+        ssize_t n = read(fd, buf, want);
+        assert(n > 0);
+        got += (size_t)n;
+    }
+    cwist_free(buf);
+}
+
 static void server_close_first_with(cwist_reactor_t *reactor, int fd, cwist_websocket_async *ws,
                                     size_t big_len, uint8_t peer_head0,
                                     const uint8_t *peer_payload, size_t peer_len) {
@@ -798,28 +823,7 @@ static void server_close_first_with(cwist_reactor_t *reactor, int fd, cwist_webs
     assert(cwist_reactor_post(reactor, &node));
     if (big_len) {
         /* Drain the queued message so the parked Close can follow it. */
-        uint8_t head[10];
-        struct pollfd pfd = {.fd = fd, .events = POLLIN};
-        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
-        assert(read(fd, head, 2) == 2);
-        assert((head[0] & 0x0F) == CWIST_WS_FRAME_BINARY && (head[1] & 0x7F) == 127);
-        size_t got = 0;
-        while (got < 8) {
-            ssize_t n = read(fd, head + 2 + got, 8 - got);
-            assert(n > 0);
-            got += (size_t)n;
-        }
-        uint8_t *buf = (uint8_t *)cwist_alloc(65536);
-        assert(buf);
-        got = 0;
-        while (got < big_len) {
-            assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
-            size_t want = big_len - got < 65536 ? big_len - got : 65536;
-            ssize_t n = read(fd, buf, want);
-            assert(n > 0);
-            got += (size_t)n;
-        }
-        cwist_free(buf);
+        drain_big_binary_frame(fd, big_len);
     }
     expect_close_code(fd, 4408);
 }
@@ -1467,6 +1471,7 @@ typedef struct {
     int fd;
     atomic_int phase; /* 0 = WANT_READ; 1 = WANT_WRITE once then send; 2 = normal send */
     atomic_int want_write_hits;
+    atomic_int *external_hits;
 } flip_tls_t;
 
 static ssize_t flip_tls_recv(void *tls, void *buf, size_t len) {
@@ -1485,6 +1490,7 @@ static ssize_t flip_tls_send(void *tls, const void *buf, size_t len) {
     }
     if (ph == 1) {
         atomic_fetch_add(&f->want_write_hits, 1);
+        if (f->external_hits) atomic_fetch_add(f->external_hits, 1);
         atomic_store(&f->phase, 2);
         errno = EAGAIN;
         return -3; /* WS_TLS_NB_WANT_WRITE */
@@ -1607,7 +1613,195 @@ static void run_r10_open_close_and_tls_flip_child(void) {
     printf("on_open close pipelining & TLS WANT_READ->WANT_WRITE flip (#1912): ok\n");
 }
 
+static size_t encode_masked_frame(uint8_t *out, uint8_t head0, const uint8_t *payload,
+                                  size_t len) {
+    assert(len < 126);
+    out[0] = head0;
+    out[1] = (uint8_t)(0x80 | len);
+    const uint8_t mask[4] = {0x12, 0x34, 0x56, 0x78};
+    memcpy(out + 2, mask, 4);
+    for (size_t i = 0; i < len; i++) out[6 + i] = payload[i] ^ mask[i % 4];
+    return 6 + len;
+}
+
+static void park_big_message(cwist_websocket_async *ws) {
+    const size_t big_len = 1024 * 1024;
+    uint8_t *big = (uint8_t *)cwist_alloc(big_len);
+    assert(big);
+    memset(big, 'P', big_len);
+    assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_BINARY, big, big_len) == 0);
+    cwist_free(big);
+    assert(cwist_websocket_async_buffered_amount(ws) > 0);
+}
+
+static void park_big_on_open(cwist_websocket_async *ws, void *user_data) {
+    (void)user_data;
+    park_big_message(ws);
+}
+
+static void park_big_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame,
+                                void *user_data) {
+    (void)user_data;
+    cwist_websocket_frame_destroy(frame);
+    park_big_message(ws);
+}
+
+static void count_on_close(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    atomic_fetch_add((atomic_int *)user_data, 1);
+}
+
+/* Peer CLOSE or protocol violation while outbound frames are parked (or when
+ * the CLOSE frame itself parks) must finish draining the write queue before
+ * tearing down the socket. */
+static void run_parked_peer_and_error_close_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "0", 1);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    const size_t big_len = 1024 * 1024;
+    const uint8_t close_1000[2] = {0x03, 0xE8};
+    const uint8_t bad_utf8[2] = {0xC0, 0xAF};
+    const int small = 4096;
+
+    /* 1. Trigger frame parks 1 MiB in on_message, pipelined with peer CLOSE(1000). */
+    int c1[2];
+    atomic_int closes1 = 0;
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c1) == 0);
+    assert(setsockopt(c1[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+    assert(cwist_websocket_async_attach_full(c1[0], reactor, park_big_on_message, NULL,
+                                             count_on_close, &closes1, NULL, 0, 0, NULL) != NULL);
+    uint8_t pipe1[32];
+    size_t n1 = encode_masked_frame(pipe1, 0x81, (const uint8_t *)"go", 2);
+    n1 += encode_masked_frame(pipe1 + n1, 0x88, close_1000, sizeof(close_1000));
+    assert(send(c1[1], pipe1, n1, MSG_NOSIGNAL) == (ssize_t)n1);
+    drain_big_binary_frame(c1[1], big_len);
+    expect_close_code(c1[1], 1000);
+    expect_eof_only(c1[1]);
+    assert(atomic_load(&closes1) == 1);
+    close(c1[1]);
+
+    /* 2. Trigger frame parks 1 MiB in on_message, pipelined with invalid UTF-8 (-> 1007). */
+    int c2[2];
+    atomic_int closes2 = 0;
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c2) == 0);
+    assert(setsockopt(c2[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+    assert(cwist_websocket_async_attach_full(c2[0], reactor, park_big_on_message, NULL,
+                                             count_on_close, &closes2, NULL, 0, 0, NULL) != NULL);
+    uint8_t pipe2[32];
+    size_t n2 = encode_masked_frame(pipe2, 0x81, (const uint8_t *)"go", 2);
+    n2 += encode_masked_frame(pipe2 + n2, 0x81, bad_utf8, sizeof(bad_utf8));
+    assert(send(c2[1], pipe2, n2, MSG_NOSIGNAL) == (ssize_t)n2);
+    drain_big_binary_frame(c2[1], big_len);
+    expect_close_code(c2[1], 1007);
+    expect_eof_only(c2[1]);
+    assert(atomic_load(&closes2) == 1);
+    close(c2[1]);
+
+    /* 3. TLS WANT_WRITE parks the echoed CLOSE(1000) and error CLOSE(1007) frames themselves. */
+    int c3[2], c4[2];
+    atomic_int closes3 = 0, closes4 = 0, hits3 = 0, hits4 = 0;
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c3) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c4) == 0);
+    flip_tls_t *f3 = calloc(1, sizeof(*f3));
+    flip_tls_t *f4 = calloc(1, sizeof(*f4));
+    assert(f3 && f4);
+    f3->fd = c3[0];
+    f3->external_hits = &hits3;
+    f4->fd = c4[0];
+    f4->external_hits = &hits4;
+    atomic_store(&f3->phase, 1);
+    atomic_store(&f4->phase, 1);
+    assert(cwist_websocket_async_attach_tls(c3[0], f3, &g_flip_tls_ops, reactor, on_message, NULL,
+                                            count_on_close, &closes3, NULL, 0, 0, NULL) != NULL);
+    assert(cwist_websocket_async_attach_tls(c4[0], f4, &g_flip_tls_ops, reactor, on_message, NULL,
+                                            count_on_close, &closes4, NULL, 0, 0, NULL) != NULL);
+    write_masked(c3[1], 0x88, close_1000, sizeof(close_1000));
+    expect_close_code(c3[1], 1000);
+    expect_eof_only(c3[1]);
+    assert(atomic_load(&hits3) == 1);
+    assert(atomic_load(&closes3) == 1);
+    close(c3[1]);
+
+    write_masked(c4[1], 0x81, bad_utf8, sizeof(bad_utf8));
+    expect_close_code(c4[1], 1007);
+    expect_eof_only(c4[1]);
+    assert(atomic_load(&hits4) == 1);
+    assert(atomic_load(&closes4) == 1);
+    close(c4[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("parked peer CLOSE and protocol error CLOSE flush cleanly: ok\n");
+}
+
+/* Same flush guarantee during attach() when initial bytes contain peer
+ * CLOSE or a protocol error while outbound frames (or the CLOSE itself) park. */
+static void run_parked_attach_close_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "0", 1);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+
+    const size_t big_len = 1024 * 1024;
+    const uint8_t close_1000[2] = {0x03, 0xE8};
+    const uint8_t bad_utf8[2] = {0xC0, 0xAF};
+    const int small = 4096;
+
+    int c5[2], c6[2];
+    atomic_int closes5 = 0, closes6 = 0, hits6 = 0;
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c5) == 0);
+    assert(setsockopt(c5[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+    uint8_t init_close[16];
+    size_t n5 = encode_masked_frame(init_close, 0x88, close_1000, sizeof(close_1000));
+    assert(cwist_websocket_async_attach_full(c5[0], reactor, on_message, park_big_on_open,
+                                             count_on_close, &closes5, init_close, n5, 0,
+                                             NULL) != NULL);
+
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c6) == 0);
+    flip_tls_t *f6 = calloc(1, sizeof(*f6));
+    assert(f6);
+    f6->fd = c6[0];
+    f6->external_hits = &hits6;
+    atomic_store(&f6->phase, 1);
+    uint8_t init_bad[16];
+    size_t n6 = encode_masked_frame(init_bad, 0x81, bad_utf8, sizeof(bad_utf8));
+    assert(cwist_websocket_async_attach_tls(c6[0], f6, &g_flip_tls_ops, reactor, on_message, NULL,
+                                            count_on_close, &closes6, init_bad, n6, 0,
+                                            NULL) != NULL);
+
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    drain_big_binary_frame(c5[1], big_len);
+    expect_close_code(c5[1], 1000);
+    expect_eof_only(c5[1]);
+    assert(atomic_load(&closes5) == 1);
+    close(c5[1]);
+
+    expect_close_code(c6[1], 1007);
+    expect_eof_only(c6[1]);
+    assert(atomic_load(&hits6) == 1);
+    assert(atomic_load(&closes6) == 1);
+    close(c6[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("attach-time parked CLOSE and error CLOSE flush cleanly: ok\n");
+}
+
 static void test_server_close_first(void) {
+    run_in_child(run_parked_peer_and_error_close_child);
+    run_in_child(run_parked_attach_close_child);
     run_in_child(run_r10_open_close_and_tls_flip_child);
     run_in_child(run_single_slot_attach_parked_write_child);
     run_in_child(run_tls_direction_and_budget_child);
