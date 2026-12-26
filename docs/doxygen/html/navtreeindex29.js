@@ -1,5 +1,7 @@
 var NAVTREEINDEX29 =
 {
+"df/db7/md_docs_2api_2db-drivers.html#autotoc_md129":[4,0,6],
+"df/db7/md_docs_2api_2db-drivers.html#autotoc_md130":[4,1],
 "df/db7/md_docs_2api_2db-drivers.html#autotoc_md131":[4,1,0],
 "df/db7/md_docs_2api_2db-drivers.html#autotoc_md132":[4,1,1],
 "df/db7/md_docs_2api_2db-drivers.html#autotoc_md133":[4,1,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX29 =
 "functions_s.html":[127,2,0,19],
 "functions_t.html":[127,2,0,20],
 "functions_u.html":[127,2,0,21],
-"functions_v.html":[127,2,0,22],
-"functions_vars.html":[127,2,2,0],
-"functions_vars.html":[127,2,2]
+"functions_v.html":[127,2,0,22]
 };

@@ -48,36 +48,36 @@
 <area shape="poly" id="edge43_Node000002_Node000073" title=" " alt="" coords="2982,136,3022,154,3057,179,3094,223,3122,273,3141,320,3153,356,3148,358,3136,322,3117,275,3090,226,3054,183,3019,159,2980,140"/>
 <area shape="rect" id="Node000075" href="$d7/d67/net_2http_2https_8h.html" title="HTTPS/TLS wrapper interface." alt="" coords="1546,181,1709,221"/>
 <area shape="poly" id="edge45_Node000002_Node000075" title=" " alt="" coords="2798,124,1709,197,1709,192,2797,118"/>
-<area shape="rect" id="Node000079" href="$db/d59/metrics_8c.html" title="Lock&#45;free metrics registry and Prometheus exposition." alt="" coords="1921,277,2105,302"/>
-<area shape="poly" id="edge101_Node000002_Node000079" title=" " alt="" coords="2797,118,2633,121,2438,132,2341,140,2254,151,2179,166,2124,184,2091,204,2062,230,2023,278,2018,275,2058,227,2088,200,2122,179,2178,161,2253,146,2341,135,2437,126,2633,116,2797,112"/>
-<area shape="rect" id="Node000080" href="$df/d58/net_2http_2sse_8h.html" title="Server&#45;Sent Events stream API." alt="" coords="4277,181,4439,221"/>
-<area shape="poly" id="edge56_Node000002_Node000080" title=" " alt="" coords="2988,112,3215,114,3531,123,3896,143,4082,159,4265,179,4277,180,4276,186,4264,184,4082,164,3895,149,3531,129,3215,119,2988,117"/>
-<area shape="rect" id="Node000082" href="$dd/dec/net_2websocket_2websocket_8h.html" title="WebSocket upgrade and frame handling." alt="" coords="3514,357,3719,397"/>
-<area shape="poly" id="edge57_Node000002_Node000082" title=" " alt="" coords="2988,113,3118,117,3266,127,3403,147,3457,161,3497,179,3518,205,3550,254,3609,356,3604,359,3545,257,3514,208,3494,183,3455,166,3402,152,3266,132,3118,122,2988,118"/>
-<area shape="rect" id="Node000086" href="$d3/de4/ws__tls_8h.html" title="Private wiring for WebSocket over TLS (wss)." alt="" coords="3513,445,3675,485"/>
-<area shape="poly" id="edge94_Node000002_Node000086" title=" " alt="" coords="2988,132,3064,152,3142,179,3234,219,3303,256,3453,355,3504,395,3569,443,3566,447,3500,399,3450,359,3300,261,3231,224,3140,184,3062,157,2987,137"/>
-<area shape="rect" id="Node000089" href="$d2/dec/healthz_8h.html" title="Standardised readiness and liveness probing for CWIST." alt="" coords="3261,357,3439,397"/>
-<area shape="poly" id="edge65_Node000002_Node000089" title=" " alt="" coords="2980,135,3036,154,3091,179,3164,223,3232,272,3331,355,3328,359,3229,276,3161,227,3089,184,3034,159,2978,140"/>
-<area shape="rect" id="Node000091" href="$de/df7/flash_8h.html" title="One&#45;time flash messages (ala Flask flash/get_flashed_messages)." alt="" coords="4463,181,4650,221"/>
-<area shape="poly" id="edge67_Node000002_Node000091" title=" " alt="" coords="2987,112,3241,114,3604,123,4024,143,4240,158,4452,179,4463,180,4463,185,4451,184,4240,164,4024,148,3604,128,3241,119,2987,117"/>
-<area shape="rect" id="Node000092" href="$d6/d73/async__internal_8h.html" title="Private wiring between the deferred&#45;response path (async.c) and the C1M connection engine (http...." alt="" coords="2686,445,2825,485"/>
-<area shape="poly" id="edge69_Node000002_Node000092" title=" " alt="" coords="2872,146,2851,182,2830,241,2821,289,2813,338,2794,398,2769,447,2765,444,2789,396,2807,337,2816,288,2825,240,2846,180,2868,143"/>
+<area shape="rect" id="Node000080" href="$db/d59/metrics_8c.html" title="Lock&#45;free metrics registry and Prometheus exposition." alt="" coords="1921,277,2105,302"/>
+<area shape="poly" id="edge101_Node000002_Node000080" title=" " alt="" coords="2797,118,2633,121,2438,132,2341,140,2254,151,2179,166,2124,184,2091,204,2062,230,2023,278,2018,275,2058,227,2088,200,2122,179,2178,161,2253,146,2341,135,2437,126,2633,116,2797,112"/>
+<area shape="rect" id="Node000081" href="$df/d58/net_2http_2sse_8h.html" title="Server&#45;Sent Events stream API." alt="" coords="4277,181,4439,221"/>
+<area shape="poly" id="edge56_Node000002_Node000081" title=" " alt="" coords="2988,112,3215,114,3531,123,3896,143,4082,159,4265,179,4277,180,4276,186,4264,184,4082,164,3895,149,3531,129,3215,119,2988,117"/>
+<area shape="rect" id="Node000083" href="$dd/dec/net_2websocket_2websocket_8h.html" title="WebSocket upgrade and frame handling." alt="" coords="3514,357,3719,397"/>
+<area shape="poly" id="edge57_Node000002_Node000083" title=" " alt="" coords="2988,113,3118,117,3266,127,3403,147,3457,161,3497,179,3518,205,3550,254,3609,356,3604,359,3545,257,3514,208,3494,183,3455,166,3402,152,3266,132,3118,122,2988,118"/>
+<area shape="rect" id="Node000087" href="$d3/de4/ws__tls_8h.html" title="Private wiring for WebSocket over TLS (wss)." alt="" coords="3513,445,3675,485"/>
+<area shape="poly" id="edge94_Node000002_Node000087" title=" " alt="" coords="2988,132,3064,152,3142,179,3234,219,3303,256,3453,355,3504,395,3569,443,3566,447,3500,399,3450,359,3300,261,3231,224,3140,184,3062,157,2987,137"/>
+<area shape="rect" id="Node000090" href="$d2/dec/healthz_8h.html" title="Standardised readiness and liveness probing for CWIST." alt="" coords="3261,357,3439,397"/>
+<area shape="poly" id="edge65_Node000002_Node000090" title=" " alt="" coords="2980,135,3036,154,3091,179,3164,223,3232,272,3331,355,3328,359,3229,276,3161,227,3089,184,3034,159,2978,140"/>
+<area shape="rect" id="Node000092" href="$de/df7/flash_8h.html" title="One&#45;time flash messages (ala Flask flash/get_flashed_messages)." alt="" coords="4463,181,4650,221"/>
+<area shape="poly" id="edge67_Node000002_Node000092" title=" " alt="" coords="2987,112,3241,114,3604,123,4024,143,4240,158,4452,179,4463,180,4463,185,4451,184,4240,164,4024,148,3604,128,3241,119,2987,117"/>
+<area shape="rect" id="Node000093" href="$d6/d73/async__internal_8h.html" title="Private wiring between the deferred&#45;response path (async.c) and the C1M connection engine (http...." alt="" coords="2686,445,2825,485"/>
+<area shape="poly" id="edge69_Node000002_Node000093" title=" " alt="" coords="2872,146,2851,182,2830,241,2821,289,2813,338,2794,398,2769,447,2765,444,2789,396,2807,337,2816,288,2825,240,2846,180,2868,143"/>
 <area shape="rect" id="Node000038" href="$d0/d6b/compress_8c.html" title="Compression middleware and built&#45;in zlib/brotli/zstd backends." alt="" coords="2766,541,2939,566"/>
 <area shape="poly" id="edge96_Node000002_Node000038" title=" " alt="" coords="2888,148,2876,212,2870,288,2870,379,2865,472,2857,541,2852,540,2860,472,2865,379,2865,288,2871,212,2882,147"/>
 <area shape="rect" id="Node000044" href="$d9/dc9/middleware_8c.html" title="Built&#45;in middleware implementations for request IDs, logging, rate limits, CORS, and JWT auth." alt="" coords="2963,541,3150,566"/>
 <area shape="poly" id="edge97_Node000002_Node000044" title=" " alt="" coords="2903,147,2915,212,2921,288,2921,379,2922,435,2930,458,2945,484,2962,502,2982,517,3024,538,3022,543,2979,521,2959,506,2941,487,2925,460,2917,436,2915,379,2915,288,2909,212,2898,148"/>
-<area shape="rect" id="Node000093" href="$d6/d41/http3__global_8h.html" title=" " alt="" coords="4675,181,4809,221"/>
-<area shape="poly" id="edge81_Node000002_Node000093" title=" " alt="" coords="2988,113,3338,119,3821,131,4307,150,4509,163,4662,179,4675,181,4674,186,4662,184,4509,169,4307,156,3821,136,3338,124,2988,119"/>
-<area shape="rect" id="Node000094" href="$dd/de9/http__client__file_8h.html" title=" " alt="" coords="4833,181,5003,221"/>
-<area shape="poly" id="edge82_Node000002_Node000094" title=" " alt="" coords="2988,113,3366,120,3896,132,4430,152,4653,164,4822,179,4834,180,4833,185,4822,184,4653,170,4430,157,3895,138,3365,125,2988,119"/>
-<area shape="rect" id="Node000095" href="$de/da4/http__header__internal_8h.html" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="1123,533,1302,573"/>
-<area shape="poly" id="edge83_Node000002_Node000095" title=" " alt="" coords="2797,119,2467,127,2030,141,1627,160,1481,171,1394,184,1320,197,1254,208,1228,218,1208,233,1195,256,1190,288,1190,379,1198,465,1211,532,1205,533,1192,465,1185,379,1185,288,1190,254,1204,230,1225,214,1253,203,1319,192,1394,179,1480,166,1627,154,2030,135,2467,122,2797,114"/>
+<area shape="rect" id="Node000094" href="$d6/d41/http3__global_8h.html" title=" " alt="" coords="4675,181,4809,221"/>
+<area shape="poly" id="edge81_Node000002_Node000094" title=" " alt="" coords="2988,113,3338,119,3821,131,4307,150,4509,163,4662,179,4675,181,4674,186,4662,184,4509,169,4307,156,3821,136,3338,124,2988,119"/>
+<area shape="rect" id="Node000095" href="$dd/de9/http__client__file_8h.html" title=" " alt="" coords="4833,181,5003,221"/>
+<area shape="poly" id="edge82_Node000002_Node000095" title=" " alt="" coords="2988,113,3366,120,3896,132,4430,152,4653,164,4822,179,4834,180,4833,185,4822,184,4653,170,4430,157,3895,138,3365,125,2988,119"/>
+<area shape="rect" id="Node000096" href="$de/da4/http__header__internal_8h.html" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="1123,533,1302,573"/>
+<area shape="poly" id="edge83_Node000002_Node000096" title=" " alt="" coords="2797,119,2467,127,2030,141,1627,160,1481,171,1394,184,1320,197,1254,208,1228,218,1208,233,1195,256,1190,288,1190,379,1198,465,1211,532,1205,533,1192,465,1185,379,1185,288,1190,254,1204,230,1225,214,1253,203,1319,192,1394,179,1480,166,1627,154,2030,135,2467,122,2797,114"/>
 <area shape="rect" id="Node000051" href="$d7/d5d/lwip_8c.html" title="CWIST over lwIP&#39;s raw TCP API; see &lt;cwist/sys/port/lwip.h&gt;." alt="" coords="2435,621,2574,647"/>
 <area shape="poly" id="edge102_Node000002_Node000051" title=" " alt="" coords="2988,115,3123,122,3279,134,3425,152,3484,165,3529,179,3734,356,3738,377,3734,398,3724,454,3714,499,3706,520,3694,539,3677,557,3654,576,3629,587,3591,596,3480,611,3335,622,3168,629,2830,636,2574,636,2574,631,2829,630,3168,624,3334,617,3479,606,3590,591,3628,582,3651,571,3674,553,3690,536,3702,517,3709,498,3719,453,3729,397,3733,377,3729,359,3526,184,3483,170,3424,158,3279,139,3123,127,2987,120"/>
-<area shape="rect" id="Node000096" href="$df/d2f/tls__info_8h.html" title="Negotiated TLS parameters of the connection a request arrived on." alt="" coords="2619,365,2779,390"/>
-<area shape="poly" id="edge89_Node000002_Node000096" title=" " alt="" coords="2848,143,2823,161,2800,183,2765,232,2738,284,2705,365,2701,363,2733,282,2761,229,2796,180,2819,157,2845,138"/>
-<area shape="rect" id="Node000088" href="$d4/d9b/ws__deflate_8c.html" title="RFC 7692 permessage&#45;deflate negotiation and zlib codec for CWIST." alt="" coords="5027,181,5188,221"/>
-<area shape="poly" id="edge93_Node000002_Node000088" title=" " alt="" coords="2987,113,3399,118,3985,130,4580,149,4828,163,5016,179,5027,180,5026,185,5015,184,4828,168,4579,155,3985,135,3399,123,2987,118"/>
+<area shape="rect" id="Node000097" href="$df/d2f/tls__info_8h.html" title="Negotiated TLS parameters of the connection a request arrived on." alt="" coords="2619,365,2779,390"/>
+<area shape="poly" id="edge89_Node000002_Node000097" title=" " alt="" coords="2848,143,2823,161,2800,183,2765,232,2738,284,2705,365,2701,363,2733,282,2761,229,2796,180,2819,157,2845,138"/>
+<area shape="rect" id="Node000089" href="$d4/d9b/ws__deflate_8c.html" title="RFC 7692 permessage&#45;deflate negotiation and zlib codec for CWIST." alt="" coords="5027,181,5188,221"/>
+<area shape="poly" id="edge93_Node000002_Node000089" title=" " alt="" coords="2987,113,3399,118,3985,130,4580,149,4828,163,5016,179,5027,180,5026,185,5015,184,4828,168,4579,155,3985,135,3399,123,2987,118"/>
 <area shape="rect" id="Node000047" href="$dc/df0/test__client_8c.html" title="test_client.c interface." alt="" coords="5213,189,5391,214"/>
 <area shape="poly" id="edge99_Node000002_Node000047" title=" " alt="" coords="2988,113,3432,118,4071,130,4723,149,4995,163,5201,179,5249,186,5248,191,5200,184,4995,168,4723,155,4071,135,3431,123,2988,118"/>
 <area shape="rect" id="Node000049" href="$db/d6e/waf_8c.html" title="Bounded, case&#45;insensitive WAF&#45;lite checks." alt="" coords="5415,189,5549,214"/>
@@ -130,25 +130,25 @@
 <area shape="poly" id="edge49_Node000075_Node000055" title=" " alt="" coords="1618,235,1506,534,1501,532,1613,233"/>
 <area shape="poly" id="edge51_Node000075_Node000057" title=" " alt="" coords="1689,224,2483,538,2482,543,1687,229"/>
 <area shape="poly" id="edge46_Node000075_Node000069" title=" " alt="" coords="1579,230,1496,272,1494,267,1577,225"/>
-<area shape="poly" id="edge53_Node000075_Node000079" title=" " alt="" coords="1723,221,1962,274,1961,279,1722,226"/>
-<area shape="poly" id="edge58_Node000082_Node000016" title=" " alt="" coords="3500,395,3452,400,3052,427,2661,446,2094,465,2093,459,2661,440,3052,421,3451,395,3500,390"/>
-<area shape="poly" id="edge59_Node000082_Node000030" title=" " alt="" coords="3654,404,3690,444,3728,514,3758,587,3778,650,3789,694,3783,695,3772,652,3753,589,3724,516,3685,447,3650,408"/>
-<area shape="poly" id="edge60_Node000082_Node000086" title=" " alt="" coords="3611,411,3602,446,3596,444,3606,410"/>
-<area shape="poly" id="edge61_Node000086_Node000030" title=" " alt="" coords="3622,494,3655,532,3782,693,3778,696,3651,535,3618,497"/>
-<area shape="poly" id="edge62_Node000086_Node000021" title=" " alt="" coords="3621,495,3632,514,3640,535,3642,556,3632,575,3610,584,3568,592,3431,603,3246,611,3034,617,2423,624,2353,629,2352,624,2423,619,3034,611,3245,606,3431,598,3567,586,3609,579,3628,571,3636,555,3635,536,3628,516,3616,498"/>
-<area shape="poly" id="edge66_Node000089_Node000021" title=" " alt="" coords="3388,403,3503,483,3528,495,3550,502,3571,511,3588,532,3597,554,3595,565,3588,575,3567,584,3526,591,3395,603,3012,616,2423,624,2353,629,2352,624,2423,619,3012,611,3394,597,3525,586,3566,579,3584,571,3590,563,3591,555,3584,535,3567,515,3549,507,3526,500,3501,488,3385,408"/>
-<area shape="poly" id="edge70_Node000092_Node000026" title=" " alt="" coords="2743,499,2721,537,2692,575,2644,619,2587,649,2533,669,2477,684,2375,702,2374,696,2476,678,2532,664,2585,644,2641,615,2688,572,2717,534,2738,497"/>
-<area shape="poly" id="edge73_Node000092_Node000031" title=" " alt="" coords="2710,495,2648,535,2627,557,2618,567,2603,576,2574,584,2530,592,2404,604,2057,622,1684,631,1408,635,1408,629,1683,626,2056,616,2403,599,2529,586,2573,579,2601,571,2615,563,2623,554,2644,531,2707,490"/>
-<area shape="poly" id="edge75_Node000092_Node000021" title=" " alt="" coords="2736,498,2698,539,2674,559,2647,576,2592,594,2514,609,2353,629,2352,624,2514,603,2591,588,2645,571,2670,555,2694,535,2732,494"/>
-<area shape="poly" id="edge71_Node000092_Node000055" title=" " alt="" coords="2672,473,2246,497,1680,536,1567,547,1566,542,1679,531,2246,491,2672,468"/>
-<area shape="poly" id="edge74_Node000092_Node000057" title=" " alt="" coords="2690,492,2545,543,2543,538,2688,487"/>
-<area shape="poly" id="edge72_Node000092_Node000063" title=" " alt="" coords="2839,476,2990,500,3163,531,3174,533,3173,538,3161,536,2989,505,2838,481"/>
-<area shape="poly" id="edge78_Node000092_Node000043" title=" " alt="" coords="2839,473,3439,542,3438,547,2838,479"/>
-<area shape="poly" id="edge76_Node000092_Node000038" title=" " alt="" coords="2789,493,2841,538,2837,542,2786,497"/>
-<area shape="poly" id="edge77_Node000092_Node000044" title=" " alt="" coords="2835,486,3017,538,3016,543,2834,492"/>
-<area shape="poly" id="edge85_Node000095_Node000023" title=" " alt="" coords="1130,579,961,624,959,619,1128,574"/>
-<area shape="poly" id="edge84_Node000095_Node000031" title=" " alt="" coords="1257,579,1322,619,1319,623,1254,583"/>
-<area shape="poly" id="edge86_Node000095_Node000021" title=" " alt="" coords="1316,565,1372,571,1856,607,2217,627,2217,632,1856,612,1371,576,1315,570"/>
-<area shape="poly" id="edge87_Node000095_Node000051" title=" " alt="" coords="1316,562,1416,571,1682,587,1889,596,2097,604,2364,619,2436,624,2435,629,2363,624,2097,609,1889,601,1682,592,1415,576,1316,568"/>
-<area shape="poly" id="edge90_Node000096_Node000057" title=" " alt="" coords="2683,403,2647,443,2602,487,2530,543,2527,538,2599,483,2643,440,2679,399"/>
+<area shape="poly" id="edge53_Node000075_Node000080" title=" " alt="" coords="1723,221,1962,274,1961,279,1722,226"/>
+<area shape="poly" id="edge58_Node000083_Node000016" title=" " alt="" coords="3500,395,3452,400,3052,427,2661,446,2094,465,2093,459,2661,440,3052,421,3451,395,3500,390"/>
+<area shape="poly" id="edge59_Node000083_Node000030" title=" " alt="" coords="3654,404,3690,444,3728,514,3758,587,3778,650,3789,694,3783,695,3772,652,3753,589,3724,516,3685,447,3650,408"/>
+<area shape="poly" id="edge60_Node000083_Node000087" title=" " alt="" coords="3611,411,3602,446,3596,444,3606,410"/>
+<area shape="poly" id="edge61_Node000087_Node000030" title=" " alt="" coords="3622,494,3655,532,3782,693,3778,696,3651,535,3618,497"/>
+<area shape="poly" id="edge62_Node000087_Node000021" title=" " alt="" coords="3621,495,3632,514,3640,535,3642,556,3632,575,3610,584,3568,592,3431,603,3246,611,3034,617,2423,624,2353,629,2352,624,2423,619,3034,611,3245,606,3431,598,3567,586,3609,579,3628,571,3636,555,3635,536,3628,516,3616,498"/>
+<area shape="poly" id="edge66_Node000090_Node000021" title=" " alt="" coords="3388,403,3503,483,3528,495,3550,502,3571,511,3588,532,3597,554,3595,565,3588,575,3567,584,3526,591,3395,603,3012,616,2423,624,2353,629,2352,624,2423,619,3012,611,3394,597,3525,586,3566,579,3584,571,3590,563,3591,555,3584,535,3567,515,3549,507,3526,500,3501,488,3385,408"/>
+<area shape="poly" id="edge70_Node000093_Node000026" title=" " alt="" coords="2743,499,2721,537,2692,575,2644,619,2587,649,2533,669,2477,684,2375,702,2374,696,2476,678,2532,664,2585,644,2641,615,2688,572,2717,534,2738,497"/>
+<area shape="poly" id="edge73_Node000093_Node000031" title=" " alt="" coords="2710,495,2648,535,2627,557,2618,567,2603,576,2574,584,2530,592,2404,604,2057,622,1684,631,1408,635,1408,629,1683,626,2056,616,2403,599,2529,586,2573,579,2601,571,2615,563,2623,554,2644,531,2707,490"/>
+<area shape="poly" id="edge75_Node000093_Node000021" title=" " alt="" coords="2736,498,2698,539,2674,559,2647,576,2592,594,2514,609,2353,629,2352,624,2514,603,2591,588,2645,571,2670,555,2694,535,2732,494"/>
+<area shape="poly" id="edge71_Node000093_Node000055" title=" " alt="" coords="2672,473,2246,497,1680,536,1567,547,1566,542,1679,531,2246,491,2672,468"/>
+<area shape="poly" id="edge74_Node000093_Node000057" title=" " alt="" coords="2690,492,2545,543,2543,538,2688,487"/>
+<area shape="poly" id="edge72_Node000093_Node000063" title=" " alt="" coords="2839,476,2990,500,3163,531,3174,533,3173,538,3161,536,2989,505,2838,481"/>
+<area shape="poly" id="edge78_Node000093_Node000043" title=" " alt="" coords="2839,473,3439,542,3438,547,2838,479"/>
+<area shape="poly" id="edge76_Node000093_Node000038" title=" " alt="" coords="2789,493,2841,538,2837,542,2786,497"/>
+<area shape="poly" id="edge77_Node000093_Node000044" title=" " alt="" coords="2835,486,3017,538,3016,543,2834,492"/>
+<area shape="poly" id="edge85_Node000096_Node000023" title=" " alt="" coords="1130,579,961,624,959,619,1128,574"/>
+<area shape="poly" id="edge84_Node000096_Node000031" title=" " alt="" coords="1257,579,1322,619,1319,623,1254,583"/>
+<area shape="poly" id="edge86_Node000096_Node000021" title=" " alt="" coords="1316,565,1372,571,1856,607,2217,627,2217,632,1856,612,1371,576,1315,570"/>
+<area shape="poly" id="edge87_Node000096_Node000051" title=" " alt="" coords="1316,562,1416,571,1682,587,1889,596,2097,604,2364,619,2436,624,2435,629,2363,624,2097,609,1889,601,1682,592,1415,576,1316,568"/>
+<area shape="poly" id="edge90_Node000097_Node000057" title=" " alt="" coords="2683,403,2647,443,2602,487,2530,543,2527,538,2599,483,2643,440,2679,399"/>
 </map>

@@ -1,5 +1,7 @@
 var NAVTREEINDEX25 =
 {
+"dd/d79/sstring_8c.html#af3f8760a0a6dc6ae84f6f574ec6f71ef":[128,0,2,0,8,0,12],
+"dd/d79/sstring_8c.html#af4c49e1301b11b304fe8eb0b0b6eb53f":[128,0,2,0,8,0,19],
 "dd/d79/sstring_8c.html#afb493e14730a93db7c28bd4b0a313e23":[128,0,2,0,8,0,0],
 "dd/d79/sstring_8c.html#afcafb0b26d49515dada57927d802265e":[128,0,2,0,8,0,3],
 "dd/d79/sstring_8c_source.html":[128,0,2,0,8,0],
@@ -247,7 +249,5 @@ var NAVTREEINDEX25 =
 "de/d53/mysql_8h.html":[128,0,1,0,0,1,1],
 "de/d53/mysql_8h.html#a18a9452f432c7afaf0fada025fb20bbe":[128,0,1,0,0,1,1,7],
 "de/d53/mysql_8h.html#a1c706a352a505da83448e9fac934c44c":[128,0,1,0,0,1,1,9],
-"de/d53/mysql_8h.html#a214a59bd99c6a971210808e2c67bd2f9":[128,0,1,0,0,1,1,11],
-"de/d53/mysql_8h.html#a2a9217b96d527bce1865bace6a331d91":[128,0,1,0,0,1,1,13],
-"de/d53/mysql_8h.html#a316e3eed983d19dc9aa05138301c38f5":[128,0,1,0,0,1,1,6]
+"de/d53/mysql_8h.html#a214a59bd99c6a971210808e2c67bd2f9":[128,0,1,0,0,1,1,11]
 };
