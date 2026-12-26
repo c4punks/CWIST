@@ -198,7 +198,8 @@ void cwist_config_load_env(cwist_config *cfg, const char *prefix) {
  * escape processing). In an unquoted value, '#' at its start or after a space
  * or tab starts a comment that runs to the end of the line. A leading `export `
  * before the key is ignored, as in shell-style .env files. Lines starting
- * with '#' and lines without '=' are skipped. If the file cannot be opened, nothing is loaded.
+ * with '#' and lines without '=' are skipped. A UTF-8 byte order mark at the start of the
+ * file is ignored. If the file cannot be opened, nothing is loaded.
  * @param cfg Config store; NULL is accepted and ignored.
  * @param path Path of the file to load; NULL is accepted and ignored.
  */
@@ -208,8 +209,11 @@ void cwist_config_load_file(cwist_config *cfg, const char *path) {
     if (!f) return;
     char *line = NULL;
     size_t line_cap = 0;
+    bool first_line = true;
     while (getline(&line, &line_cap, f) != -1) {
         char *p = line;
+        if (first_line && strncmp(p, "\xEF\xBB\xBF", 3) == 0) p += 3;
+        first_line = false;
         while (isspace((unsigned char)*p)) p++;
         if (*p == '#' || *p == '\0') continue;
         char *eq = strchr(p, '=');
