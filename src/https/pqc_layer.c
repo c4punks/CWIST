@@ -11,17 +11,29 @@
 #include <string.h>
 
 /**
+ * @brief Snapshot PQC settings from an application context without retaining
+ *        a borrowed cwist_app pointer.
+ */
+void cwist_tls_get_pqc_config(const cwist_app *app, bool *out_enabled, const char **out_groups) {
+    bool enabled = app && app->pqc_layer_enabled;
+    if (out_enabled) *out_enabled = enabled;
+    if (out_groups) *out_groups = enabled ? app->tls_groups : NULL;
+}
+
+/**
  * @brief Apply PQC hybrid key exchange settings to an SSL context.
- * @param app Application context containing PQC configuration.
+ * @param enabled True when the PQC layer is enabled.
+ * @param groups Optional colon-separated TLS groups list (NULL uses default).
  * @param ctx OpenSSL/BoringSSL SSL_CTX to mutate.
  * @return true when PQC was applied or not needed; false on failure.
  */
-bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx) {
+bool cwist_tls_apply_pqc_config(bool enabled, const char *groups, SSL_CTX *ctx) {
     if (!ctx) return false;
 
-    if (!app || !app->pqc_layer_enabled) return true;
+    if (!enabled) return true;
 
 #ifdef CWIST_TLS_MBEDTLS
+    (void)groups;
     /* mbedTLS 3.6 LTS has no hybrid post-quantum key exchange (X25519MLKEM768
      * is BoringSSL-only): fail closed when PQC was explicitly requested so
      * callers never silently serve classical-only key exchange. */
@@ -29,7 +41,6 @@ bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx) {
                     "key exchange");
     return false;
 #else
-    const char *groups = app->tls_groups;
     if (!groups) {
         groups = "X25519MLKEM768:X25519:P-256";
     }
@@ -50,4 +61,17 @@ bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx) {
 
     return true;
 #endif
+}
+
+/**
+ * @brief Apply PQC hybrid key exchange settings to an SSL context.
+ * @param app Application context containing PQC configuration.
+ * @param ctx OpenSSL/BoringSSL SSL_CTX to mutate.
+ * @return true when PQC was applied or not needed; false on failure.
+ */
+bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx) {
+    bool enabled = false;
+    const char *groups = NULL;
+    cwist_tls_get_pqc_config(app, &enabled, &groups);
+    return cwist_tls_apply_pqc_config(enabled, groups, ctx);
 }

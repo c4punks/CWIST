@@ -40,8 +40,9 @@
 #include <stdatomic.h>
 #include <time.h>
 
-/* Forward declaration: PQC layer applied inside TLS bootstrap */
-bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx);
+/* Forward declarations: PQC layer applied inside TLS bootstrap */
+void cwist_tls_get_pqc_config(const cwist_app *app, bool *out_enabled, const char **out_groups);
+bool cwist_tls_apply_pqc_config(bool enabled, const char *groups, SSL_CTX *ctx);
 
 /**
  * @brief Monotonic clock in milliseconds, for connection deadlines.
@@ -1706,6 +1707,8 @@ static int cwist_https_alpn_select_cb(SSL *ssl, const unsigned char **out, unsig
 
 typedef struct cwist_https_sni_entry {
     char *hostname;   /* normalized lowercase hostname or "*.domain" */
+    char *cert_path;  /* PEM certificate chain path (for atomic rebuild) */
+    char *key_path;   /* PEM private key path (for atomic rebuild) */
     SSL_CTX *ssl_ctx; /* dedicated SSL_CTX for this hostname */
     struct cwist_https_sni_entry *next;
 } cwist_https_sni_entry;
@@ -1714,6 +1717,10 @@ typedef struct cwist_https_context_ext {
     cwist_https_context pub; /* MUST remain first member */
     uint32_t magic;
     cwist_https_sni_entry *sni_head;
+    char *cert_path;
+    char *key_path;
+    bool pqc_layer_enabled;
+    char *pqc_groups;
     char *client_ca_file;
     bool require_client_cert;
     bool client_verify_enabled;
@@ -1723,6 +1730,13 @@ typedef struct cwist_https_context_ext {
     SSL_ECH_KEYS *ech_keys; /* own reference; NULL until cwist_app_use_ech() */
 #endif
 } cwist_https_context_ext;
+
+static char *cwist_https_dup_owned(const char *s) {
+    if (!s) return NULL;
+    char *copy = cwist_strdup(s);
+    if (copy && cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+    return copy;
+}
 
 static cwist_https_context_ext *cwist_https_ext(cwist_https_context *ctx) {
     if (!ctx || ctx == &g_https_cleartext_ctx) return NULL;
@@ -1964,20 +1978,22 @@ static int cwist_https_sni_cb(SSL *ssl, int *out_alert, void *arg) {
 
     SSL_CTX *selected = NULL;
     pthread_rwlock_rdlock(&ext->pub.ctx_lock);
-    /* Pass 1: exact hostname match takes precedence. */
-    for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
-        if (e->hostname && e->ssl_ctx && cwist_https_ascii_casecmp(e->hostname, servername)) {
-            selected = e->ssl_ctx;
-            break;
-        }
-    }
-    /* Pass 2: single-label wildcard match fallback. */
-    if (!selected) {
+    if (ext->sni_head) {
+        /* Pass 1: exact hostname match takes precedence. */
         for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
-            if (e->hostname && e->ssl_ctx &&
-                cwist_https_sni_wildcard_match(e->hostname, servername)) {
+            if (e->hostname && e->ssl_ctx && cwist_https_ascii_casecmp(e->hostname, servername)) {
                 selected = e->ssl_ctx;
                 break;
+            }
+        }
+        /* Pass 2: single-label wildcard match fallback. */
+        if (!selected) {
+            for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+                if (e->hostname && e->ssl_ctx &&
+                    cwist_https_sni_wildcard_match(e->hostname, servername)) {
+                    selected = e->ssl_ctx;
+                    break;
+                }
             }
         }
     }
@@ -2021,16 +2037,19 @@ cwist_error_t cwist_https_init_context(cwist_https_context **ctx, const char *ce
  * @param cert_path Path to the PEM certificate chain.
  * @param key_path Path to the PEM private key.
  * @param options HTTP/2/HTTP/3 profile toggles (may be NULL).
- * @param app Application context for the PQC layer (may be NULL).
+ * @param pqc_enabled True when the PQC layer should be applied.
+ * @param pqc_groups Optional colon-separated TLS groups list (NULL uses default).
  * @return Tagged CWIST error describing success or failure.
  *
- * Shared by cwist_https_init_context_with_options() and
- * cwist_https_reload_context() so a reloaded listener gets exactly the TLS
- * profile a fresh one would.
+ * Shared by cwist_https_init_context_with_options(),
+ * cwist_https_reload_context(), cwist_https_add_sni_cert(), and
+ * cwist_https_set_client_ca() so every replacement gets the exact TLS profile
+ * a fresh listener would.
  */
 static cwist_error_t cwist_https_build_ssl_ctx(SSL_CTX **out, const char *cert_path,
                                                const char *key_path,
-                                               const cwist_https_options *options, cwist_app *app) {
+                                               const cwist_https_options *options,
+                                               bool pqc_enabled, const char *pqc_groups) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
     bool enable_http3 = options && options->enable_http3;
     bool enable_http2 = options && (options->enable_http2 || enable_http3);
@@ -2051,7 +2070,7 @@ static cwist_error_t cwist_https_build_ssl_ctx(SSL_CTX **out, const char *cert_p
     }
     cwist_https_apply_base_tls_defaults(ssl_ctx);
 
-    if (!cwist_tls_apply_pqc_layer(app, ssl_ctx)) {
+    if (!cwist_tls_apply_pqc_config(pqc_enabled, pqc_groups, ssl_ctx)) {
         SSL_CTX_free(ssl_ctx);
         return make_ssl_error("PQC layer configuration failed");
     }
@@ -2091,6 +2110,25 @@ static cwist_error_t cwist_https_build_ssl_ctx(SSL_CTX **out, const char *cert_p
     return err;
 }
 
+static void cwist_https_attach_ticket_key(SSL_CTX *ssl_ctx, cwist_https_context *ctx,
+                                          bool create_if_missing) {
+    if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
+        SSL_CTX_set_ex_data(ssl_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
+#ifdef CWIST_TLS_MBEDTLS
+        cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
+        pthread_rwlock_rdlock(&ring->lock);
+        SSL_CTX_set_tlsext_ticket_key_cb(ssl_ctx, cwist_tls_ticket_key_cb);
+        pthread_rwlock_unlock(&ring->lock);
+#else
+        SSL_CTX_set_tlsext_ticket_key_cb(ssl_ctx, cwist_tls_ticket_key_cb);
+#endif
+    } else if (create_if_missing && !ctx->ticket_key) {
+        /* No shared key was ever armed: do it now so the reloaded context
+         * matches a fresh one. */
+        cwist_tls_setup_shared_ticket_key(ssl_ctx, &ctx->ticket_key);
+    }
+}
+
 cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
                                                     const char *cert_path, const char *key_path,
                                                     const cwist_https_options *options,
@@ -2104,8 +2142,13 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
         return err;
     }
 
+    bool pqc_enabled = false;
+    const char *pqc_groups = NULL;
+    cwist_tls_get_pqc_config(app, &pqc_enabled, &pqc_groups);
+
     SSL_CTX *ssl_ctx = NULL;
-    err = cwist_https_build_ssl_ctx(&ssl_ctx, cert_path, key_path, options, app);
+    err = cwist_https_build_ssl_ctx(&ssl_ctx, cert_path, key_path, options, pqc_enabled,
+                                    pqc_groups);
     if (!cwist_error_is_ok(&err)) {
         return err;
     }
@@ -2119,6 +2162,19 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
     }
     memset(ext, 0, sizeof(*ext));
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ext);
+    ext->cert_path = cwist_https_dup_owned(cert_path);
+    ext->key_path = cwist_https_dup_owned(key_path);
+    ext->pqc_layer_enabled = pqc_enabled;
+    ext->pqc_groups = cwist_https_dup_owned(pqc_groups);
+    if (!ext->cert_path || !ext->key_path || (pqc_groups && !ext->pqc_groups)) {
+        cwist_free(ext->cert_path);
+        cwist_free(ext->key_path);
+        cwist_free(ext->pqc_groups);
+        cwist_free(ext);
+        SSL_CTX_free(ssl_ctx);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return err;
+    }
     ext->magic = CWIST_HTTPS_CTX_EXT_MAGIC;
     ext->pub.ctx = ssl_ctx;
     ext->pub.http2_enabled = enable_http2;
@@ -2131,6 +2187,11 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
     cwist_tls_setup_shared_ticket_key(ssl_ctx, &ext->pub.ticket_key);
 
     SSL_CTX_set_alpn_select_cb(ssl_ctx, cwist_https_alpn_select_cb, (void *)&ext->pub);
+    /* Always install the SNI callback once at context build time so
+     * cwist_https_add_sni_cert() never mutates a live SSL_CTX. When no SNI
+     * entries are registered, cwist_https_sni_cb() returns SSL_TLSEXT_ERR_NOACK. */
+    SSL_CTX_set_tlsext_servername_callback(ssl_ctx, cwist_https_sni_cb);
+    SSL_CTX_set_tlsext_servername_arg(ssl_ctx, ext);
 
     *ctx = &ext->pub;
     err.error.err_i16 = 0; // Success
@@ -2165,12 +2226,30 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
 
     pthread_mutex_lock(&g_https_reload_lock);
 
+    bool pqc_enabled = false;
+    const char *pqc_groups = NULL;
+    cwist_tls_get_pqc_config(app, &pqc_enabled, &pqc_groups);
+
     cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
                                    .enable_http3 = ctx->http3_enabled};
     SSL_CTX *new_ctx = NULL;
-    err = cwist_https_build_ssl_ctx(&new_ctx, cert_path, key_path, &options, app);
+    err = cwist_https_build_ssl_ctx(&new_ctx, cert_path, key_path, &options, pqc_enabled,
+                                    pqc_groups);
     if (!cwist_error_is_ok(&err)) {
         pthread_mutex_unlock(&g_https_reload_lock);
+        return err;
+    }
+
+    char *new_cert_path = cwist_https_dup_owned(cert_path);
+    char *new_key_path = cwist_https_dup_owned(key_path);
+    char *new_pqc_groups = cwist_https_dup_owned(pqc_groups);
+    if (!new_cert_path || !new_key_path || (pqc_groups && !new_pqc_groups)) {
+        cwist_free(new_cert_path);
+        cwist_free(new_key_path);
+        cwist_free(new_pqc_groups);
+        SSL_CTX_free(new_ctx);
+        pthread_mutex_unlock(&g_https_reload_lock);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
 
@@ -2181,36 +2260,26 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
      * created the context. */
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
     pthread_rwlock_wrlock(&ctx->ctx_lock);
-    if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
-        SSL_CTX_set_ex_data(new_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
-#ifdef CWIST_TLS_MBEDTLS
-        cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
-        pthread_rwlock_rdlock(&ring->lock);
-        SSL_CTX_set_tlsext_ticket_key_cb(new_ctx, cwist_tls_ticket_key_cb);
-        pthread_rwlock_unlock(&ring->lock);
-#else
-        SSL_CTX_set_tlsext_ticket_key_cb(new_ctx, cwist_tls_ticket_key_cb);
-#endif
-    } else if (!ctx->ticket_key) {
-        /* No shared key was ever armed: do it now so the reloaded context
-         * matches a fresh one. */
-        cwist_tls_setup_shared_ticket_key(new_ctx, &ctx->ticket_key);
-    }
+    cwist_https_attach_ticket_key(new_ctx, ctx, true);
 
     SSL_CTX_set_alpn_select_cb(new_ctx, cwist_https_alpn_select_cb, (void *)ctx);
 
     cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    char *old_cert_path = NULL;
+    char *old_key_path = NULL;
+    char *old_pqc_groups = NULL;
     if (ext) {
-        if (ext->sni_head) {
-            SSL_CTX_set_tlsext_servername_callback(new_ctx, cwist_https_sni_cb);
-            SSL_CTX_set_tlsext_servername_arg(new_ctx, ext);
-        }
+        SSL_CTX_set_tlsext_servername_callback(new_ctx, cwist_https_sni_cb);
+        SSL_CTX_set_tlsext_servername_arg(new_ctx, ext);
         if (ext->client_verify_enabled && ext->client_ca_file) {
             cwist_error_t ca_err = cwist_https_apply_client_ca_to_ssl_ctx(
                 new_ctx, ext->client_ca_file, ext->require_client_cert);
             if (!cwist_error_is_ok(&ca_err)) {
                 pthread_rwlock_unlock(&ctx->ctx_lock);
                 pthread_mutex_unlock(&g_https_reload_lock);
+                cwist_free(new_cert_path);
+                cwist_free(new_key_path);
+                cwist_free(new_pqc_groups);
                 SSL_CTX_free(new_ctx);
                 return ca_err;
             }
@@ -2226,10 +2295,24 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
         if (ext->ech_keys && SSL_CTX_set1_ech_keys(new_ctx, ext->ech_keys) != 1) {
             pthread_rwlock_unlock(&ctx->ctx_lock);
             pthread_mutex_unlock(&g_https_reload_lock);
+            cwist_free(new_cert_path);
+            cwist_free(new_key_path);
+            cwist_free(new_pqc_groups);
             SSL_CTX_free(new_ctx);
             return make_ssl_error("Unable to carry over ECH keys");
         }
 #endif
+        old_cert_path = ext->cert_path;
+        old_key_path = ext->key_path;
+        old_pqc_groups = ext->pqc_groups;
+        ext->cert_path = new_cert_path;
+        ext->key_path = new_key_path;
+        ext->pqc_layer_enabled = pqc_enabled;
+        ext->pqc_groups = new_pqc_groups;
+    } else {
+        cwist_free(new_cert_path);
+        cwist_free(new_key_path);
+        cwist_free(new_pqc_groups);
     }
 
     SSL_CTX *old_ctx = ctx->ctx;
@@ -2237,6 +2320,9 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
     pthread_rwlock_unlock(&ctx->ctx_lock);
     pthread_mutex_unlock(&g_https_reload_lock);
 
+    cwist_free(old_cert_path);
+    cwist_free(old_key_path);
+    cwist_free(old_pqc_groups);
     /* Drops only the listener's reference; in-flight handshakes and
      * established connections hold their own. */
     if (old_ctx) SSL_CTX_free(old_ctx);
@@ -2259,17 +2345,26 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
         return err;
     }
 
+    pthread_mutex_lock(&g_https_reload_lock);
+
     cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
                                    .enable_http3 = ctx->http3_enabled};
     SSL_CTX *sni_ssl_ctx = NULL;
-    err = cwist_https_build_ssl_ctx(&sni_ssl_ctx, cert_path, key_path, &options, NULL);
+    err = cwist_https_build_ssl_ctx(&sni_ssl_ctx, cert_path, key_path, &options, false, NULL);
     if (!cwist_error_is_ok(&err)) {
+        pthread_mutex_unlock(&g_https_reload_lock);
         return err;
     }
 
     char *norm_host = (char *)cwist_alloc(hlen + 1);
-    if (!norm_host) {
+    char *cert_copy = cwist_https_dup_owned(cert_path);
+    char *key_copy = cwist_https_dup_owned(key_path);
+    if (!norm_host || !cert_copy || !key_copy) {
+        cwist_free(norm_host);
+        cwist_free(cert_copy);
+        cwist_free(key_copy);
         SSL_CTX_free(sni_ssl_ctx);
+        pthread_mutex_unlock(&g_https_reload_lock);
         err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
@@ -2283,19 +2378,11 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
 
     SSL_CTX *old_sni_ctx = NULL;
+    char *old_sni_cert = NULL;
+    char *old_sni_key = NULL;
     pthread_rwlock_wrlock(&ctx->ctx_lock);
 
-    if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
-        SSL_CTX_set_ex_data(sni_ssl_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
-#ifdef CWIST_TLS_MBEDTLS
-        cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
-        pthread_rwlock_rdlock(&ring->lock);
-        SSL_CTX_set_tlsext_ticket_key_cb(sni_ssl_ctx, cwist_tls_ticket_key_cb);
-        pthread_rwlock_unlock(&ring->lock);
-#else
-        SSL_CTX_set_tlsext_ticket_key_cb(sni_ssl_ctx, cwist_tls_ticket_key_cb);
-#endif
-    }
+    cwist_https_attach_ticket_key(sni_ssl_ctx, ctx, false);
     SSL_CTX_set_alpn_select_cb(sni_ssl_ctx, cwist_https_alpn_select_cb, (void *)ctx);
 
     if (ext->client_verify_enabled && ext->client_ca_file) {
@@ -2303,7 +2390,10 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
             sni_ssl_ctx, ext->client_ca_file, ext->require_client_cert);
         if (!cwist_error_is_ok(&ca_err)) {
             pthread_rwlock_unlock(&ctx->ctx_lock);
+            pthread_mutex_unlock(&g_https_reload_lock);
             cwist_free(norm_host);
+            cwist_free(cert_copy);
+            cwist_free(key_copy);
             SSL_CTX_free(sni_ssl_ctx);
             return ca_err;
         }
@@ -2319,35 +2409,53 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
     }
     if (existing) {
         old_sni_ctx = existing->ssl_ctx;
+        old_sni_cert = existing->cert_path;
+        old_sni_key = existing->key_path;
         existing->ssl_ctx = sni_ssl_ctx;
+        existing->cert_path = cert_copy;
+        existing->key_path = key_copy;
         cwist_free(norm_host);
     } else {
         cwist_https_sni_entry *entry =
             (cwist_https_sni_entry *)cwist_alloc(sizeof(cwist_https_sni_entry));
         if (!entry) {
             pthread_rwlock_unlock(&ctx->ctx_lock);
+            pthread_mutex_unlock(&g_https_reload_lock);
             cwist_free(norm_host);
+            cwist_free(cert_copy);
+            cwist_free(key_copy);
             SSL_CTX_free(sni_ssl_ctx);
             err.error.err_i16 = CWIST_ERROR_NOMEM;
             return err;
         }
         if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
         entry->hostname = norm_host;
+        entry->cert_path = cert_copy;
+        entry->key_path = key_copy;
         entry->ssl_ctx = sni_ssl_ctx;
         entry->next = ext->sni_head;
         ext->sni_head = entry;
     }
 
-    if (ctx->ctx) {
-        SSL_CTX_set_tlsext_servername_callback(ctx->ctx, cwist_https_sni_cb);
-        SSL_CTX_set_tlsext_servername_arg(ctx->ctx, ext);
-    }
+    /* The SNI callback is already installed on ctx->ctx at build/reload time,
+     * so we never mutate the live SSL_CTX here. */
     pthread_rwlock_unlock(&ctx->ctx_lock);
+    pthread_mutex_unlock(&g_https_reload_lock);
 
+    cwist_free(old_sni_cert);
+    cwist_free(old_sni_key);
     if (old_sni_ctx) SSL_CTX_free(old_sni_ctx);
     err.error.err_i16 = 0;
     return err;
 }
+
+typedef struct cwist_https_sni_rebuild {
+    cwist_https_sni_entry *entry;
+    char *cert_path;
+    char *key_path;
+    SSL_CTX *new_ctx;
+    SSL_CTX *old_ctx;
+} cwist_https_sni_rebuild;
 
 cwist_error_t cwist_https_set_client_ca(cwist_https_context *ctx, const char *ca_file,
                                         bool require_client_cert) {
@@ -2358,43 +2466,186 @@ cwist_error_t cwist_https_set_client_ca(cwist_https_context *ctx, const char *ca
         return err;
     }
 
-    char *ca_copy = cwist_strdup(ca_file);
+    char *ca_copy = cwist_https_dup_owned(ca_file);
     if (!ca_copy) {
         err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ca_copy);
 
-    pthread_rwlock_wrlock(&ctx->ctx_lock);
-    if (!ctx->ctx) {
+    pthread_mutex_lock(&g_https_reload_lock);
+
+    /* Snapshot main and SNI rebuild inputs under the read lock so file I/O and
+     * SSL_CTX construction never stall in-flight handshakes. */
+    char *main_cert = NULL;
+    char *main_key = NULL;
+    bool pqc_enabled = false;
+    char *pqc_groups = NULL;
+    cwist_https_options options = {0};
+    cwist_https_sni_rebuild *sni_rebuilds = NULL;
+    size_t sni_count = 0;
+    SSL_CTX *new_main_ctx = NULL;
+    SSL_CTX *old_main_ctx = NULL;
+    char *old_ca = NULL;
+
+    pthread_rwlock_rdlock(&ctx->ctx_lock);
+    if (!ctx->ctx || !ext->cert_path || !ext->key_path) {
         pthread_rwlock_unlock(&ctx->ctx_lock);
-        cwist_free(ca_copy);
         err.error.err_i16 = CWIST_FAILURE;
-        return err;
+        goto fail;
     }
-    err = cwist_https_apply_client_ca_to_ssl_ctx(ctx->ctx, ca_copy, require_client_cert);
-    if (!cwist_error_is_ok(&err)) {
+    options.enable_http2 = ctx->http2_enabled;
+    options.enable_http3 = ctx->http3_enabled;
+    main_cert = cwist_strdup(ext->cert_path);
+    main_key = cwist_strdup(ext->key_path);
+    pqc_enabled = ext->pqc_layer_enabled;
+    pqc_groups = ext->pqc_groups ? cwist_strdup(ext->pqc_groups) : NULL;
+    if (!main_cert || !main_key || (ext->pqc_groups && !pqc_groups)) {
         pthread_rwlock_unlock(&ctx->ctx_lock);
-        cwist_free(ca_copy);
-        return err;
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        goto fail;
     }
     for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
-        if (e->ssl_ctx) {
-            cwist_error_t sni_err =
-                cwist_https_apply_client_ca_to_ssl_ctx(e->ssl_ctx, ca_copy, require_client_cert);
-            if (!cwist_error_is_ok(&sni_err)) {
-                cwist_error_dispose(&sni_err);
+        sni_count++;
+    }
+    if (sni_count > 0) {
+        sni_rebuilds =
+            (cwist_https_sni_rebuild *)cwist_alloc(sni_count * sizeof(cwist_https_sni_rebuild));
+        if (!sni_rebuilds) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            err.error.err_i16 = CWIST_ERROR_NOMEM;
+            goto fail;
+        }
+        memset(sni_rebuilds, 0, sni_count * sizeof(cwist_https_sni_rebuild));
+        size_t i = 0;
+        for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next, i++) {
+            sni_rebuilds[i].entry = e;
+            if (!e->cert_path || !e->key_path) {
+                pthread_rwlock_unlock(&ctx->ctx_lock);
+                err.error.err_i16 = CWIST_FAILURE;
+                goto fail;
+            }
+            sni_rebuilds[i].cert_path = cwist_strdup(e->cert_path);
+            sni_rebuilds[i].key_path = cwist_strdup(e->key_path);
+            if (!sni_rebuilds[i].cert_path || !sni_rebuilds[i].key_path) {
+                pthread_rwlock_unlock(&ctx->ctx_lock);
+                err.error.err_i16 = CWIST_ERROR_NOMEM;
+                goto fail;
             }
         }
     }
-    char *old_ca = ext->client_ca_file;
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+
+    /* Build and fully validate the fresh main SSL_CTX with the new CA store.
+     * Starting from a fresh SSL_CTX ensures revoked/old CAs are replaced
+     * instead of appended by SSL_CTX_load_verify_locations(). */
+    err = cwist_https_build_ssl_ctx(&new_main_ctx, main_cert, main_key, &options, pqc_enabled,
+                                    pqc_groups);
+    if (!cwist_error_is_ok(&err)) {
+        goto fail;
+    }
+    err = cwist_https_apply_client_ca_to_ssl_ctx(new_main_ctx, ca_copy, require_client_cert);
+    if (!cwist_error_is_ok(&err)) {
+        goto fail;
+    }
+    pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
+    SSL_CTX_set_alpn_select_cb(new_main_ctx, cwist_https_alpn_select_cb, (void *)ctx);
+    SSL_CTX_set_tlsext_servername_callback(new_main_ctx, cwist_https_sni_cb);
+    SSL_CTX_set_tlsext_servername_arg(new_main_ctx, ext);
+
+    /* Build and validate every SNI replacement SSL_CTX before swapping any
+     * pointer so a failure on any SNI entry leaves all live contexts intact. */
+    for (size_t i = 0; i < sni_count; i++) {
+        SSL_CTX *sni_ctx = NULL;
+        err = cwist_https_build_ssl_ctx(&sni_ctx, sni_rebuilds[i].cert_path,
+                                        sni_rebuilds[i].key_path, &options, false, NULL);
+        if (!cwist_error_is_ok(&err)) {
+            goto fail;
+        }
+        err = cwist_https_apply_client_ca_to_ssl_ctx(sni_ctx, ca_copy, require_client_cert);
+        if (!cwist_error_is_ok(&err)) {
+            SSL_CTX_free(sni_ctx);
+            goto fail;
+        }
+        SSL_CTX_set_alpn_select_cb(sni_ctx, cwist_https_alpn_select_cb, (void *)ctx);
+        sni_rebuilds[i].new_ctx = sni_ctx;
+    }
+
+    /* Carry over live OCSP, ECH, and ticket ring state, then atomically swap
+     * main and all SNI SSL_CTX pointers together under the write lock. */
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
+    if (!ctx->ctx) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        err.error.err_i16 = CWIST_FAILURE;
+        goto fail;
+    }
+#ifndef CWIST_TLS_MBEDTLS
+    if (ext->ocsp_der && ext->ocsp_len > 0) {
+        if (SSL_CTX_set_ocsp_response(new_main_ctx, ext->ocsp_der, ext->ocsp_len) != 1) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            err = make_ssl_error("Unable to carry over OCSP stapling response");
+            goto fail;
+        }
+    }
+#endif
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+    if (ext->ech_keys && SSL_CTX_set1_ech_keys(new_main_ctx, ext->ech_keys) != 1) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        err = make_ssl_error("Unable to carry over ECH keys");
+        goto fail;
+    }
+#endif
+    cwist_https_attach_ticket_key(new_main_ctx, ctx, true);
+    for (size_t i = 0; i < sni_count; i++) {
+        cwist_https_attach_ticket_key(sni_rebuilds[i].new_ctx, ctx, false);
+    }
+
+    old_main_ctx = ctx->ctx;
+    ctx->ctx = new_main_ctx;
+    new_main_ctx = NULL;
+    for (size_t i = 0; i < sni_count; i++) {
+        sni_rebuilds[i].old_ctx = sni_rebuilds[i].entry->ssl_ctx;
+        sni_rebuilds[i].entry->ssl_ctx = sni_rebuilds[i].new_ctx;
+        sni_rebuilds[i].new_ctx = NULL;
+    }
+    old_ca = ext->client_ca_file;
     ext->client_ca_file = ca_copy;
     ext->require_client_cert = require_client_cert;
     ext->client_verify_enabled = true;
     pthread_rwlock_unlock(&ctx->ctx_lock);
+    pthread_mutex_unlock(&g_https_reload_lock);
 
+    /* Free superseded SSL_CTX references and temporary buffers only after
+     * releasing locks; in-flight handshakes hold their own SSL_CTX refs. */
     cwist_free(old_ca);
+    if (old_main_ctx) SSL_CTX_free(old_main_ctx);
+    for (size_t i = 0; i < sni_count; i++) {
+        if (sni_rebuilds[i].old_ctx) SSL_CTX_free(sni_rebuilds[i].old_ctx);
+        cwist_free(sni_rebuilds[i].cert_path);
+        cwist_free(sni_rebuilds[i].key_path);
+    }
+    cwist_free(sni_rebuilds);
+    cwist_free(main_cert);
+    cwist_free(main_key);
+    cwist_free(pqc_groups);
+
     err.error.err_i16 = 0;
+    return err;
+
+fail:
+    pthread_mutex_unlock(&g_https_reload_lock);
+    if (new_main_ctx) SSL_CTX_free(new_main_ctx);
+    if (sni_rebuilds) {
+        for (size_t i = 0; i < sni_count; i++) {
+            if (sni_rebuilds[i].new_ctx) SSL_CTX_free(sni_rebuilds[i].new_ctx);
+            cwist_free(sni_rebuilds[i].cert_path);
+            cwist_free(sni_rebuilds[i].key_path);
+        }
+        cwist_free(sni_rebuilds);
+    }
+    cwist_free(main_cert);
+    cwist_free(main_key);
+    cwist_free(pqc_groups);
+    cwist_free(ca_copy);
     return err;
 }
 
@@ -2540,9 +2791,17 @@ void cwist_https_destroy_context(cwist_https_context *ctx) {
                 cwist_https_sni_entry *next = e->next;
                 if (e->ssl_ctx) SSL_CTX_free(e->ssl_ctx);
                 cwist_free(e->hostname);
+                cwist_free(e->cert_path);
+                cwist_free(e->key_path);
                 cwist_free(e);
                 e = next;
             }
+            cwist_free(ext->cert_path);
+            ext->cert_path = NULL;
+            cwist_free(ext->key_path);
+            ext->key_path = NULL;
+            cwist_free(ext->pqc_groups);
+            ext->pqc_groups = NULL;
             cwist_free(ext->client_ca_file);
             ext->client_ca_file = NULL;
             cwist_free(ext->ocsp_der);
