@@ -1080,6 +1080,37 @@ static void test_https_handshake_total_deadline(void) {
 }
 #endif
 
+#ifndef CWIST_TLS_MBEDTLS
+/* Runs one TLS handshake that offers ECH from @p ech_list and returns whether
+ * it completed with ECH accepted. */
+static bool ech_handshake_accepted(cwist_https_context *ctx, const uint8_t *ech_list,
+                                   size_t ech_list_len) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    alpn_server_ctx srv = {.fd = sv[0], .ctx = ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+
+    SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+    assert(cctx != NULL);
+    SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+    SSL *cli = SSL_new(cctx);
+    assert(cli != NULL);
+    assert(SSL_set_tlsext_host_name(cli, "secret.example.test") == 1);
+    assert(SSL_set1_ech_config_list(cli, ech_list, ech_list_len) == 1);
+    assert(SSL_set_fd(cli, sv[1]) == 1);
+    bool accepted = SSL_connect(cli) == 1 && SSL_ech_accepted(cli) == 1;
+    if (accepted) SSL_shutdown(cli);
+    SSL_free(cli);
+    SSL_CTX_free(cctx);
+    close(sv[1]);
+    pthread_join(tid, NULL);
+    accepted = accepted && cwist_error_is_ok(&srv.result);
+    cwist_error_dispose(&srv.result);
+    return accepted;
+}
+#endif
+
 static void test_https_sni_mtls_ocsp_stek_ech(void) {
     printf("Testing HTTPS SNI, mTLS, OCSP stapling, STEK rotation, and ECH...\n");
 
@@ -1493,29 +1524,22 @@ static void test_https_sni_mtls_ocsp_stek_ech(void) {
             memcpy(ech_list + 2, ech_cfg, ech_cfg_len);
             OPENSSL_free(ech_cfg);
 
-            int sv[2];
-            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-            alpn_server_ctx srv = {
-                .fd = sv[0], .ctx = app->ssl_ctx, .protocol = CWIST_HTTPS_PROTOCOL_NONE};
-            pthread_t tid;
-            assert(pthread_create(&tid, NULL, alpn_server_thread, &srv) == 0);
+            assert(ech_handshake_accepted(app->ssl_ctx, ech_list, ech_cfg_len + 2));
 
-            SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
-            assert(cctx != NULL);
-            SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
-            SSL *cli = SSL_new(cctx);
-            assert(cli != NULL);
-            assert(SSL_set_tlsext_host_name(cli, "secret.example.test") == 1);
-            assert(SSL_set1_ech_config_list(cli, ech_list, ech_cfg_len + 2) == 1);
-            assert(SSL_set_fd(cli, sv[1]) == 1);
-            assert(SSL_connect(cli) == 1);
-            assert(SSL_ech_accepted(cli) == 1);
-            SSL_shutdown(cli);
-            SSL_free(cli);
-            SSL_CTX_free(cctx);
-            close(sv[1]);
-            pthread_join(tid, NULL);
-            assert(cwist_error_is_ok(&srv.result));
+            /* A certificate reload replaces the SSL_CTX: ECH must stay on. */
+            SSL_CTX *before_reload = app->ssl_ctx->ctx;
+            err = cwist_app_reload_tls(app, TEST_CERT, TEST_KEY);
+            assert(cwist_error_is_ok(&err));
+            assert(app->ssl_ctx->ctx != before_reload);
+            assert(ech_handshake_accepted(app->ssl_ctx, ech_list, ech_cfg_len + 2));
+
+            /* So must a second reload, and a reload that fails. */
+            err = cwist_app_reload_tls(app, TEST_CERT, TEST_KEY);
+            assert(cwist_error_is_ok(&err));
+            err = cwist_app_reload_tls(app, "/nonexistent/cert.pem", TEST_KEY);
+            assert(!cwist_error_is_ok(&err));
+            cwist_error_dispose(&err);
+            assert(ech_handshake_accepted(app->ssl_ctx, ech_list, ech_cfg_len + 2));
 
             free(ech_list);
             cwist_app_destroy(app);
