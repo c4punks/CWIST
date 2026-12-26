@@ -13,7 +13,9 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <sys/types.h>
 #include <time.h>
+#include <unistd.h>
 
 #if defined(CWIST_HAS_LIBPQ)
 #if defined(__has_include)
@@ -53,6 +55,9 @@ struct cwist_pg_pool {
     size_t *idle_slots;
     bool *leased;
     bool closing;
+    /* Process that created the pool; operations from any other process
+     * (a fork() child) fail closed before touching mutexes or sockets. */
+    pid_t owner_pid;
     _Atomic size_t acquire_refs;
     pthread_mutex_t mtx;
     pthread_cond_t cond;
@@ -406,6 +411,7 @@ cwist_pg_pool_t *cwist_pg_pool_create(const char *conninfo, size_t size) {
     if (!pool) return NULL;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(pool);
     memset(pool, 0, sizeof(*pool));
+    pool->owner_pid = getpid();
 
     pool->conninfo = cwist_strdup(conninfo);
     pool->conns = (cwist_pg_t **)cwist_alloc_array(size, sizeof(*pool->conns));
@@ -454,7 +460,7 @@ fail:
 }
 
 void cwist_pg_pool_destroy(cwist_pg_pool_t *pool) {
-    if (!pool) return;
+    if (!pool || pool->owner_pid != getpid()) return;
     pthread_mutex_lock(&pool->mtx);
     pool->closing = true;
     pthread_cond_broadcast(&pool->cond);
@@ -475,7 +481,7 @@ void cwist_pg_pool_destroy(cwist_pg_pool_t *pool) {
 }
 
 cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
-    if (!pool) return NULL;
+    if (!pool || pool->owner_pid != getpid()) return NULL;
     atomic_fetch_add_explicit(&pool->acquire_refs, 1, memory_order_acquire);
     pthread_mutex_lock(&pool->mtx);
     while (!pool->closing && pool->idle_count == 0) {
@@ -520,7 +526,7 @@ cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
 }
 
 void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn) {
-    if (!pool || !conn) return;
+    if (!pool || !conn || pool->owner_pid != getpid()) return;
     pthread_mutex_lock(&pool->mtx);
     size_t slot = pool->size;
     for (size_t i = 0; i < pool->size; i++) {

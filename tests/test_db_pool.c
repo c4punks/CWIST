@@ -9,6 +9,8 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 enum { POOL_TEST_WAITERS = 8 };
 
@@ -287,7 +289,69 @@ static void test_sqlite_parameterized_queries(void) {
     cwist_db_pool_destroy(pool);
 }
 
+static void test_pool_fork_guard(void) {
+    cwist_db_pool_t *pool = cwist_db_pool_create(":memory:", 2);
+    assert(pool != NULL);
+    cwist_error_t err = cwist_db_pool_exec(pool, "CREATE TABLE fg_t (id INTEGER PRIMARY KEY);");
+    assert(cwist_error_is_ok(&err));
+    err = cwist_db_pool_exec(pool, "INSERT INTO fg_t VALUES (1);");
+    assert(cwist_error_is_ok(&err));
+
+    cwist_db *held = cwist_db_pool_acquire(pool);
+    assert(held != NULL);
+    assert(cwist_db_pool_in_use(pool) == 1);
+
+    fflush(NULL);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        int ok = 1;
+        if (cwist_db_pool_in_use(pool) != 0) ok = 0;
+        if (cwist_db_pool_acquire(pool) != NULL) ok = 0;
+        if (cwist_db_pool_acquire_timeout(pool, 50) != NULL) ok = 0;
+
+        cwist_error_t cerr = cwist_db_pool_exec(pool, "INSERT INTO fg_t VALUES (2);");
+        if (cwist_error_is_ok(&cerr)) ok = 0;
+
+        cJSON *rows = NULL;
+        cerr = cwist_db_pool_query(pool, "SELECT * FROM fg_t;", &rows);
+        if (cwist_error_is_ok(&cerr)) ok = 0;
+
+        const char *params[] = {"3"};
+        cerr = cwist_db_pool_exec_params(pool, "INSERT INTO fg_t VALUES (?);", 1, params);
+        if (cwist_error_is_ok(&cerr)) ok = 0;
+
+        rows = (cJSON *)1;
+        cerr = cwist_db_pool_query_params(pool, "SELECT * FROM fg_t;", 0, NULL, &rows);
+        if (cwist_error_is_ok(&cerr) || rows != NULL) ok = 0;
+
+        cwist_db_pool_release(pool, held);
+        if (cwist_db_pool_destroy_timeout(pool, 50)) ok = 0;
+        cwist_db_pool_destroy(pool);
+        _exit(ok ? 0 : 1);
+    }
+
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+    /* Parent pool state and data must be completely untouched. */
+    assert(cwist_db_pool_in_use(pool) == 1);
+    cwist_db_pool_release(pool, held);
+    assert(cwist_db_pool_in_use(pool) == 0);
+
+    cJSON *rows = NULL;
+    err = cwist_db_pool_query(pool, "SELECT count(*) AS n FROM fg_t;", &rows);
+    assert(cwist_error_is_ok(&err) && rows != NULL);
+    assert(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "n")->valuestring, "1") == 0);
+    cJSON_Delete(rows);
+    cwist_db_pool_destroy(pool);
+}
+
 int main(void) {
+    /* Run the fork()-based owner_pid guard test before spawning any threads so TSan stays clean. */
+    test_pool_fork_guard();
+
     /* An unopenable path must fail cleanly instead of crashing. */
     assert(cwist_db_pool_create("/cwist-no-such-dir/pool.db", 4) == NULL);
 
