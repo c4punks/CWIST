@@ -23,6 +23,7 @@ cwist_app_use(app, cwist_mw_request_id(NULL));
 
 ### 액세스 로그 미들웨어
 요청 정보(메서드, 경로, 상태, 지연 시간)를 stdout에 기록합니다.
+기록되는 크기는 응답 본문의 크기이며, 정적 파일과 포인터 본문도 포함합니다. `HEAD` 요청이나 `304` 응답처럼 본문을 보내지 않으면 0입니다.
 `cwist_async_defer()`로 지연시킨 응답은 체인이 반환되는 시점에 상태와 크기를 알 수 없으므로 `-`로 기록합니다. JSON 형식에서는 `null`입니다.
 ```c
 cwist_app_use(app, cwist_mw_access_log(CWIST_LOG_COMBINED));
