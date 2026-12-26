@@ -1284,6 +1284,12 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, NULL);
         curl_easy_setopt(curl, CURLOPT_HEADERDATA, NULL);
 
+        /* The proxy itself stopped a response over its size limits, either in a
+         * callback or through CURLOPT_MAXFILESIZE_LARGE. The peer did answer:
+         * do not count a transport failure, and do not ask another peer. */
+        if (cc == CURLE_FILESIZE_EXCEEDED) u.too_big = true;
+        if (u.too_big) break;
+
         if (rule && cur_up_idx < rule->upstream_count) {
             if (cc == CURLE_OK && !u.bad_header && u.status >= 200 && u.status <= 999) {
                 proxy_upstream_record_success(&rule->upstreams[cur_up_idx]);
