@@ -666,7 +666,6 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
 
     bool autoescape = default_autoescape;
     bool escaped = false;
-    bool first = true;
     char *cursor = filters;
     char *filter;
     while ((filter = next_filter(&cursor)) != NULL) {
@@ -675,8 +674,10 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
         if (strcmp(filter, "safe") == 0 || strcmp(filter, "raw") == 0) {
             autoescape = false;
         } else if (default_argument(filter, &arg, &arg_len)) {
-            /* Applies to a missing variable as well as an empty one (#985). */
-            if (!have || !current->data || !current->data[0]) {
+            /* Applies to a missing variable as well as an empty one (#985). An
+             * array or object with members has no text but is neither (#1979). */
+            bool has_members = !have && cJSON_GetArraySize(node) > 0;
+            if (!has_members && (!have || !current->data || !current->data[0])) {
                 cwist_sstring_destroy(current);
                 current = cwist_sstring_create();
                 if (!current) goto oom;
@@ -687,9 +688,9 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
                 have = true;
                 escaped = false;
             }
-        } else if (first && (strcmp(filter, "length") == 0 || strcmp(filter, "len") == 0) &&
-                   (cJSON_IsArray(node) || cJSON_IsObject(node) || !have)) {
-            /* Item count for arrays and objects, 0 for a missing value (#986). */
+        } else if (!have && (strcmp(filter, "length") == 0 || strcmp(filter, "len") == 0)) {
+            /* Item count for arrays and objects, 0 for a missing value (#986).
+             * No earlier filter has produced text, so node is still the value. */
             char length[64];
             snprintf(length, sizeof(length), "%d", node ? cJSON_GetArraySize(node) : 0);
             cwist_sstring_destroy(current);
@@ -712,7 +713,6 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
              * on markup, and escaping it again would print "&amp;lt;". */
             if (strcmp(filter, "escape") == 0 || strcmp(filter, "e") == 0) escaped = true;
         }
-        first = false;
     }
     if (!have) {
         cwist_sstring_destroy(current);
