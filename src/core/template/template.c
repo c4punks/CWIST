@@ -403,17 +403,79 @@ static const char *find_raw_end(const char *start) {
     return NULL;
 }
 
+typedef struct {
+    template_tag_kind open_kind;
+    const char *opening;
+    bool seen_else;
+} block_stack_frame;
+
+typedef struct {
+    block_stack_frame inline_buf[16];
+    block_stack_frame *items;
+    size_t count;
+    size_t cap;
+} block_stack;
+
+static void block_stack_init(block_stack *stack) {
+    stack->items = stack->inline_buf;
+    stack->count = 0;
+    stack->cap = sizeof(stack->inline_buf) / sizeof(stack->inline_buf[0]);
+}
+
+static void block_stack_free(block_stack *stack) {
+    if (stack->items && stack->items != stack->inline_buf) cwist_free(stack->items);
+    stack->items = NULL;
+    stack->count = 0;
+    stack->cap = 0;
+}
+
+static bool block_stack_push(block_stack *stack, template_tag_kind open_kind,
+                             const char *opening) {
+    if (stack->count >= stack->cap) {
+        size_t new_cap = stack->cap ? stack->cap * 2 : 16;
+        if (new_cap < stack->cap || new_cap > SIZE_MAX / sizeof(block_stack_frame)) return false;
+        block_stack_frame *grown;
+        if (stack->items == stack->inline_buf) {
+            grown = (block_stack_frame *)cwist_alloc(new_cap * sizeof(block_stack_frame));
+            if (!grown) return false;
+            memcpy(grown, stack->inline_buf, stack->count * sizeof(block_stack_frame));
+        } else {
+            grown = (block_stack_frame *)cwist_realloc(stack->items,
+                                                         new_cap * sizeof(block_stack_frame));
+            if (!grown) return false;
+        }
+        stack->items = grown;
+        stack->cap = new_cap;
+    }
+    stack->items[stack->count].open_kind = open_kind;
+    stack->items[stack->count].opening = opening;
+    stack->items[stack->count].seen_else = false;
+    stack->count++;
+    return true;
+}
+
+static template_tag_kind block_close_for_open(template_tag_kind open_kind) {
+    switch (open_kind) {
+        case TAG_IF: return TAG_ENDIF;
+        case TAG_FOR: return TAG_ENDFOR;
+        case TAG_BLOCK: return TAG_ENDBLOCK;
+        default: return TAG_NONE;
+    }
+}
+
 /** @brief Locate a matching control terminator without reading tags inside comments/variables/raw. */
 static const char *find_block_end(const char *start, const char *opening,
                                   template_tag_kind open_kind, if_branch_list *branches,
                                   const template_source *source) {
-    const template_tag_kind close_kind =
-        open_kind == TAG_IF ? TAG_ENDIF : (open_kind == TAG_FOR ? TAG_ENDFOR : TAG_ENDBLOCK);
-    int nested = 0;
-    int if_depth = 0;
-    bool seen_else = false;
+    block_stack stack;
+    block_stack_init(&stack);
+    /* Initial push always fits inside stack.inline_buf. */
+    (void)block_stack_push(&stack, open_kind, opening);
     const char *scan = start;
     const char *end;
+    const char *err_pos = opening;
+    cwist_template_error_code_t err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+
     while (*scan) {
         if (scan[0] != '{') {
             scan++;
@@ -435,53 +497,56 @@ static const char *find_block_end(const char *start, const char *opening,
                 if (!end) goto unclosed_tag;
                 template_tag_kind kind = tag_command(scan + 2);
                 if (kind == TAG_NONE) {
-                    template_report_error(source, scan, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
-                    return NULL;
+                    err_pos = scan;
+                    err_code = CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT;
+                    goto fail;
                 }
                 if (kind == TAG_RAW) {
                     const char *raw_end = find_raw_end(end + 2);
                     if (!raw_end) {
-                        template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                        return NULL;
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                        goto fail;
                     }
                     scan = strstr(raw_end, "%}") + 2;
                     break;
                 }
                 if (kind == TAG_ENDRAW) {
-                    template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                    return NULL;
+                    err_pos = scan;
+                    err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                    goto fail;
                 }
-                if (kind == open_kind) {
-                    nested++;
-                } else if (kind == close_kind) {
-                    if (nested == 0) return scan;
-                    nested--;
-                } else if (open_kind == TAG_IF) {
-                    if ((kind == TAG_ELIF || kind == TAG_ELSE) && nested == 0) {
-                        if (!branches || seen_else) {
-                            template_report_error(source, scan,
-                                                  CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                            return NULL;
-                        }
-                        if (kind == TAG_ELSE) seen_else = true;
-                        if (!if_branch_list_push(branches, scan, end, kind == TAG_ELSE)) {
-                            template_report_error(source, scan, CWIST_TEMPLATE_ERROR_NO_MEMORY);
-                            return NULL;
-                        }
+                block_stack_frame *top = &stack.items[stack.count - 1];
+                if (kind == TAG_IF || kind == TAG_FOR || kind == TAG_BLOCK) {
+                    if (!block_stack_push(&stack, kind, scan)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_NO_MEMORY;
+                        goto fail;
                     }
-                } else {
-                    if (kind == TAG_IF) {
-                        if_depth++;
-                    } else if (kind == TAG_ENDIF) {
-                        if (if_depth == 0) {
-                            template_report_error(source, scan,
-                                                  CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                            return NULL;
-                        }
-                        if_depth--;
-                    } else if ((kind == TAG_ELIF || kind == TAG_ELSE) && if_depth == 0) {
-                        template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                        return NULL;
+                } else if (kind == TAG_ENDIF || kind == TAG_ENDFOR || kind == TAG_ENDBLOCK) {
+                    if (kind != block_close_for_open(top->open_kind)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                        goto fail;
+                    }
+                    stack.count--;
+                    if (stack.count == 0) {
+                        block_stack_free(&stack);
+                        return scan;
+                    }
+                } else if (kind == TAG_ELIF || kind == TAG_ELSE) {
+                    if (top->open_kind != TAG_IF || top->seen_else ||
+                        (stack.count == 1 && !branches)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                        goto fail;
+                    }
+                    if (kind == TAG_ELSE) top->seen_else = true;
+                    if (stack.count == 1 &&
+                        !if_branch_list_push(branches, scan, end, kind == TAG_ELSE)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_NO_MEMORY;
+                        goto fail;
                     }
                 }
                 scan = end + 2;
@@ -492,10 +557,16 @@ static const char *find_block_end(const char *start, const char *opening,
     }
 
 unclosed_block:
-    template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-    return NULL;
+    err_pos = stack.items[stack.count - 1].opening;
+    err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+    goto fail;
+
 unclosed_tag:
-    template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+    err_pos = scan;
+    err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_TAG;
+fail:
+    block_stack_free(&stack);
+    template_report_error(source, err_pos, err_code);
     return NULL;
 }
 
