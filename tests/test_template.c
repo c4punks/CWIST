@@ -819,8 +819,32 @@ static void test_quoted_tag_delimiters(void) {
     cJSON_Delete(ctx);
 }
 
+/* #1979: an array or object with members is not an empty value, and a filter
+ * that leaves it alone does not hide it from length. */
+static void test_default_on_containers(void) {
+    static const char json[] = "{\"items\":[1,2,3],\"user\":{\"name\":\"a\"},\"none\":[],"
+                               "\"blank\":{},\"nil\":null,\"zero\":0,\"empty\":\"\"}";
+    expect_render("[{{ items|default(\"x\") }}]", json, "[]");
+    expect_render("[{{ user|default(\"x\") }}]", json, "[]");
+    expect_render("{{ items|default(\"none\")|length }}", json, "3");
+    expect_render("{{ user|default(\"none\")|length }}", json, "1");
+    expect_render("{{ items|safe|length }}", json, "3");
+    expect_render("{{ items|length|default(\"x\") }}", json, "3");
+
+    /* Empty, null and missing values still take the fallback. */
+    expect_render("{{ none|default(\"x\") }}", json, "x");
+    expect_render("{{ blank|default(\"x\") }}", json, "x");
+    expect_render("{{ nil|default(\"x\") }}", json, "x");
+    expect_render("{{ empty|default(\"x\") }}", json, "x");
+    expect_render("{{ missing|default(\"x\") }}", json, "x");
+    expect_render("{{ none|default(\"four\")|length }}", json, "4");
+    expect_render("{{ missing|length }}{{ none|length }}", json, "00");
+    expect_render("{{ zero|default(\"x\") }}", json, "0");
+}
+
 int main(void) {
     test_loop_variable_shadows_context();
+    test_default_on_containers();
     test_tag_whitespace();
     cJSON *context = cJSON_CreateObject();
     assert(context != NULL);
