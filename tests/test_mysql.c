@@ -2,6 +2,7 @@
 #include <cwist/core/db/mysql.h>
 #include <cjson/cJSON.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 #if defined(CWIST_HAS_MYSQL)
@@ -9,6 +10,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #endif
@@ -68,7 +70,47 @@ static void test_kv_defaults_preserved(void) {
 #endif
 }
 
+static void test_pool_fork_guard(void) {
+#if defined(CWIST_HAS_MYSQL)
+    /* Opt-in live check: MySQL/MariaDB auth negotiation varies across client libs. */
+    const char *conninfo = getenv("CWIST_TEST_MYSQL_CONNINFO");
+    if (!conninfo || conninfo[0] == '\0') return;
+    cwist_mysql_pool_t *pool = cwist_mysql_pool_create(conninfo, 1);
+    assert(pool != NULL);
+    cwist_mysql_t *held = cwist_mysql_pool_acquire(pool);
+    assert(held != NULL);
+
+    fflush(NULL);
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int ok = 1;
+        if (cwist_mysql_pool_acquire(pool) != NULL) ok = 0;
+        cwist_error_t cerr = cwist_mysql_pool_exec(pool, "SELECT 1;");
+        if (cwist_error_is_ok(&cerr)) ok = 0;
+        cJSON *rows = (cJSON *)1;
+        cerr = cwist_mysql_pool_exec_params(pool, "SELECT 1;", 0, NULL, &rows);
+        if (cwist_error_is_ok(&cerr) || rows != NULL) ok = 0;
+        cwist_mysql_pool_release(pool, held);
+        cwist_mysql_pool_destroy(pool);
+        _exit(ok ? 0 : 1);
+    }
+
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+    cwist_mysql_pool_release(pool, held);
+    cwist_error_t err = cwist_mysql_pool_exec(pool, "SELECT 1;");
+    assert(cwist_error_is_ok(&err));
+    cwist_mysql_pool_destroy(pool);
+#endif
+}
+
 int main(void) {
+    /* Run before any threads are spawned so TSan permits fork(). */
+    test_pool_fork_guard();
+
     /* Invalid conninfo / NULL handling */
     assert(cwist_mysql_connect(NULL) == NULL);
     assert(cwist_mysql_connect("") == NULL);
