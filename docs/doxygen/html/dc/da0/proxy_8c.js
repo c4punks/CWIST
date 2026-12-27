@@ -29,6 +29,7 @@ var proxy_8c =
     [ "proxy_tunnel_job", "dc/da0/proxy_8c.html#a3c90b0c7df1e7afbc75ca16e8711f05e", null ],
     [ "proxy_up_reader", "dc/da0/proxy_8c.html#a4b31e4e0e297dbd90b0fee784c3b7e61", null ],
     [ "proxy_upstream", "dc/da0/proxy_8c.html#a2d0781528eda46aaee4d6a4684e88cc3", null ],
+    [ "proxy_upstream_health", "dc/da0/proxy_8c.html#a6a9d33e476e32be865633d46966cef4c", null ],
     [ "proxy_upstream_res", "dc/da0/proxy_8c.html#af92dedd1c3ebe73f3ef1848470e4c73f", null ],
     [ "cwist_proxy_body_grow", "dc/da0/proxy_8c.html#ad89a2a596260a804df62c129c8e2172a", null ],
     [ "cwist_proxy_header_name_ok", "dc/da0/proxy_8c.html#a8bd1900b49ac25e18ee8f1dc9acab3ec", null ],
@@ -42,7 +43,9 @@ var proxy_8c =
     [ "cwist_proxy_route", "dc/da0/proxy_8c.html#a85408303c607698a8ff90e5dcc9917e1", null ],
     [ "cwist_proxy_route_add_upstream", "dc/da0/proxy_8c.html#af2993997888601c165bfe5f688200981", null ],
     [ "cwist_proxy_tcp_forward", "dc/da0/proxy_8c.html#a07cabcfdeb16a5a673b6f0dca0253771", null ],
+    [ "cwist_proxy_test_init_shared_health", "dc/da0/proxy_8c.html#af77d1c0134043aa5d5d0954c760757f3", null ],
     [ "cwist_proxy_test_record_upstream_result", "dc/da0/proxy_8c.html#a541cb1257b584337259be9149439f6fc", null ],
+    [ "cwist_proxy_test_set_active_health", "dc/da0/proxy_8c.html#a00806a1d07c8389fb57940f9acd87dc4", null ],
     [ "cwist_proxy_udp_forward", "dc/da0/proxy_8c.html#a248637d1c3043f5871c213f5f7f9eb1a", null ],
     [ "cwist_proxy", "dc/da0/proxy_8c.html#a3e1bcbabbfb63dde10014452e85e6d1c", null ]
 ];

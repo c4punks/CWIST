@@ -15,5 +15,6 @@ var searchData=
   ['proxy_5fudp_5fsession_12',['proxy_udp_session',['../d2/d62/transport_8c.html#aa82ce75088aaa26e381d90c473a993ef',1,'transport.c']]],
   ['proxy_5fup_5freader_13',['proxy_up_reader',['../dc/da0/proxy_8c.html#a4b31e4e0e297dbd90b0fee784c3b7e61',1,'proxy.c']]],
   ['proxy_5fupstream_14',['proxy_upstream',['../dc/da0/proxy_8c.html#a2d0781528eda46aaee4d6a4684e88cc3',1,'proxy.c']]],
-  ['proxy_5fupstream_5fres_15',['proxy_upstream_res',['../dc/da0/proxy_8c.html#af92dedd1c3ebe73f3ef1848470e4c73f',1,'proxy.c']]]
+  ['proxy_5fupstream_5fhealth_15',['proxy_upstream_health',['../dc/da0/proxy_8c.html#a6a9d33e476e32be865633d46966cef4c',1,'proxy.c']]],
+  ['proxy_5fupstream_5fres_16',['proxy_upstream_res',['../dc/da0/proxy_8c.html#af92dedd1c3ebe73f3ef1848470e4c73f',1,'proxy.c']]]
 ];

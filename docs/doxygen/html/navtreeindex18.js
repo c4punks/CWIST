@@ -1,5 +1,9 @@
 var NAVTREEINDEX18 =
 {
+"da/d54/md_docs_2api_2security-and-ops.html#autotoc_md383":[18,6,0],
+"da/d54/md_docs_2api_2security-and-ops.html#autotoc_md384":[18,6,1],
+"da/d54/md_docs_2api_2security-and-ops.html#autotoc_md385":[18,7],
+"da/d54/md_docs_2api_2security-and-ops.html#autotoc_md386":[18,8],
 "da/d58/deprecated.html":[126],
 "da/d65/structcwist__grpc__client__options.html":[127,0,28],
 "da/d65/structcwist__grpc__client__options.html#a04b2c0e299109ff5c96b01338cbd57c7":[127,0,28,3],
@@ -245,9 +249,5 @@ var NAVTREEINDEX18 =
 "da/dc7/net_2graphql_2graphql__ws_8h.html#a8de4e8baedecce82834c218047361137":[128,0,1,0,2,1,1,12],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#a92cb6bc4a03e17d2e6b3fd6e80818a22":[128,0,1,0,2,1,1,17],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#aaeb854b70b085b4aa06250726ed6fb7a":[128,0,1,0,2,1,1,9],
-"da/dc7/net_2graphql_2graphql__ws_8h.html#ad01f07758da5161ab6c7ef39c152f044":[128,0,1,0,2,1,1,15],
-"da/dc7/net_2graphql_2graphql__ws_8h.html#add137bbd8e154c3c007cfb8d2cbca0d5":[128,0,1,0,2,1,1,7],
-"da/dc7/net_2graphql_2graphql__ws_8h.html#ae5c0c9c88ab2c2c0ae6b1cb7a7cdbcfc":[128,0,1,0,2,1,1,14],
-"da/dc7/net_2graphql_2graphql__ws_8h.html#aff69f58e0ca64106d16fbbc62218edc9":[128,0,1,0,2,1,1,18],
-"da/dc7/net_2graphql_2graphql__ws_8h_source.html":[128,0,1,0,2,1,1]
+"da/dc7/net_2graphql_2graphql__ws_8h.html#ad01f07758da5161ab6c7ef39c152f044":[128,0,1,0,2,1,1,15]
 };
