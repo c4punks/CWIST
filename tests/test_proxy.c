@@ -22,9 +22,11 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -55,6 +57,11 @@
 #define SIZE_PROXY_PORT 19986  /* single-worker front with an 8-byte response limit */
 #define SIZE_UP_A_PORT 19987   /* counting upstream whose answers exceed that limit */
 #define SIZE_UP_B_PORT 19988   /* counting upstream that never exceeds it */
+#define HEALTH_PROXY_PORT 19989 /* 2-worker front with active health checks (#1986) */
+#define HEALTH_UP_A_PORT 19990  /* upstream whose /health status is toggled via shared mmap */
+#define HEALTH_UP_B_PORT 19991  /* always-healthy upstream */
+
+static _Atomic int *g_health_a_status = NULL;
 
 static char g_cert[256];
 static char g_key[256];
@@ -296,6 +303,79 @@ static void test_load_balancing_rules(void) {
     cwist_proxy_reset();
 }
 
+static void test_shared_health_fork(void) {
+    printf("shared upstream health across fork (#1986)\n");
+    cwist_proxy_reset();
+
+    cwist_error_t e = cwist_proxy_route_add_upstream(
+        "http://fork.test:8080", "/svc", "http://127.0.0.1:4001", "/a", 1);
+    CHECK(cwist_error_is_ok(&e), "add first upstream for fork test");
+    e = cwist_proxy_route_add_upstream(
+        "http://fork.test:8080", "/svc", "http://127.0.0.1:4002", "/b", 1);
+    CHECK(cwist_error_is_ok(&e), "add second upstream for fork test");
+    CHECK(cwist_proxy_test_init_shared_health(), "allocate shared health table");
+
+    /* Child records a passive failure on 4001; parent must see it immediately. */
+    pid_t pid = fork();
+    if (pid == 0) {
+        cwist_proxy_test_record_upstream_result(8080, "fork.test:8080", "/svc/ping",
+                                                "http://127.0.0.1:4001", false);
+        _exit(0);
+    }
+    CHECK(pid >= 0, "fork worker for passive failure");
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "passive failure child exited cleanly");
+    int failover_b = 0;
+    for (int i = 0; i < 6; i++) {
+        char *u = cwist_proxy_resolve_url(8080, "fork.test:8080", "/svc/ping", NULL, NULL);
+        if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) failover_b++;
+        cwist_free(u);
+    }
+    CHECK(failover_b == 6, "parent sees passive failure recorded by forked worker");
+
+    /* Recover, then mark 4001 actively unhealthy in parent; child must see it. */
+    cwist_proxy_test_record_upstream_result(8080, "fork.test:8080", "/svc/ping",
+                                            "http://127.0.0.1:4001", true);
+    cwist_proxy_test_set_active_health(8080, "fork.test:8080", "/svc/ping",
+                                       "http://127.0.0.1:4001", false);
+    pid = fork();
+    if (pid == 0) {
+        int b = 0;
+        for (int i = 0; i < 6; i++) {
+            char *u = cwist_proxy_resolve_url(8080, "fork.test:8080", "/svc/ping", NULL, NULL);
+            if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) b++;
+            cwist_free(u);
+        }
+        _exit(b == 6 ? 0 : 1);
+    }
+    CHECK(pid >= 0, "fork worker for active unhealthy check");
+    status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "forked worker sees active unhealthy update from parent");
+
+    /* Mark 4001 actively healthy again in parent; child must route to both. */
+    cwist_proxy_test_set_active_health(8080, "fork.test:8080", "/svc/ping",
+                                       "http://127.0.0.1:4001", true);
+    pid = fork();
+    if (pid == 0) {
+        int a = 0, b = 0;
+        for (int i = 0; i < 6; i++) {
+            char *u = cwist_proxy_resolve_url(8080, "fork.test:8080", "/svc/ping", NULL, NULL);
+            if (u && strcmp(u, "http://127.0.0.1:4001/a/ping") == 0) a++;
+            else if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) b++;
+            cwist_free(u);
+        }
+        _exit((a > 0 && b > 0) ? 0 : 1);
+    }
+    CHECK(pid >= 0, "fork worker for active recovery check");
+    status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "forked worker sees active recovery update from parent");
+
+    cwist_proxy_reset();
+}
+
 /* --- End-to-end ------------------------------------------------------------------ */
 
 static const char *hdr(cwist_http_request *req, const char *k) {
@@ -476,6 +556,59 @@ static void run_size_upstream_a(void) {
 
 static void run_size_upstream_b(void) {
     serve_size_upstream(SIZE_UP_B_PORT, "B");
+}
+
+static void serve_health_upstream(int port, const char *name, _Atomic int *health_status) {
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons((unsigned short)port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(ls, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(ls, 32) != 0) _exit(3);
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) continue;
+        char req[2048], out[512];
+        size_t used = 0;
+        ssize_t n;
+        req[0] = '\0';
+        while (used < sizeof(req) - 1 && !strstr(req, "\r\n\r\n") &&
+               (n = read(fd, req + used, sizeof(req) - 1 - used)) > 0) {
+            used += (size_t)n;
+            req[used] = '\0';
+        }
+        if (used == 0) {
+            close(fd);
+            continue;
+        }
+        int code = 200;
+        const char *reason = "OK";
+        const char *body = name;
+        if (strncmp(req, "GET /health ", 12) == 0 && health_status) {
+            code = atomic_load_explicit(health_status, memory_order_acquire);
+            if (code != 200) {
+                reason = "Service Unavailable";
+                body = "down";
+            }
+        }
+        int len = snprintf(out, sizeof(out),
+                           "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: %zu\r\n\r\n%s",
+                           code, reason, strlen(body), body);
+        n = write(fd, out, (size_t)len);
+        (void)n;
+        close(fd);
+    }
+}
+
+static void run_health_upstream_a(void) {
+    serve_health_upstream(HEALTH_UP_A_PORT, "A", g_health_a_status);
+}
+
+static void run_health_upstream_b(void) {
+    serve_health_upstream(HEALTH_UP_B_PORT, "B", NULL);
 }
 
 static bool upstream_options_only(cwist_app *app, cwist_http_request *req) {
@@ -890,6 +1023,21 @@ static void run_size_proxy(void) {
                                        "http://127.0.0.1:19988", "/", 1);
     }
     cwist_proxy.max_response_bytes = 8;
+    cwist_proxy.workers = 2;
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
+static void run_health_proxy(void) {
+#if !defined(__SANITIZE_THREAD__)
+    setenv("CWIST_WORKERS", "2", 1);
+#endif
+    cwist_proxy_route_add_upstream("http://health.test:19989", "/", "http://127.0.0.1:19990", "/",
+                                   1);
+    cwist_proxy_route_add_upstream("http://health.test:19989", "/", "http://127.0.0.1:19991", "/",
+                                   1);
+    cwist_proxy.health_check_path = "/health";
+    cwist_proxy.health_check_interval_ms = 50;
+    cwist_proxy.health_cooldown_ms = 10000;
     cwist_proxy.workers = 2;
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
@@ -1916,8 +2064,62 @@ static void test_size_limit_keeps_peer(void) {
             free(r);
         }
         snprintf(msg, sizeof(msg), "%s: both peers stay in rotation (%s)", cases[i].msg, order);
-        CHECK(strcmp(order, "BABA") == 0, msg);
+    CHECK(strcmp(order, "BABA") == 0, msg);
     }
+}
+
+static void test_active_health_shared_workers(void) {
+    printf("active health checks shared across forked workers (#1986)\n");
+    if (!g_health_a_status) {
+        CHECK(false, "shared health toggle mmap");
+        return;
+    }
+
+    int hits_a = 0, hits_b = 0;
+    for (int i = 0; i < 16; i++) {
+        char *r = exchange(
+            HEALTH_PROXY_PORT,
+            "GET /who HTTP/1.1\r\nHost: health.test:19989\r\nConnection: close\r\n\r\n");
+        const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+        if (body && body[4] == 'A') hits_a++;
+        else if (body && body[4] == 'B') hits_b++;
+        free(r);
+    }
+    CHECK(hits_a > 0 && hits_b > 0, "both upstreams receive traffic while healthy");
+
+    /* Flip A's /health to 503; wait for parent health thread to propagate to all workers. */
+    atomic_store_explicit(g_health_a_status, 503, memory_order_release);
+    usleep(300000);
+    hits_a = 0;
+    hits_b = 0;
+    for (int i = 0; i < 24; i++) {
+        char *r = exchange(
+            HEALTH_PROXY_PORT,
+            "GET /who HTTP/1.1\r\nHost: health.test:19989\r\nConnection: close\r\n\r\n");
+        const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+        if (body && body[4] == 'A') hits_a++;
+        else if (body && body[4] == 'B') hits_b++;
+        free(r);
+    }
+    CHECK(hits_a == 0 && hits_b == 24,
+          "all forked workers stop routing to actively unhealthy upstream");
+
+    /* Recover A's /health to 200; verify traffic returns to both upstreams. */
+    atomic_store_explicit(g_health_a_status, 200, memory_order_release);
+    bool seen_a = false, seen_b = false;
+    for (int round = 0; round < 40 && !(seen_a && seen_b); round++) {
+        usleep(50000);
+        for (int i = 0; i < 4; i++) {
+            char *r = exchange(
+                HEALTH_PROXY_PORT,
+                "GET /who HTTP/1.1\r\nHost: health.test:19989\r\nConnection: close\r\n\r\n");
+            const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+            if (body && body[4] == 'A') seen_a = true;
+            else if (body && body[4] == 'B') seen_b = true;
+            free(r);
+        }
+    }
+    CHECK(seen_a && seen_b, "recovered upstream rejoins rotation across forked workers");
 }
 
 static void test_h2_upstream(void) {
@@ -2048,6 +2250,15 @@ int main(void) {
     test_body_grow();
     test_rules();
     test_load_balancing_rules();
+    test_shared_health_fork();
+
+    g_health_a_status = mmap(NULL, sizeof(*g_health_a_status), PROT_READ | PROT_WRITE,
+                             MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (g_health_a_status != MAP_FAILED) {
+        atomic_init(g_health_a_status, 200);
+    } else {
+        g_health_a_status = NULL;
+    }
 
     if (make_cert() != 0) {
         printf("  FAIL could not create a test certificate (openssl CLI)\n");
@@ -2060,6 +2271,9 @@ int main(void) {
     pid_t szua = spawn(run_size_upstream_a);
     pid_t szub = spawn(run_size_upstream_b);
     pid_t szpx = spawn(run_size_proxy);
+    pid_t hua = spawn(run_health_upstream_a);
+    pid_t hub = spawn(run_health_upstream_b);
+    pid_t hpx = spawn(run_health_proxy);
     pid_t px = spawn(run_single_port_proxy);
     pid_t mp = spawn(run_multiport_proxy);
     pid_t wsu = spawn(run_ws_upstream);
@@ -2084,7 +2298,9 @@ int main(void) {
         wait_port(LIMIT_PROXY_PORT) != 0 || wait_port(WS_STRICT_UP_PORT) != 0 ||
         wait_port(SLOW_WS_UP_PORT) != 0 || wait_port(DEFER_PROXY_PORT) != 0 ||
         wait_port(DROP_UP_PORT) != 0 || wait_port(SIZE_UP_A_PORT) != 0 ||
-        wait_port(SIZE_UP_B_PORT) != 0 || wait_port(SIZE_PROXY_PORT) != 0) {
+        wait_port(SIZE_UP_B_PORT) != 0 || wait_port(SIZE_PROXY_PORT) != 0 ||
+        wait_port(HEALTH_UP_A_PORT) != 0 || wait_port(HEALTH_UP_B_PORT) != 0 ||
+        wait_port(HEALTH_PROXY_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
@@ -2092,6 +2308,7 @@ int main(void) {
         test_lb_and_failover();
         test_failover_does_not_replay();
         test_size_limit_keeps_peer();
+        test_active_health_shared_workers();
         test_tls_levels();
         test_h2_upstream();
         test_h3_front();
@@ -2116,12 +2333,19 @@ int main(void) {
     stop_group(wss);
     stop_group(wsu);
     stop_group(px);
+    stop_group(hpx);
+    stop_group(hub);
+    stop_group(hua);
     stop_group(szpx);
     stop_group(szub);
     stop_group(szua);
     stop_group(dropu);
     stop_group(mp);
     stop_group(up);
+    if (g_health_a_status) {
+        munmap(g_health_a_status, sizeof(*g_health_a_status));
+        g_health_a_status = NULL;
+    }
     curl_global_cleanup();
     remove_cert();
 
