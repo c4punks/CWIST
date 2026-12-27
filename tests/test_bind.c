@@ -1161,7 +1161,87 @@ static void test_zod_large_object_duplicate_keys(void) {
     printf("  OK\n");
 }
 
+static void test_bind_rejects_duplicate_json_keys(void) {
+    printf("test_bind_rejects_duplicate_json_keys...\n");
+    typedef struct {
+        char name[32];
+        int age;
+    } dup_t;
+    static const cwist_bind_field_t fields[] = {
+        CWIST_BIND_FIELD(dup_t, name, "name", NULL),
+        CWIST_BIND_FIELD(dup_t, age, "age", age_rules),
+    };
+    static const cwist_bind_schema_t schema = {
+        .fields = fields,
+        .field_count = 2,
+        .struct_size = sizeof(dup_t),
+    };
+
+    const char *bad_payloads[] = {
+        "{\"age\":25,\"age\":999}",
+        "{\"name\":\"alice\",\"age\":25,\"name\":\"bob\"}",
+    };
+    for (size_t i = 0; i < sizeof(bad_payloads) / sizeof(bad_payloads[0]); ++i) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, bad_payloads[i]);
+        dup_t out = {.name = "keep", .age = 42};
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+        assert(result.error_count >= 1);
+        assert(strstr(result.errors[0].message, "duplicate") != NULL);
+        assert(strcmp(out.name, "keep") == 0 && out.age == 42);
+        cwist_http_request_destroy(req);
+    }
+
+    cwist_http_request *ok_req = cwist_http_request_create();
+    cwist_sstring_assign(ok_req->body, "{\"name\":\"alice\",\"age\":25}");
+    dup_t ok_out = {0};
+    cwist_bind_result_t ok_res;
+    assert(cwist_app_req_bind_json(ok_req, &schema, &ok_out, &ok_res));
+    assert(strcmp(ok_out.name, "alice") == 0 && ok_out.age == 25);
+    cwist_http_request_destroy(ok_req);
+    printf("  OK\n");
+}
+
 #ifdef CWIST_TEST_WRAP
+static void test_bind_sstring_assign_error(void) {
+    printf("test_bind_sstring_assign_error...\n");
+    typedef struct {
+        cwist_sstring *s;
+    } ss_t;
+    static const cwist_bind_field_t fields[] = {
+        {.json_key = "s",
+         .target_offset = offsetof(ss_t, s),
+         .target_size = sizeof(cwist_sstring *),
+         .target_type = CWIST_BIND_SSTRING},
+    };
+    static const cwist_bind_schema_t schema = {
+        .fields = fields,
+        .field_count = 1,
+        .struct_size = sizeof(ss_t),
+    };
+
+    cwist_sstring *ss = cwist_sstring_create();
+    assert(ss != NULL);
+    cwist_sstring_borrow(ss, "borrowed", 8);
+    ss_t out = {.s = ss};
+
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"s\":\"updated\"}");
+    cwist_bind_result_t result;
+    fail_alloc = 1;
+    bool ok = cwist_app_req_bind_json(req, &schema, &out, &result);
+    fail_alloc = 0;
+    assert(!ok);
+    assert(result.error_count == 1);
+    assert(strcmp(result.errors[0].key, "s") == 0);
+    assert(ss->borrows_buffer == true && ss->data != NULL &&
+           strcmp(ss->data, "borrowed") == 0);
+    cwist_http_request_destroy(req);
+    cwist_sstring_destroy(ss);
+    printf("  OK\n");
+}
+
 static void test_sstring_assign_len_zero_oom(void) {
     printf("test_sstring_assign_len_zero_oom...\n");
     cwist_sstring *s = cwist_sstring_create();
@@ -1209,7 +1289,9 @@ int main(void) {
     test_bind_content_type_validation();
     test_bind_undersized_scalar_targets_rejected();
     test_zod_large_object_duplicate_keys();
+    test_bind_rejects_duplicate_json_keys();
 #ifdef CWIST_TEST_WRAP
+    test_bind_sstring_assign_error();
     test_sstring_assign_len_zero_oom();
 #endif
     printf("All bind tests passed.\n");

@@ -348,6 +348,28 @@ static void test_pool_fork_guard(void) {
     cwist_db_pool_destroy(pool);
 }
 
+static void test_pool_fifo_rotation(void) {
+    /* #1999: idle_slots must rotate FIFO so a failed-reconnect slot pushed back
+     * goes to the tail instead of starving healthy slots underneath. */
+    cwist_db_pool_t *pool = cwist_db_pool_create(":memory:", 2);
+    assert(pool != NULL);
+
+    cwist_db *a = cwist_db_pool_acquire(pool);
+    cwist_db *b = cwist_db_pool_acquire(pool);
+    assert(a != NULL && b != NULL && a != b);
+
+    cwist_db_pool_release(pool, a);
+    cwist_db_pool_release(pool, b);
+
+    cwist_db *c = cwist_db_pool_acquire(pool);
+    cwist_db *d = cwist_db_pool_acquire(pool);
+    assert(c == a && d == b);
+
+    cwist_db_pool_release(pool, c);
+    cwist_db_pool_release(pool, d);
+    cwist_db_pool_destroy(pool);
+}
+
 int main(void) {
     /* Run the fork()-based owner_pid guard test before spawning any threads so TSan stays clean. */
     test_pool_fork_guard();
@@ -423,6 +445,7 @@ int main(void) {
     test_pool_full_gc_disown();
     test_pool_release_rolls_back_uncommitted_tx();
     test_pool_release_failed_rollback_and_double_release();
+    test_pool_fifo_rotation();
     test_sqlite_parameterized_queries();
     printf("All DB pool tests passed.\n");
     return 0;
