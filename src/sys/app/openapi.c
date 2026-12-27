@@ -173,6 +173,55 @@ typedef struct {
     bool oom;
 } build_ctx;
 
+/* Length of the "{name}" parameter at @p p, or 0. {wildcard} does not count: it
+ * spans several segments, so its route is not the same as one with a name. */
+static size_t template_param_len(const char *p) {
+    if (*p != '{' || strcmp(p, "{wildcard}") == 0) return 0;
+    size_t n = strcspn(p, "/");
+    return n > 2 && p[n - 1] == '}' ? n : 0;
+}
+
+static bool same_template(const char *a, const char *b) {
+    while (*a && *b) {
+        size_t na = template_param_len(a), nb = template_param_len(b);
+        if (na && nb) {
+            a += na;
+            b += nb;
+        } else if (*a++ != *b++) {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
+/* OpenAPI 3.1 treats "/users/{id}" and "/users/{uid}" as one path, which may
+ * appear only once. Find that path under any parameter names and give @p params
+ * the names it uses. Returns NULL with *oom unset when there is none. */
+static cJSON *find_same_template(cJSON *paths, const char *path, cJSON *params, bool *oom) {
+    cJSON *item = NULL;
+    cJSON_ArrayForEach(item, paths) {
+        if (same_template(item->string, path)) break;
+    }
+    if (!item) return NULL;
+
+    cJSON *param = params->child;
+    for (const char *p = item->string; *p && param; p++) {
+        size_t n = template_param_len(p);
+        if (n == 0) continue;
+        char *name = cwist_strndup(p + 1, n - 2);
+        cJSON *value = name ? cJSON_CreateString(name) : NULL;
+        cwist_free(name);
+        if (!value || !cJSON_ReplaceItemInObjectCaseSensitive(param, "name", value)) {
+            cJSON_Delete(value);
+            *oom = true;
+            return NULL;
+        }
+        param = param->next;
+        p += n - 1;
+    }
+    return item;
+}
+
 static void add_operation(void *ctx, cwist_http_method_t method, const char *route) {
     build_ctx *b = ctx;
     if (method == CWIST_HTTP_CONNECT || method == CWIST_HTTP_UNKNOWN) return;
@@ -189,6 +238,12 @@ static void add_operation(void *ctx, cwist_http_method_t method, const char *rou
         goto oom;
     }
     cJSON *item = cJSON_GetObjectItemCaseSensitive(b->paths, path);
+    bool rename_oom = false;
+    if (!item) item = find_same_template(b->paths, path, params, &rename_oom);
+    if (rename_oom) {
+        cwist_free(path);
+        goto oom;
+    }
     if (!item) item = cJSON_AddObjectToObject(b->paths, path);
     cwist_free(path);
 

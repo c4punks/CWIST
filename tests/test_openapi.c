@@ -145,6 +145,43 @@ int main(void) {
         cwist_http_response_destroy(raw);
     }
 
+    /* Paths that differ only in parameter names are identical in OpenAPI, so
+     * they share one path item and its parameter names. */
+    cwist_app *same = cwist_app_create();
+    FAIL_IF(!same, "same-template app create");
+    cwist_app_enable_openapi(same, "/spec.json", &meta);
+    cwist_app_get(same, "/orgs/:org/users/:id", users_handler);
+    cwist_app_delete(same, "/orgs/:o/users/:uid", users_handler);
+    cwist_app_put(same, "/orgs/:org/teams/:id", users_handler);
+    cwist_app_get(same, "/files/:name", users_handler);
+    cwist_app_post(same, "/files/*", users_handler);
+    cwist_test_client *same_client = cwist_test_client_create(same);
+    FAIL_IF(!same_client, "same-template client create");
+    doc = fetch_spec(same_client, "/spec.json");
+    FAIL_IF(!doc, "same-template spec");
+    paths = cJSON_GetObjectItemCaseSensitive(doc, "paths");
+    FAIL_IF(cJSON_GetArraySize(paths) != 4, "identical templates share one path item");
+    const cJSON *shared = NULL, *p_item = NULL;
+    cJSON_ArrayForEach(p_item, paths) {
+        if (strstr(p_item->string, "/users/")) shared = p_item;
+    }
+    FAIL_IF(!shared, "shared path item present");
+    const char *verbs[] = {"get", "delete"};
+    for (size_t i = 0; i < 2; i++) {
+        const cJSON *op = cJSON_GetObjectItemCaseSensitive(shared, verbs[i]);
+        FAIL_IF(!op, "shared path item has both operations");
+        const cJSON *params = cJSON_GetObjectItemCaseSensitive(op, "parameters");
+        FAIL_IF(cJSON_GetArraySize(params) != 2, "two path parameters");
+        char want[64];
+        snprintf(want, sizeof(want), "/orgs/{%s}/users/{%s}",
+                 str_at(cJSON_GetArrayItem(params, 0), "name"),
+                 str_at(cJSON_GetArrayItem(params, 1), "name"));
+        FAIL_IF(strcmp(want, shared->string) != 0, "parameter names match the path");
+    }
+    cJSON_Delete(doc);
+    cwist_test_client_destroy(same_client);
+    cwist_app_destroy(same);
+
     /* #1870: cwist_app_enable_swagger() pins Swagger UI version and preserves
      * an existing dynamic /openapi.json registered by cwist_app_enable_openapi(). */
     cwist_app *sw = cwist_app_create();
