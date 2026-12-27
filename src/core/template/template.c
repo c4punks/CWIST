@@ -101,7 +101,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                       const template_source *source);
 static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context,
                                            const template_scope *scope, int depth,
-                                           const template_source *parent, const char *include_tag);
+                                           const template_source *parent, const char *include_tag,
+                                           bool inherit_blocks);
 
 /** @brief Maximum nesting depth for includes/control structures. */
 #define CWIST_TEMPLATE_MAX_DEPTH 32
@@ -1597,7 +1598,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         if (inherited_tail) inherited_tail->next = child_blocks;
 
                         cwist_sstring *res = render_file_internal(resolved, context, scope,
-                                                                  depth + 1, &parent_source, scan);
+                                                                  depth + 1, &parent_source, scan,
+                                                                  true);
                         cwist_free(resolved);
                         if (inherited_tail) inherited_tail->next = NULL;
                         free_block_list(child_blocks);
@@ -1991,7 +1993,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                             goto fail;
                         }
                         cwist_sstring *included = render_file_internal(resolved, context, scope,
-                                                                       depth + 1, source, opening);
+                                                                       depth + 1, source, opening,
+                                                                       false);
                         cwist_free(resolved);
                         if (!included) goto fail;
                         bool appended = template_append_len(
@@ -2498,7 +2501,8 @@ static TEMPLATE_NOINLINE FILE *open_confined(const char *root, const char *path,
 
 static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context,
                                            const template_scope *scope, int depth,
-                                           const template_source *parent, const char *include_tag) {
+                                           const template_source *parent, const char *include_tag,
+                                           bool inherit_blocks) {
     if (!file_path || depth > CWIST_TEMPLATE_MAX_DEPTH) {
         template_report_error(parent, include_tag,
                               file_path ? CWIST_TEMPLATE_ERROR_DEPTH
@@ -2549,7 +2553,7 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
         .base_dir = dir_buf,
         .include_root = parent->include_root,
         .error = parent->error,
-        .blocks = parent->blocks,
+        .blocks = inherit_blocks ? parent->blocks : NULL,
         .extends_allowed = true,
         .budget = parent->budget,
         .expected_end = TAG_NONE,
@@ -2590,7 +2594,7 @@ cwist_sstring *cwist_template_render_file_ex(const char *file_path, const cJSON 
         .expected_end = TAG_NONE,
         .allow_else = false,
     };
-    return render_file_internal(file_path, context, NULL, 0, &source, NULL);
+    return render_file_internal(file_path, context, NULL, 0, &source, NULL, false);
 }
 
 cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJSON *context,
@@ -2634,6 +2638,6 @@ cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJ
         .expected_end = TAG_NONE,
         .allow_else = false,
     };
-    return render_file_internal(file_path, context, NULL, 0, &source, NULL);
+    return render_file_internal(file_path, context, NULL, 0, &source, NULL, false);
 #endif
 }

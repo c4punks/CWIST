@@ -4493,8 +4493,48 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
          * whole worker in recv().  Complete the upgrade, send the 101
          * through the coalesced writer, then hand the fd to the
          * reactor-driven callback-shaped WebSocket path. */
+        cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+        /* Avoid deferring a 101 behind prior buffered responses (#1994):
+         * once cwist_http_send_response_coalesced() parks with keep_alive=false
+         * the upgrade would be dropped and the socket closed after emitting 101.
+         * Try a non-blocking drain on cleartext; on TLS or remaining backlog
+         * return 503 instead so the client keeps its prior responses and can retry. */
+        if (aconn->olen > CWIST_HTTP_COALESCE_MAX - CWIST_HTTP_MAX_HEADER_SIZE) {
+            bool fatal_err = false;
+            if (!aconn->https_conn) {
+                int sflags = 0;
+#if defined(MSG_NOSIGNAL)
+                sflags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+                sflags |= MSG_DONTWAIT;
+#endif
+                size_t off = 0;
+                while (off < aconn->olen) {
+                    ssize_t n = send(req->client_fd, aconn->obuf + off, aconn->olen - off, sflags);
+                    if (n > 0) {
+                        off += (size_t)n;
+                        continue;
+                    }
+                    if (n < 0 && errno == EINTR) continue;
+                    if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) fatal_err = true;
+                    break;
+                }
+                if (off > 0) {
+                    size_t left = aconn->olen - off;
+                    if (left > 0) memmove(aconn->obuf, aconn->obuf + off, left);
+                    aconn->olen = left;
+                }
+            }
+            if (aconn->olen > 0) {
+                res->status_code = CWIST_HTTP_SERVICE_UNAVAILABLE;
+                cwist_sstring_assign(res->status_text, "Service Unavailable");
+                cwist_sstring_assign(res->body, "Service Unavailable");
+                res->keep_alive = !fatal_err;
+                return;
+            }
+        }
         if (app_ws_async_upgrade_response(req, res, route, &policy)) {
-            cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
             /* res->keep_alive = false ensures a deferred parked write does not
              * re-arm as HTTP/1.1 after 101, while keep_alive = true keeps
              * CWIST_ASYNC_SEND_KEEPALIVE distinct from errors on the common

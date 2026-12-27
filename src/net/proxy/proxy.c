@@ -1345,6 +1345,8 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
     }
 
     size_t cur_up_idx = job->upstream_idx;
+    size_t tried_up[4];
+    size_t tried_count = 0;
     char *cur_url = job->url;
     char *owned_retry_url = NULL;
     long cur_tls_min = job->upstream_tls_min;
@@ -1446,9 +1448,19 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
         }
 
         /* Transport failure before any bytes streamed to client: fail over to
-         * the next healthy peer on this route. */
+         * the next healthy peer on this route without retrying one already tried. */
+        if (tried_count < sizeof(tried_up) / sizeof(tried_up[0])) {
+            tried_up[tried_count++] = cur_up_idx;
+        }
         size_t next_idx = proxy_rule_pick_upstream(rule, cur_up_idx + 1, false);
-        if (next_idx == cur_up_idx) break;
+        bool already_tried = false;
+        for (size_t i = 0; i < tried_count; i++) {
+            if (tried_up[i] == next_idx) {
+                already_tried = true;
+                break;
+            }
+        }
+        if (already_tried) break;
         char *next_url =
             proxy_build_url_for(rule, &rule->upstreams[next_idx], job->req_path, job->req_query);
         if (!next_url) break;
