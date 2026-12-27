@@ -8,10 +8,6 @@ use cwist_sys as sys;
 use std::ptr::{self, NonNull};
 use std::time::Duration;
 
-fn millis(d: Duration) -> i32 {
-    i32::try_from(d.as_millis()).unwrap_or(i32::MAX)
-}
-
 fn body_parts(body: Option<&[u8]>) -> (*const std::os::raw::c_char, usize) {
     match body {
         Some(b) if !b.is_empty() => (b.as_ptr().cast(), b.len()),
@@ -52,10 +48,12 @@ impl HttpClient {
         unsafe { sys::cwist_http_client_set_follow_redirects(self.raw.as_ptr(), follow.into()) };
     }
 
-    /// The request timeout (default 30 s); zero disables it.
+    /// The request timeout, rounded up to a whole millisecond (default 30 s);
+    /// zero disables it.
     pub fn set_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, std::os::raw::c_int::MAX);
         // SAFETY: as above.
-        unsafe { sys::cwist_http_client_set_timeout_ms(self.raw.as_ptr(), millis(timeout)) };
+        unsafe { sys::cwist_http_client_set_timeout_ms(self.raw.as_ptr(), ms) };
     }
 
     /// The TCP/TLS connection timeout, rounded up to a whole millisecond;
@@ -240,17 +238,20 @@ impl Http3Client {
         unsafe { sys::cwist_http3_client_set_insecure(self.raw.as_ptr(), insecure.into()) };
     }
 
-    /// The request timeout (default 30 s; zero selects the default).
+    /// The request timeout, rounded up to a whole millisecond (default 30 s;
+    /// zero selects the default).
     pub fn set_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, std::os::raw::c_int::MAX);
         // SAFETY: the client is live.
-        unsafe { sys::cwist_http3_client_set_timeout_ms(self.raw.as_ptr(), millis(timeout)) };
+        unsafe { sys::cwist_http3_client_set_timeout_ms(self.raw.as_ptr(), ms) };
     }
 
-    /// How long to wait for the QUIC handshake and stream creation
-    /// (default 5 s).
+    /// How long to wait for the QUIC handshake and stream creation, rounded
+    /// up to a whole millisecond (default 5 s; zero selects the default).
     pub fn set_connect_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, std::os::raw::c_int::MAX);
         // SAFETY: the client is live.
-        unsafe { sys::cwist_http3_client_set_conn_timeout_ms(self.raw.as_ptr(), millis(timeout)) };
+        unsafe { sys::cwist_http3_client_set_conn_timeout_ms(self.raw.as_ptr(), ms) };
     }
 
     /// How many times a request is retried after a timeout or a lost
@@ -261,11 +262,12 @@ impl Http3Client {
         unsafe { sys::cwist_http3_client_set_max_retries(self.raw.as_ptr(), n) };
     }
 
-    /// The delay before the first retry (default 1 s); it doubles each
-    /// time.
+    /// The delay before the first retry, rounded up to a whole millisecond
+    /// (default 1 s); it doubles each time.
     pub fn set_retry_delay(&mut self, delay: Duration) {
+        let ms = timeout_ms(delay, std::os::raw::c_int::MAX);
         // SAFETY: the client is live.
-        unsafe { sys::cwist_http3_client_set_retry_delay_ms(self.raw.as_ptr(), millis(delay)) };
+        unsafe { sys::cwist_http3_client_set_retry_delay_ms(self.raw.as_ptr(), ms) };
     }
 
     /// Enables 0-RTT session resumption: with a ticket from an earlier
@@ -358,10 +360,11 @@ impl Http3Client {
     /// `timeout` (at least 1 ms) for a packet. Drives any open HTTP/3
     /// connection, including raw QUIC datagrams between requests.
     pub fn poll(&mut self, timeout: Duration) -> Result<(), Error> {
+        let ms = timeout_ms(timeout, std::os::raw::c_int::MAX);
         // SAFETY: the client is live; `cwist_webtransport_client_poll` drives
         // the client's QUIC engine regardless of WebTransport.
         rc(
-            unsafe { sys::cwist_webtransport_client_poll(self.raw.as_ptr(), millis(timeout)) },
+            unsafe { sys::cwist_webtransport_client_poll(self.raw.as_ptr(), ms) },
             "cwist_webtransport_client_poll",
         )
     }

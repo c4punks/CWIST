@@ -1284,8 +1284,8 @@ fn http3_settings_of_an_app() {
 #[test]
 fn ech_is_refused_by_a_tls_library_without_it() {
     let mut app = App::new().unwrap();
-    // No supported TLS backend implements ECH: the call must fail instead
-    // of reporting a protection that is not there.
+    // Nonexistent ECH paths must fail (and builds without BoringSSL ECH
+    // support, e.g. mbedTLS, always reject use_ech).
     assert!(app.use_ech("/nonexistent/ech.key", "/nonexistent").is_err());
     assert!(matches!(
         app.use_ech("a\0b", "/nonexistent"),

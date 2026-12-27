@@ -360,7 +360,7 @@ test "server push and ECH outside their transports" {
     const out = try app.dispatch(testing.allocator, util.testRequest("GET /push", "", ""));
     defer testing.allocator.free(out);
     try testing.expectEqualStrings("Rejected", util.bodyOf(out));
-    // ECH is not implemented on the supported TLS backends.
+    // Null ECH paths must fail (and builds without BoringSSL ECH support, e.g. mbedTLS, always fail).
     try testing.expectError(error.Config, app.useEch(null, null));
     try testing.expectError(error.InteriorNul, app.useEch("k\x00", null));
 }
