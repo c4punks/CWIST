@@ -1465,14 +1465,20 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             if (hc.http_status && hc.http_status != 200) {
                 call->failed = 1;
                 call->stream_ended = 1;
-                atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE,
-                                      memory_order_release);
-                cwist_free(call->status_message);
-                call->status_message = cwist_alloc(32);
-                if (call->status_message && cwist_full_gc_enabled())
-                    cwist_gc_scope_disown(call->status_message);
-                if (call->status_message)
-                    snprintf(call->status_message, 32, "HTTP status %d", hc.http_status);
+                if (!call->status_seen) {
+                    atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE,
+                                          memory_order_release);
+                    cwist_free(call->status_message);
+                    call->status_message = cwist_alloc(32);
+                    if (call->status_message && cwist_full_gc_enabled())
+                        cwist_gc_scope_disown(call->status_message);
+                    if (call->status_message)
+                        snprintf(call->status_message, 32, "HTTP status %d", hc.http_status);
+                }
+                if (end_stream) {
+                    if (!call->headers_received) call->trailers_only = 1;
+                    call->trailers = 1;
+                }
                 rc = 1;
                 break;
             }
@@ -1555,6 +1561,15 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                         call->status_message = cwist_strdup("malformed gRPC message frame");
                         if (call->status_message && cwist_full_gc_enabled())
                             cwist_gc_scope_disown(call->status_message);
+                        if (!atomic_load_explicit(&c->dead, memory_order_acquire)) {
+                            c->in_cancel_write = 1;
+                            if (grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
+                                                        (uint8_t[]){0, 0, 0, 0x01}, 4,
+                                                        grpc_client_now_ms() + 500) != 0) {
+                                atomic_store_explicit(&c->dead, 1, memory_order_release);
+                            }
+                            c->in_cancel_write = 0;
+                        }
                     }
                     rc = 1;
                     break;

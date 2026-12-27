@@ -779,6 +779,106 @@ static void test_buffered_stream_message_count_cap(void) {
     cwist_app_destroy(app);
 }
 
+static void test_mixed_stream_inflate_budget(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    grpc_size_ctx stream_size = {0};
+    assert(cwist_app_grpc_stream(app, "cwist.test.Mixed", "Size", size_stream, &stream_size) == 0);
+    cwist_test_client *client = cwist_test_client_create(app);
+    assert(client != NULL);
+
+    /* Uncompressed message around 60% of CWIST_HTTP_MAX_BODY_SIZE + small gzip message
+     * must succeed without double-counting the uncompressed message (#2003). */
+    size_t big_len = ((size_t)CWIST_HTTP_MAX_BODY_SIZE * 6u) / 10u;
+    uint8_t *big_plain = cwist_alloc(big_len);
+    assert(big_plain != NULL);
+    memset(big_plain, 'a', big_len);
+    uint8_t *big_frame = NULL;
+    size_t big_frame_len = 0;
+    assert(cwist_grpc_encode_message(big_plain, big_len, 0, &big_frame, &big_frame_len) == 0);
+    cwist_free(big_plain);
+
+    static const uint8_t small_plain[] = "hello";
+    uint8_t *small_zip = NULL;
+    size_t small_zip_len = 0;
+    gzip_compress(small_plain, 5, &small_zip, &small_zip_len);
+    uint8_t *small_frame = NULL;
+    size_t small_frame_len = 0;
+    assert(cwist_grpc_encode_message(small_zip, small_zip_len, 1, &small_frame, &small_frame_len) ==
+           0);
+    cwist_free(small_zip);
+
+    char *body = cwist_alloc(big_frame_len + small_frame_len);
+    assert(body != NULL);
+    memcpy(body, big_frame, big_frame_len);
+    memcpy(body + big_frame_len, small_frame, small_frame_len);
+    static const cwist_test_client_kv gzip_header[] = {{"grpc-encoding", "gzip"}};
+    cwist_test_client_request_options opts = {
+        .body = body,
+        .body_len = big_frame_len + small_frame_len,
+        .content_type = "application/grpc",
+        .headers = gzip_header,
+        .header_count = 1,
+    };
+    cwist_http_response *res =
+        cwist_test_client_request_ex(client, CWIST_HTTP_POST, "/cwist.test.Mixed/Size", &opts);
+    assert(res != NULL && strcmp(cwist_http_header_get(res->headers, "grpc-status"), "0") == 0);
+    assert(stream_size.calls == 1);
+    cwist_http_response_destroy(res);
+    cwist_free(body);
+    cwist_free(small_frame);
+
+    /* Compressed message exceeding remaining budget (max - big_len) must fail with
+     * RESOURCE_EXHAUSTED (#2003). */
+    size_t over_len = ((size_t)CWIST_HTTP_MAX_BODY_SIZE - big_len) + 1u;
+    uint8_t *over_plain = cwist_alloc(over_len);
+    assert(over_plain != NULL);
+    memset(over_plain, 0, over_len);
+    uint8_t *over_zip = NULL;
+    size_t over_zip_len = 0;
+    gzip_compress(over_plain, over_len, &over_zip, &over_zip_len);
+    cwist_free(over_plain);
+    uint8_t *over_frame = NULL;
+    size_t over_frame_len = 0;
+    assert(cwist_grpc_encode_message(over_zip, over_zip_len, 1, &over_frame, &over_frame_len) == 0);
+    cwist_free(over_zip);
+
+    body = cwist_alloc(big_frame_len + over_frame_len);
+    assert(body != NULL);
+    memcpy(body, big_frame, big_frame_len);
+    memcpy(body + big_frame_len, over_frame, over_frame_len);
+    opts.body = body;
+    opts.body_len = big_frame_len + over_frame_len;
+    res = cwist_test_client_request_ex(client, CWIST_HTTP_POST, "/cwist.test.Mixed/Size", &opts);
+    assert(res != NULL && strcmp(cwist_http_header_get(res->headers, "grpc-status"), "8") == 0);
+    assert(stream_size.calls == 1);
+    cwist_http_response_destroy(res);
+
+    cwist_free(body);
+    cwist_free(over_frame);
+    cwist_free(big_frame);
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+}
+
+static void test_reregister_preserves_release_hook(void) {
+    int release_count = 0;
+    clone_owned_ctx *ctx = (clone_owned_ctx *)cwist_alloc(sizeof(*ctx));
+    assert(ctx != NULL);
+    ctx->magic = 0x51a7c0de;
+    ctx->release_count = &release_count;
+
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_grpc_unary_ex(app, "cwist.test.Release", "Keep", clone_owned_handler, ctx,
+                                   clone_owned_release) == 0);
+    /* Re-register with same user_ctx and NULL release; existing destructor must remain. */
+    assert(cwist_app_grpc_unary(app, "cwist.test.Release", "Keep", clone_owned_handler, ctx) == 0);
+    assert(release_count == 0);
+    cwist_app_destroy(app);
+    assert(release_count == 1);
+}
+
 static void test_health_malformed_protobuf(void) {
     cwist_app *app = cwist_app_create();
     assert(app != NULL);
@@ -1330,6 +1430,8 @@ int main(void) {
     test_routes_clone_concurrent();
     test_routes_clone_release_lifetime();
     test_buffered_stream_message_count_cap();
+    test_mixed_stream_inflate_budget();
+    test_reregister_preserves_release_hook();
     test_health_malformed_protobuf();
     test_decoder_full_gc_cross_thread();
     printf("test_grpc: OK\n");
