@@ -759,6 +759,7 @@ struct cwist_h3_pending {
 struct cwist_h3_sse_handle {
     _Atomic int refs;
     _Atomic int dead;
+    _Atomic int kick_pending;
     struct cwist_h3_async_queue *q;
     h3_stream_ctx_t *st; /* engine-thread only; cleared in cwist_h3_on_close */
     pthread_mutex_t mu;
@@ -969,8 +970,11 @@ static void h3_async_drain(struct cwist_h3_async_queue *q) {
         h3_async_node *n = list;
         list = n->next;
         if (n->sse_kick) {
-            h3_stream_ctx_t *sst = n->sse_kick->st;
-            if (sst && sst->stream) lsquic_stream_wantwrite(sst->stream, 1);
+            struct cwist_h3_sse_handle *sh = n->sse_kick;
+            atomic_store_explicit(&sh->kick_pending, 0, memory_order_release);
+            h3_stream_ctx_t *sst = sh->st;
+            if (sst && sst->stream && sst->write_state < 2)
+                lsquic_stream_wantwrite(sst->stream, 1);
             h3_async_node_discard(n);
             continue;
         }
@@ -4043,6 +4047,10 @@ static void h3_sse_on_write(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
         lsquic_stream_close(stream);
         return;
     }
+    if (st->write_state >= 2) {
+        lsquic_stream_wantwrite(stream, 0);
+        return;
+    }
     if (st->write_state == 0) {
         struct lsxpack_header hdr_arr[4];
         char hbuf[256];
@@ -4059,12 +4067,14 @@ static void h3_sse_on_write(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
                 return;
             }
             atomic_store_explicit(&h->dead, 1, memory_order_release);
+            h->st = NULL;
             lsquic_stream_close(stream);
             return;
         }
         lsquic_stream_flush(stream);
         if (h->head_only) {
             atomic_store_explicit(&h->dead, 1, memory_order_release);
+            h->st = NULL;
             st->write_state = 2;
             lsquic_stream_shutdown(stream, 1);
             lsquic_stream_wantwrite(stream, 0);
@@ -4088,6 +4098,7 @@ static void h3_sse_on_write(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
                 return;
             }
             atomic_store_explicit(&h->dead, 1, memory_order_release);
+            h->st = NULL;
             pthread_mutex_unlock(&h->mu);
             lsquic_stream_close(stream);
             return;
@@ -4097,6 +4108,8 @@ static void h3_sse_on_write(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
         bool done = h->eof;
         pthread_mutex_unlock(&h->mu);
         if (done) {
+            atomic_store_explicit(&h->dead, 1, memory_order_release);
+            h->st = NULL;
             st->write_state = 2;
             lsquic_stream_shutdown(stream, 1);
             lsquic_stream_wantwrite(stream, 0);
@@ -6560,13 +6573,23 @@ int cwist_webtransport_close_session(void *session, uint64_t code, const char *r
 
 static int h3_sse_kick_push(struct cwist_h3_sse_handle *h) {
     if (!h || !h->q) return -1;
+    if (atomic_exchange_explicit(&h->kick_pending, 1, memory_order_acq_rel) != 0) {
+        return 0;
+    }
     h3_async_node *n = (h3_async_node *)cwist_alloc(sizeof(*n));
-    if (!n) return -1;
+    if (!n) {
+        atomic_store_explicit(&h->kick_pending, 0, memory_order_release);
+        return -1;
+    }
     memset(n, 0, sizeof(*n));
     n->sse_kick = cwist_h3_sse_handle_acquire(h);
     n->sse_node = true;
     cwist_gc_scope_disown(n);
-    return h3_async_queue_push(h->q, n);
+    int rc = h3_async_queue_push(h->q, n);
+    if (rc != 0) {
+        atomic_store_explicit(&h->kick_pending, 0, memory_order_release);
+    }
+    return rc;
 }
 
 bool cwist_h3_sse_is_active_req(const cwist_http_request *req) {
@@ -6593,6 +6616,7 @@ struct cwist_h3_sse_handle *cwist_h3_sse_open(cwist_http_request *req, bool head
     }
     atomic_init(&h->refs, 2); /* one for caller, one for st->sse_handle */
     atomic_init(&h->dead, 0);
+    atomic_init(&h->kick_pending, 0);
     h->q = cwist_h3_async_queue_acquire(aq);
     h->st = st;
     h->head_only = head_only;
@@ -6602,7 +6626,7 @@ struct cwist_h3_sse_handle *cwist_h3_sse_open(cwist_http_request *req, bool head
 }
 
 int cwist_h3_sse_send(struct cwist_h3_sse_handle *h, const char *data, size_t len) {
-    if (!h) return -1;
+    if (!h || h->head_only) return -1;
     if (atomic_load_explicit(&h->dead, memory_order_acquire)) return -1;
     if (len > 0 && !data) return -1;
 

@@ -398,6 +398,7 @@ struct cwist_h2_sse_handle {
     cwist_h2_async_queue *q;
     uint32_t stream_id;
     bool head_only;
+    size_t pending_bytes; /* queued H2_SSE_OP_DATA bytes; guarded by q->mu */
 };
 
 typedef enum {
@@ -696,6 +697,9 @@ static void h2_async_nodes_drop(cwist_h2_async_queue *q, h2_async_node *list) {
     pthread_mutex_lock(&q->mu);
     while (list) {
         h2_async_node *next = list->next;
+        if (list->sse_op == H2_SSE_OP_DATA && list->sse_handle && list->sse_len > 0) {
+            list->sse_handle->pending_bytes -= list->sse_len;
+        }
         if (list->push) {
             h2_push_complete_locked(q, list, -1);
         } else {
@@ -5443,6 +5447,11 @@ static int h2_async_drain(h2_conn *hc) {
             size_t slen = n->sse_len;
             bool shead = n->sse_head_only;
             cwist_free(n);
+            if (op == H2_SSE_OP_DATA && sh && slen > 0) {
+                pthread_mutex_lock(&q->mu);
+                sh->pending_bytes -= slen;
+                pthread_mutex_unlock(&q->mu);
+            }
             if (op == H2_SSE_OP_OPEN)
                 sse_rc = h2_sse_open_on_conn(hc, sid, sh, shead);
             else if (op == H2_SSE_OP_DATA)
@@ -7044,8 +7053,9 @@ struct cwist_h2_sse_handle *cwist_h2_sse_open(cwist_http_request *req, bool head
 }
 
 int cwist_h2_sse_send(struct cwist_h2_sse_handle *h, const char *data, size_t len) {
-    if (!h || !h->q) return -1;
+    if (!h || !h->q || h->head_only) return -1;
     if (atomic_load_explicit(&h->dead, memory_order_acquire)) return -1;
+    if (len > CWIST_HTTP2_SSE_MAX_BUF) return -1;
     char *copy = NULL;
     if (len > 0) {
         if (!data) return -1;
@@ -7062,7 +7072,6 @@ int cwist_h2_sse_send(struct cwist_h2_sse_handle *h, const char *data, size_t le
     memset(n, 0, sizeof(*n));
     n->stream_id = h->stream_id;
     n->sse_op = H2_SSE_OP_DATA;
-    n->sse_handle = cwist_h2_sse_handle_acquire(h);
     n->sse_data = copy;
     n->sse_len = len;
 
@@ -7072,10 +7081,17 @@ int cwist_h2_sse_send(struct cwist_h2_sse_handle *h, const char *data, size_t le
         pthread_mutex_unlock(&q->mu);
         atomic_store_explicit(&h->dead, 1, memory_order_release);
         cwist_free(copy);
-        cwist_h2_sse_handle_release(h);
         cwist_free(n);
         return -1;
     }
+    if (h->pending_bytes > CWIST_HTTP2_SSE_MAX_BUF - len) {
+        pthread_mutex_unlock(&q->mu);
+        cwist_free(copy);
+        cwist_free(n);
+        return -1;
+    }
+    n->sse_handle = cwist_h2_sse_handle_acquire(h);
+    h->pending_bytes += len;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(n);
     h2_async_queue_push_locked(q, n);
     pthread_mutex_unlock(&q->mu);
