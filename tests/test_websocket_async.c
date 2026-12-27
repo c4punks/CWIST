@@ -781,21 +781,26 @@ static void close_task_cb(void *ctx) {
 /* Post the close and read the server's Close 4408 on @p fd. With
  * @p peer_head0 set, the client frame (@p peer_payload, @p peer_len bytes)
  * reaches the server socket right before the Close is sent. */
+static void read_exact_fd(int fd, uint8_t *dst, size_t n) {
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    size_t got = 0;
+    while (got < n) {
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        ssize_t r = read(fd, dst + got, n - got);
+        assert(r > 0);
+        got += (size_t)r;
+    }
+}
+
 static void drain_big_binary_frame(int fd, size_t big_len) {
     uint8_t head[10];
-    struct pollfd pfd = {.fd = fd, .events = POLLIN};
-    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
-    assert(read(fd, head, 2) == 2);
+    read_exact_fd(fd, head, 2);
     assert((head[0] & 0x0F) == CWIST_WS_FRAME_BINARY && (head[1] & 0x7F) == 127);
-    size_t got = 0;
-    while (got < 8) {
-        ssize_t n = read(fd, head + 2 + got, 8 - got);
-        assert(n > 0);
-        got += (size_t)n;
-    }
+    read_exact_fd(fd, head + 2, 8);
     uint8_t *buf = (uint8_t *)cwist_alloc(65536);
     assert(buf);
-    got = 0;
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    size_t got = 0;
     while (got < big_len) {
         assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
         size_t want = big_len - got < 65536 ? big_len - got : 65536;
@@ -1639,11 +1644,53 @@ static void park_big_on_open(cwist_websocket_async *ws, void *user_data) {
     park_big_message(ws);
 }
 
-static void park_big_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame,
-                                void *user_data) {
-    (void)user_data;
+typedef struct {
+    cwist_reactor_t *reactor;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    bool ready;
+    cwist_reactor_post_t notify_post;
+} park_sync_t;
+
+static void park_sync_notify_cb(void *ctx) {
+    park_sync_t *s = (park_sync_t *)ctx;
+    pthread_mutex_lock(&s->mu);
+    s->ready = true;
+    pthread_cond_signal(&s->cv);
+    pthread_mutex_unlock(&s->mu);
+}
+
+static void park_sync_wait(park_sync_t *s) {
+    pthread_mutex_lock(&s->mu);
+    while (!s->ready) pthread_cond_wait(&s->cv, &s->mu);
+    pthread_mutex_unlock(&s->mu);
+}
+
+static void park_big_sync_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame,
+                                     void *user_data) {
+    park_sync_t *s = (park_sync_t *)user_data;
     cwist_websocket_frame_destroy(frame);
     park_big_message(ws);
+    s->notify_post.cb = park_sync_notify_cb;
+    s->notify_post.ctx = s;
+    assert(cwist_reactor_post(s->reactor, &s->notify_post));
+}
+
+typedef struct {
+    park_sync_t *sync;
+    atomic_int closes;
+} park_sync_close_t;
+
+static void count_park_sync_on_close(cwist_websocket_async *ws, void *user_data) {
+    park_sync_close_t *st = (park_sync_close_t *)user_data;
+    (void)ws;
+    atomic_fetch_add(&st->closes, 1);
+}
+
+static void park_big_sync_msg_wrapper(cwist_websocket_async *ws, cwist_ws_frame *frame,
+                                      void *user_data) {
+    park_sync_close_t *st = (park_sync_close_t *)user_data;
+    park_big_sync_on_message(ws, frame, st->sync);
 }
 
 static void count_on_close(cwist_websocket_async *ws, void *user_data) {
@@ -1660,53 +1707,36 @@ static void run_parked_peer_and_error_close_child(void) {
 
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);
-    pthread_t rt;
-    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
 
     const size_t big_len = 1024 * 1024;
     const uint8_t close_1000[2] = {0x03, 0xE8};
     const uint8_t bad_utf8[2] = {0xC0, 0xAF};
     const int small = 4096;
 
-    /* 1. Trigger frame parks 1 MiB in on_message, pipelined with peer CLOSE(1000). */
-    int c1[2];
-    atomic_int closes1 = 0;
-    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c1) == 0);
-    assert(setsockopt(c1[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
-    assert(cwist_websocket_async_attach_full(c1[0], reactor, park_big_on_message, NULL,
-                                             count_on_close, &closes1, NULL, 0, 0, NULL) != NULL);
-    uint8_t pipe1[32];
-    size_t n1 = encode_masked_frame(pipe1, 0x81, (const uint8_t *)"go", 2);
-    n1 += encode_masked_frame(pipe1 + n1, 0x88, close_1000, sizeof(close_1000));
-    assert(send(c1[1], pipe1, n1, MSG_NOSIGNAL) == (ssize_t)n1);
-    drain_big_binary_frame(c1[1], big_len);
-    expect_close_code(c1[1], 1000);
-    expect_eof_only(c1[1]);
-    assert(atomic_load(&closes1) == 1);
-    close(c1[1]);
-
-    /* 2. Trigger frame parks 1 MiB in on_message, pipelined with invalid UTF-8 (-> 1007). */
-    int c2[2];
-    atomic_int closes2 = 0;
-    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c2) == 0);
-    assert(setsockopt(c2[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
-    assert(cwist_websocket_async_attach_full(c2[0], reactor, park_big_on_message, NULL,
-                                             count_on_close, &closes2, NULL, 0, 0, NULL) != NULL);
-    uint8_t pipe2[32];
-    size_t n2 = encode_masked_frame(pipe2, 0x81, (const uint8_t *)"go", 2);
-    n2 += encode_masked_frame(pipe2 + n2, 0x81, bad_utf8, sizeof(bad_utf8));
-    assert(send(c2[1], pipe2, n2, MSG_NOSIGNAL) == (ssize_t)n2);
-    drain_big_binary_frame(c2[1], big_len);
-    expect_close_code(c2[1], 1007);
-    expect_eof_only(c2[1]);
-    assert(atomic_load(&closes2) == 1);
-    close(c2[1]);
-
-    /* 3. TLS WANT_WRITE parks the echoed CLOSE(1000) and error CLOSE(1007) frames themselves. */
-    int c3[2], c4[2];
+    int c1[2], c2[2], c3[2], c4[2];
+    park_sync_t sync1 = {
+        .reactor = reactor,
+        .mu = PTHREAD_MUTEX_INITIALIZER,
+        .cv = PTHREAD_COND_INITIALIZER,
+    };
+    park_sync_t sync2 = {
+        .reactor = reactor,
+        .mu = PTHREAD_MUTEX_INITIALIZER,
+        .cv = PTHREAD_COND_INITIALIZER,
+    };
+    park_sync_close_t st1 = {.sync = &sync1};
+    park_sync_close_t st2 = {.sync = &sync2};
+    atomic_init(&st1.closes, 0);
+    atomic_init(&st2.closes, 0);
     atomic_int closes3 = 0, closes4 = 0, hits3 = 0, hits4 = 0;
+
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c1) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c2) == 0);
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c3) == 0);
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, c4) == 0);
+    assert(setsockopt(c1[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+    assert(setsockopt(c2[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+
     flip_tls_t *f3 = calloc(1, sizeof(*f3));
     flip_tls_t *f4 = calloc(1, sizeof(*f4));
     assert(f3 && f4);
@@ -1716,10 +1746,47 @@ static void run_parked_peer_and_error_close_child(void) {
     f4->external_hits = &hits4;
     atomic_store(&f3->phase, 1);
     atomic_store(&f4->phase, 1);
+
+    assert(cwist_websocket_async_attach_full(c1[0], reactor, park_big_sync_msg_wrapper, NULL,
+                                             count_park_sync_on_close, &st1, NULL, 0, 0, NULL) !=
+           NULL);
+    assert(cwist_websocket_async_attach_full(c2[0], reactor, park_big_sync_msg_wrapper, NULL,
+                                             count_park_sync_on_close, &st2, NULL, 0, 0, NULL) !=
+           NULL);
     assert(cwist_websocket_async_attach_tls(c3[0], f3, &g_flip_tls_ops, reactor, on_message, NULL,
                                             count_on_close, &closes3, NULL, 0, 0, NULL) != NULL);
     assert(cwist_websocket_async_attach_tls(c4[0], f4, &g_flip_tls_ops, reactor, on_message, NULL,
                                             count_on_close, &closes4, NULL, 0, 0, NULL) != NULL);
+
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* 1. Trigger frame parks 1 MiB in on_message, pipelined with peer CLOSE(1000). Wait
+     *    for the reactor to finish the read turn before draining so SO_SNDBUF fills cleanly. */
+    uint8_t pipe1[32];
+    size_t n1 = encode_masked_frame(pipe1, 0x81, (const uint8_t *)"go", 2);
+    n1 += encode_masked_frame(pipe1 + n1, 0x88, close_1000, sizeof(close_1000));
+    assert(send(c1[1], pipe1, n1, MSG_NOSIGNAL) == (ssize_t)n1);
+    park_sync_wait(&sync1);
+    drain_big_binary_frame(c1[1], big_len);
+    expect_close_code(c1[1], 1000);
+    expect_eof_only(c1[1]);
+    assert(atomic_load(&st1.closes) == 1);
+    close(c1[1]);
+
+    /* 2. Trigger frame parks 1 MiB in on_message, pipelined with invalid UTF-8 (-> 1007). */
+    uint8_t pipe2[32];
+    size_t n2 = encode_masked_frame(pipe2, 0x81, (const uint8_t *)"go", 2);
+    n2 += encode_masked_frame(pipe2 + n2, 0x81, bad_utf8, sizeof(bad_utf8));
+    assert(send(c2[1], pipe2, n2, MSG_NOSIGNAL) == (ssize_t)n2);
+    park_sync_wait(&sync2);
+    drain_big_binary_frame(c2[1], big_len);
+    expect_close_code(c2[1], 1007);
+    expect_eof_only(c2[1]);
+    assert(atomic_load(&st2.closes) == 1);
+    close(c2[1]);
+
+    /* 3. TLS WANT_WRITE parks the echoed CLOSE(1000) and error CLOSE(1007) frames themselves. */
     write_masked(c3[1], 0x88, close_1000, sizeof(close_1000));
     expect_close_code(c3[1], 1000);
     expect_eof_only(c3[1]);
