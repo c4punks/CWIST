@@ -39,6 +39,7 @@
 #include <cwist/net/http/session.h>
 #include <cwist/sys/sys_info.h>
 #include <cwist/security/tls/ech.h>
+#include "../src/core/utils/number_internal.h"
 #ifdef CWIST_DB
 #include <cwist/core/db/nuke_db.h>
 #include <sqlite3.h>
@@ -382,6 +383,56 @@ static void test_http_date_locale(void) {
     assert(cwist_http_parse_date("Sun, 06 Nov 1994 08:49:37 GMT junk") == (time_t)-1);
     setlocale(LC_ALL, "C");
     printf("  http date locale OK\n");
+}
+
+/* Numbers in JSON, templates and CSS use '.' whatever the process locale is. */
+static void test_number_locale(void) {
+    const struct {
+        const char *in;
+        const char *want;
+    } texts[] = {{"1,5", "1.5"},        {"-0,25", "-0.25"},         {"1,5e-07", "1.5e-07"},
+                 {"1.5", "1.5"},        {"1\xD9\xAB" "5", "1.5"}, {"1e+300", "1e+300"},
+                 {"42", "42"},          {"-inf", "-inf"},           {"nan", "nan"},
+                 {"", ""}};
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%s", texts[i].in);
+        cwist_number_use_dot(buf);
+        assert(strcmp(buf, texts[i].want) == 0);
+    }
+
+    cJSON *ctx = cJSON_Parse("{\"p\":0.1}");
+    assert(ctx != NULL);
+    /* A decimal comma locale, when the system has one; the result must not
+     * depend on it either way. */
+    const char *names[] = {"de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "ru_RU.UTF-8"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (setlocale(LC_NUMERIC, names[i])) break;
+    cwist_json_builder *b = cwist_json_builder_create();
+    cwist_json_begin_array(b, NULL);
+    cwist_error_t err = cwist_json_add_double(b, NULL, 1.5);
+    cwist_error_dispose(&err);
+    err = cwist_json_add_double(b, NULL, 0.1);
+    cwist_error_dispose(&err);
+    err = cwist_json_add_double(b, NULL, 1234567.0);
+    cwist_error_dispose(&err);
+    cwist_json_end_array(b);
+    cwist_sstring *html = cwist_template_render("{{ p }}", ctx);
+    cwist_css_config cfg;
+    cwist_css_config_init(&cfg);
+    cfg.roundness_px = 5.0f;
+    cwist_sstring *css = cwist_css_generate_variables(&cfg);
+    setlocale(LC_NUMERIC, "C");
+
+    assert(strcmp(cwist_json_get_raw(b), "[1.5,0.1,1234567]") == 0);
+    assert(html != NULL && strcmp(html->data, "0.1") == 0);
+    assert(css != NULL && strstr(css->data, "--radius-sm: 2.5px;\n") != NULL);
+    assert(strstr(css->data, "--space-8: 32.0px;\n") != NULL);
+    cwist_json_builder_destroy(b);
+    cwist_sstring_destroy(html);
+    cwist_sstring_destroy(css);
+    cJSON_Delete(ctx);
+    printf("  number locale OK\n");
 }
 
 /* #966: impossible calendar dates are rejected instead of normalized. */
@@ -837,6 +888,7 @@ int main(void) {
     test_client_multipart_length();
     test_client_cookie_deletion();
     test_http_date_locale();
+    test_number_locale();
     test_url_for();
     test_multipart_quoted_param();
     test_cookie_prefix_without_options();
