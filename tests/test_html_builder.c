@@ -197,6 +197,52 @@ static void test_raw_text_end_tag_delimiters(void) {
     cwist_html_element_destroy(style);
 }
 
+/* An HTML parser drops one newline right after <pre> and <textarea>, so text
+ * that starts with one needs another in front of it. */
+static void test_leading_newline(void) {
+    const struct {
+        const char *tag;
+        const char *text;
+        const char *want;
+    } cases[] = {
+        {"textarea", "\nfoo", "<textarea>\n\nfoo</textarea>"},
+        {"pre", "\n\nfoo", "<pre>\n\n\nfoo</pre>"},
+        {"PRE", "\r\nfoo", "<PRE>\n\r\nfoo</PRE>"},
+        {"textarea", "foo\n", "<textarea>foo\n</textarea>"},
+        {"textarea", "", "<textarea></textarea>"},
+        {"p", "\nfoo", "<p>\nfoo</p>"},
+        {"script", "\nfoo", "<script>\nfoo</script>"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_html_element_t *el = cwist_html_element_create(cases[i].tag);
+        cwist_html_element_set_text(el, cases[i].text);
+        cwist_sstring *out = cwist_html_render(el);
+        assert(out != NULL && strcmp(out->data, cases[i].want) == 0);
+        cwist_sstring_destroy(out);
+        cwist_html_element_destroy(el);
+    }
+
+    /* The first text can come from a tagless child, but not from past a tag. */
+    cwist_html_element_t *pre = cwist_html_element_create("pre");
+    cwist_html_element_add_child(pre, cwist_html_element_create(NULL));
+    cwist_html_element_t *text = cwist_html_element_create(NULL);
+    cwist_html_element_set_text(text, "\nfoo");
+    cwist_html_element_add_child(pre, text);
+    cwist_sstring *out = cwist_html_render(pre);
+    assert(out != NULL && strcmp(out->data, "<pre>\n\nfoo</pre>") == 0);
+    cwist_sstring_destroy(out);
+    cwist_html_element_destroy(pre);
+
+    pre = cwist_html_element_create("pre");
+    cwist_html_element_t *code = cwist_html_element_create("code");
+    cwist_html_element_set_text(code, "\nfoo");
+    cwist_html_element_add_child(pre, code);
+    out = cwist_html_render(pre);
+    assert(out != NULL && strcmp(out->data, "<pre><code>\nfoo</code></pre>") == 0);
+    cwist_sstring_destroy(out);
+    cwist_html_element_destroy(pre);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_render_allocation_failure();
@@ -208,6 +254,7 @@ int main(void) {
     test_nested_children_and_null_safety();
     test_void_elements();
     test_invalid_names();
+    test_leading_newline();
     printf("All HTML builder tests passed!\n");
     return 0;
 }
