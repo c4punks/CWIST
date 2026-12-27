@@ -9,6 +9,7 @@
 #include <netinet/in.h>
 #include <pthread.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #endif
@@ -114,6 +115,128 @@ out:
     return NULL;
 }
 
+static int mock_pg_fork_guard_server(int listener) {
+    int cfd = accept(listener, NULL, NULL);
+    close(listener);
+    if (cfd < 0) return 1;
+
+    int rc = 1;
+    bool saw_terminate = false;
+
+    for (;;) {
+        uint32_t net_len = 0;
+        if (!mock_pg_read_exact(cfd, &net_len, 4)) goto out;
+        uint32_t len = ntohl(net_len);
+        if (len < 8 || len > 4096) goto out;
+        unsigned char body[4096];
+        if (!mock_pg_read_exact(cfd, body, len - 4)) goto out;
+        uint32_t code = ((uint32_t)body[0] << 24) | ((uint32_t)body[1] << 16) |
+                        ((uint32_t)body[2] << 8) | (uint32_t)body[3];
+        if (code == 80877103U) {
+            unsigned char no_ssl = 'N';
+            if (send(cfd, &no_ssl, 1, 0) != 1) goto out;
+            continue;
+        }
+        break;
+    }
+
+    const unsigned char startup_ok[] = {'R', 0, 0, 0, 8, 0, 0, 0, 0, 'Z', 0, 0, 0, 5, 'I'};
+    if (send(cfd, startup_ok, sizeof(startup_ok), 0) != (ssize_t)sizeof(startup_ok)) goto out;
+
+    for (;;) {
+        unsigned char hdr[5];
+        if (!mock_pg_read_exact(cfd, hdr, 5)) break;
+        uint32_t len = ((uint32_t)hdr[1] << 24) | ((uint32_t)hdr[2] << 16) |
+                       ((uint32_t)hdr[3] << 8) | (uint32_t)hdr[4];
+        if (len < 4 || len > 4096) goto out;
+        char qbuf[4096];
+        if (len > 4 && !mock_pg_read_exact(cfd, qbuf, len - 4)) goto out;
+        if (hdr[0] == 'X') {
+            saw_terminate = true;
+            break;
+        }
+        if (hdr[0] == 'Q') {
+            if (len > 4) qbuf[len - 5] = '\0';
+            else qbuf[0] = '\0';
+            if (strstr(qbuf, "CHILD_FORBIDDEN") != NULL) {
+                rc = 2;
+                goto out;
+            }
+            const unsigned char resp[] = {'C', 0, 0, 0, 11, 'S', 'E', 'L', 'E', 'C', 'T', 0,
+                                          'Z', 0, 0, 0, 5,  'I'};
+            if (send(cfd, resp, sizeof(resp), 0) != (ssize_t)sizeof(resp)) goto out;
+        }
+    }
+    if (saw_terminate) rc = 0;
+
+out:
+    close(cfd);
+    return rc;
+}
+
+static void test_pool_fork_guard(void) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(listener >= 0);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    assert(bind(listener, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    assert(getsockname(listener, (struct sockaddr *)&addr, &addr_len) == 0);
+    assert(listen(listener, 1) == 0);
+
+    /* Run mock server in a separate process so the parent stays single-threaded
+     * across fork() for TSan safety. */
+    fflush(NULL);
+    pid_t server_pid = fork();
+    assert(server_pid >= 0);
+    if (server_pid == 0) {
+        _exit(mock_pg_fork_guard_server(listener));
+    }
+    close(listener);
+
+    char conninfo[256];
+    snprintf(conninfo, sizeof(conninfo),
+             "host=127.0.0.1 port=%u dbname=test sslmode=disable connect_timeout=2",
+             (unsigned int)ntohs(addr.sin_port));
+    cwist_pg_pool_t *pool = cwist_pg_pool_create(conninfo, 1);
+    assert(pool != NULL);
+    cwist_pg_t *held = cwist_pg_pool_acquire(pool);
+    assert(held != NULL);
+
+    fflush(NULL);
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int ok = 1;
+        if (cwist_pg_pool_acquire(pool) != NULL) ok = 0;
+        cwist_error_t cerr = cwist_pg_pool_exec(pool, "SELECT 'CHILD_FORBIDDEN';");
+        if (cwist_error_is_ok(&cerr)) ok = 0;
+        cJSON *rows = (cJSON *)1;
+        cerr = cwist_pg_pool_exec_params(pool, "SELECT 'CHILD_FORBIDDEN';", 0, NULL, &rows);
+        if (cwist_error_is_ok(&cerr) || rows != NULL) ok = 0;
+        cwist_pg_pool_release(pool, held);
+        cwist_pg_pool_destroy(pool);
+        _exit(ok ? 0 : 1);
+    }
+
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+    /* Parent connection must still be usable and receive a clean Terminate on destroy. */
+    cwist_pg_pool_release(pool, held);
+    cwist_error_t err = cwist_pg_pool_exec(pool, "SELECT 1;");
+    assert(cwist_error_is_ok(&err));
+    cwist_pg_pool_destroy(pool);
+
+    int server_status = 0;
+    assert(waitpid(server_pid, &server_status, 0) == server_pid);
+    assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
+}
+
 static void test_pool_release_aborts_dirty_tx_when_reconnect_fails(void) {
     int listener = socket(AF_INET, SOCK_STREAM, 0);
     assert(listener >= 0);
@@ -157,6 +280,11 @@ static void test_pool_release_aborts_dirty_tx_when_reconnect_fails(void) {
 #endif
 
 int main(void) {
+#if defined(CWIST_HAS_LIBPQ)
+    /* Run before spawning any threads so TSan permits fork(). */
+    test_pool_fork_guard();
+#endif
+
     /* Invalid conninfo / NULL handling */
     assert(cwist_pg_connect(NULL) == NULL);
     assert(cwist_pg_connect("") == NULL);
