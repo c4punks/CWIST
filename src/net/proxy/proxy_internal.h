@@ -46,4 +46,11 @@ size_t cwist_proxy_body_grow(size_t cap, size_t need, size_t max);
 void cwist_proxy_test_record_upstream_result(unsigned short port, const char *host,
                                              const char *path, const char *target_base, bool ok);
 
+/** Initialize the shared MAP_SHARED upstream health table for fork tests. */
+bool cwist_proxy_test_init_shared_health(void);
+
+/** Set an upstream's active health flag (simulating the health-check thread). */
+void cwist_proxy_test_set_active_health(unsigned short port, const char *host, const char *path,
+                                        const char *target_base, bool healthy);
+
 #endif
