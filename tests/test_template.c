@@ -842,6 +842,106 @@ static void test_default_on_containers(void) {
     expect_render("{{ zero|default(\"x\") }}", json, "0");
 }
 
+static void test_block_nesting_validation(void) {
+    cJSON *ctx = cJSON_Parse("{\"name\":\"world\",\"absent\":false,\"items\":[1],\"empty\":[]}");
+    assert(ctx != NULL);
+
+    /* Unclosed, mismatched, or invalid inner blocks inside skipped branches
+     * or empty loops must fail instead of misbinding outer terminators. */
+    const char *bad_cases[] = {
+        "{% if absent %}{% for x in items %}a{% endif %}",
+        "{% if absent %}{% block body %}a{% endif %}",
+        "{% if absent %}{% for x in items %}{% else %}fallback{% endif %}",
+        "{% if absent %}{% block body %}{% else %}fallback{% endif %}",
+        "{% if absent %}{% if name %}a{% else %}b{% else %}c{% endif %}{% endif %}",
+        "{% if absent %}{% if name %}a{% else %}b{% elif name %}c{% endif %}{% endif %}",
+        "{% if name %}taken{% elif absent %}{% for x in items %}{% endif %}",
+        "{% if name %}taken{% else %}{% for x in items %}bad{% endif %}",
+        "{% for x in empty %}{% if name %}a{% endfor %}",
+        "{% for x in empty %}{% block body %}a{% endfor %}",
+        "{% for x in empty %}{% if name %}a{% else %}b{% elif name %}c{% endif %}{% endfor %}",
+    };
+    cwist_template_error_t error;
+    for (size_t i = 0; i < sizeof(bad_cases) / sizeof(bad_cases[0]); i++) {
+        assert(cwist_template_render_ex(bad_cases[i], ctx, &error) == NULL);
+        assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    }
+
+    /* Overridden base blocks and unused child blocks still validate nesting. */
+    char dir[] = "/tmp/cwist-tmpl-nest-XXXXXX";
+    assert(mkdtemp(dir) != NULL);
+    char base_path[PATH_MAX], child_path[PATH_MAX];
+    join_path(base_path, sizeof(base_path), dir, "base.html");
+    join_path(child_path, sizeof(child_path), dir, "child.html");
+    write_text(base_path, "{% block page %}{% if name %}hi{% endblock %}");
+    write_text(child_path, "{% extends \"base.html\" %}{% block page %}ok{% endblock %}");
+    assert(cwist_template_render_file_ex(child_path, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+
+    write_text(base_path, "{% block page %}base{% endblock %}");
+    write_text(child_path,
+               "{% extends \"base.html\" %}{% block unused %}{% for x in items %}x{% endblock %}");
+    assert(cwist_template_render_file_ex(child_path, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    assert(unlink(child_path) == 0);
+    assert(unlink(base_path) == 0);
+    assert(rmdir(dir) == 0);
+
+    /* Valid cross-nested and raw-wrapped tags in skipped branches succeed. */
+    const struct {
+        const char *text;
+        const char *want;
+    } good_cases[] = {
+        {"{% if absent %}{% for x in items %}{% if x %}1{% else %}2{% endif %}{% endfor %}"
+         "{% else %}ok{% endif %}",
+         "ok"},
+        {"{% for x in empty %}{% if name %}1{% elif name %}2{% else %}3{% endif %}{% endfor %}done",
+         "done"},
+        {"{% if absent %}{% raw %}{% if unclosed %}{% for bad %}{% endraw %}{% endif %}ok", "ok"},
+    };
+    for (size_t i = 0; i < sizeof(good_cases) / sizeof(good_cases[0]); i++) {
+        assert_rendered(cwist_template_render_ex(good_cases[i].text, ctx, &error),
+                        good_cases[i].want);
+        assert_error(&error, CWIST_TEMPLATE_ERROR_NONE, 0, "", NULL);
+    }
+
+    /* Deeply nested mixed blocks (> inline stack capacity) grow cleanly and still catch errors. */
+    char deep[4096] = "{% if absent %}";
+    for (int i = 0; i < 20; i++) {
+        strcat(deep, (i % 3 == 0) ? "{% if name %}" : (i % 3 == 1) ? "{% for x in items %}"
+                                                                    : "{% block b %}");
+    }
+    for (int i = 19; i >= 0; i--) {
+        strcat(deep, (i % 3 == 0) ? "{% endif %}" : (i % 3 == 1) ? "{% endfor %}"
+                                                                 : "{% endblock %}");
+    }
+    strcat(deep, "{% endif %}ok");
+    assert_rendered(cwist_template_render_ex(deep, ctx, &error), "ok");
+
+    /* Truncating one inner closing tag makes deep nesting fail cleanly. */
+    char deep_bad[4096] = "{% if absent %}";
+    for (int i = 0; i < 20; i++) strcat(deep_bad, "{% if name %}");
+    for (int i = 0; i < 19; i++) strcat(deep_bad, "{% endif %}");
+    assert(cwist_template_render_ex(deep_bad, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+
+#ifdef CWIST_TEST_WRAP
+    /* OOM at any allocation point returns NO_MEMORY without leaking. */
+    for (int alloc_n = 1; alloc_n <= 6; alloc_n++) {
+        fail_alloc = alloc_n;
+        cwist_sstring *oom = cwist_template_render_ex(deep, ctx, &error);
+        fail_alloc = 0;
+        if (oom) {
+            cwist_sstring_destroy(oom);
+        } else {
+            assert(error.code == CWIST_TEMPLATE_ERROR_NO_MEMORY);
+        }
+    }
+#endif
+
+    cJSON_Delete(ctx);
+}
+
 int main(void) {
     test_loop_variable_shadows_context();
     test_default_on_containers();
@@ -1010,6 +1110,7 @@ int main(void) {
     test_nested_block_super_and_extends_hardening();
     test_raw_block();
     test_quoted_tag_delimiters();
+    test_block_nesting_validation();
     puts("test_template: all passed");
     return 0;
 }
