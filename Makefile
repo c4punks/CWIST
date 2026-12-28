@@ -1567,6 +1567,7 @@ TEST_TARGETS = test_worker_affinity \
                test_migrate \
                test_json_heal \
                test_https \
+               test_https_refresh \
                test_tls_hot_reload \
                test_https_park \
                test_https_reactor \
@@ -2163,6 +2164,11 @@ endif
 test_https: $(LIB_NAME) tests/test_https.c
 	$(CC) $(CFLAGS) -o test_https tests/test_https.c $(LIB_NAME) $(LIBS)
 	./test_https
+
+test_https_refresh: $(LIB_NAME) tests/test_https_refresh.c
+	$(CC) $(CFLAGS) -o $@ tests/test_https_refresh.c $(LIB_NAME) $(LIBS)
+	./$@
+	./$@ --full-gc
 
 test_http_wave5: $(LIB_NAME) tests/test_http_wave5.c
 	$(CC) $(CFLAGS) -o test_http_wave5 tests/test_http_wave5.c $(LIB_NAME) $(LIBS)

@@ -43,6 +43,7 @@
 #include "../../net/http/async_internal.h"
 #include "../../net/http/http_header_internal.h"
 #include "../../net/http/http_live.h"
+#include "../../net/http/https_internal.h"
 #include "../../net/http/path_decode.h"
 #include "../../net/http/session_internal.h"
 #include "../../net/http/sockopts.h"
@@ -1966,28 +1967,6 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
 #include <errno.h>
 
 #if defined(CWIST_PLATFORM_HOSTED)
-/**
- * @brief Allocate and initialize the top-level CWIST application object.
- * @return Newly created application, or NULL when allocation fails.
- */
-static cwist_error_t cwist_app_refresh_https_context(cwist_app *app) {
-    cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!app || !app->cert_path || !app->key_path) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    if (app->ssl_ctx) {
-        cwist_https_destroy_context(app->ssl_ctx);
-        app->ssl_ctx = NULL;
-    }
-
-    cwist_https_options options = {.enable_http2 = app->use_https2,
-                                   .enable_http3 = app->use_https3};
-    return cwist_https_init_context_with_options(&app->ssl_ctx, app->cert_path, app->key_path,
-                                                 &options, app);
-}
-
 static void static_ssl_http1_handler(cwist_https_connection *conn, void *ctx);
 static void static_ssl_http2_handler(cwist_https_connection *conn, void *ctx);
 
@@ -1997,23 +1976,23 @@ static void cwist_app_refresh_https_request_handler(cwist_app *app) {
         app->use_https2 ? static_ssl_http2_handler : static_ssl_http1_handler;
 }
 
-/**
- * @brief Initialize or refresh the HTTP/3 context based on current settings.
- */
 /* The PQC layer used to reach only the TCP TLS context, so HTTP/3 kept
  * classical key exchange even with cwist_app_use_pqc_layer(). QUIC is
  * TLS 1.3 already; only the group list needs applying. */
-static void cwist_app_apply_pqc_to_http3_ctx(const cwist_app *app, cwist_http3_context *ctx) {
+static int cwist_app_apply_pqc_to_http3_ctx(const cwist_app *app, cwist_http3_context *ctx) {
 #if defined(CWIST_HTTP3) && !defined(CWIST_TLS_MBEDTLS)
-    if (!app || !ctx) return;
-    if (!app->pqc_layer_enabled && !app->tls_groups) return;
+    if (!app || !ctx) return 0;
+    if (!app->pqc_layer_enabled && !app->tls_groups) return 0;
     const char *groups = app->tls_groups ? app->tls_groups : "X25519MLKEM768:X25519:P-256";
-    if (cwist_http3_internal_set_tls_groups(ctx, groups) != 0) {
+    int rc = cwist_http3_internal_set_tls_groups(ctx, groups);
+    if (rc != 0) {
         fprintf(stderr, "PQC layer: HTTP/3 rejected TLS groups %s\n", groups);
     }
+    return rc;
 #else
     (void)app;
     (void)ctx;
+    return 0;
 #endif
 }
 
@@ -2022,43 +2001,72 @@ static void cwist_app_apply_pqc_to_http3(cwist_app *app) {
     cwist_app_apply_pqc_to_http3_ctx(app, app->h3_ctx);
 }
 
-static cwist_error_t cwist_app_refresh_http3_context(cwist_app *app) {
+#ifdef CWIST_HTTP3
+static cwist_error_t cwist_app_build_http3_context(const cwist_app *app, const char *cert_path,
+                                                   const char *key_path, bool https3, bool http3,
+                                                   cwist_http3_context **out) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!app) {
-        err.error.err_i16 = -1;
+    *out = NULL;
+    if (https3 && cert_path && key_path) {
+        err = cwist_http3_init_context(out, cert_path, key_path);
+    } else if (http3) {
+        err = cwist_http3_init_context_ephemeral(out);
+    } else {
+        err.error.err_i16 = https3 ? -1 : 0;
         return err;
     }
+    if (!cwist_error_is_ok(&err)) return err;
 
+    if (app->wt_handler) cwist_http3_set_webtransport_handler(*out, app->wt_handler);
+    return err;
+}
+
+static void cwist_app_replace_http3_context(cwist_app *app, cwist_http3_context *next) {
+    cwist_http3_context *old = app->h3_ctx;
+    app->h3_ctx = next;
+    cwist_http3_destroy_context(old);
+}
+#endif
+
+/* Prepare QUIC first so a failure on either transport leaves both unchanged.
+ * The caller publishes the new paths, flags and handler only on success. */
+static cwist_error_t cwist_app_refresh_https_context(cwist_app *app, const char *cert_path,
+                                                     const char *key_path,
+                                                     cwist_https_options options, bool refresh_h3) {
+    cwist_error_t err;
 #ifdef CWIST_HTTP3
-    if (app->h3_ctx) {
-        cwist_http3_destroy_context(app->h3_ctx);
-        app->h3_ctx = NULL;
-    }
-
-    if (app->use_https3 || app->use_http3) {
-        if (app->use_https3 && app->cert_path && app->key_path) {
-            err = cwist_http3_init_context(&app->h3_ctx, app->cert_path, app->key_path);
-        } else if (app->use_http3) {
-            err = cwist_http3_init_context_ephemeral(&app->h3_ctx);
-        } else {
-            err.error.err_i16 = -1; // Missing config for strict https3
+    cwist_http3_context *next = NULL;
+    if (refresh_h3) {
+        err = cwist_app_build_http3_context(app, cert_path, key_path, options.enable_http3,
+                                            app->use_http3, &next);
+        if (!cwist_error_is_ok(&err)) return err;
+        if (cwist_app_apply_pqc_to_http3_ctx(app, next) != 0) {
+            cwist_http3_destroy_context(next);
+            err.error.err_i16 = CWIST_FAILURE;
+            return err;
         }
-        if (app->h3_ctx && app->wt_handler) {
-            cwist_http3_set_webtransport_handler(app->h3_ctx, app->wt_handler);
-        }
-        cwist_app_apply_pqc_to_http3(app);
-    } else {
-        err.error.err_i16 = 0;
     }
 #else
-    /* HTTP/3 compiled out (CWIST_HTTP3=0): the context stays NULL and an
-     * explicit enable request reports unsupported, like the WASM arm. */
-    app->h3_ctx = NULL;
-    err.error.err_i16 = (app->use_https3 || app->use_http3) ? -1 : 0;
+    (void)refresh_h3;
+#endif
+    if (app->ssl_ctx) {
+        err = cwist_https_reconfigure_context(app->ssl_ctx, cert_path, key_path, options, app);
+    } else {
+        err = cwist_https_init_context_with_options(&app->ssl_ctx, cert_path, key_path, &options,
+                                                    app);
+    }
+#ifdef CWIST_HTTP3
+    if (refresh_h3) {
+        if (cwist_error_is_ok(&err)) {
+            cwist_app_replace_http3_context(app, next);
+        } else {
+            cwist_http3_destroy_context(next);
+        }
+    }
 #endif
     return err;
 }
-#endif /* __EMSCRIPTEN__ */
+#endif /* CWIST_PLATFORM_HOSTED */
 
 cwist_app *cwist_app_create(void) {
     cwist_app *app = (cwist_app *)cwist_alloc(sizeof(cwist_app));
@@ -2537,33 +2545,35 @@ cwist_error_t cwist_app_use_https(cwist_app *app, const char *cert_path, const c
         return err;
     }
 
-    app->use_ssl = true;
-    if (app->cert_path) cwist_free(app->cert_path);
-    if (app->key_path) cwist_free(app->key_path);
-    app->cert_path = cwist_strdup(cert_path);
-    app->key_path = cwist_strdup(key_path);
-
-    if (!app->cert_path || !app->key_path) {
-        if (app->cert_path) {
-            cwist_free(app->cert_path);
-            app->cert_path = NULL;
-        }
-        if (app->key_path) {
-            cwist_free(app->key_path);
-            app->key_path = NULL;
-        }
-        err.error.err_i16 = -1;
+    /* The supplied paths may be the app's current paths. */
+    char *new_cert = cwist_strdup(cert_path);
+    char *new_key = cwist_strdup(key_path);
+    if (!new_cert || !new_key) {
+        cwist_free(new_cert);
+        cwist_free(new_key);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
     if (cwist_full_gc_enabled()) {
-        cwist_gc_scope_disown(app->cert_path);
-        cwist_gc_scope_disown(app->key_path);
+        cwist_gc_scope_disown(new_cert);
+        cwist_gc_scope_disown(new_key);
     }
 
-    if (app->use_https3 || app->use_http3) {
-        cwist_app_refresh_http3_context(app);
+    cwist_https_options options = {.enable_http2 = app->use_https2,
+                                   .enable_http3 = app->use_https3};
+    err = cwist_app_refresh_https_context(app, new_cert, new_key, options,
+                                          app->use_https3 || app->use_http3);
+    if (!cwist_error_is_ok(&err)) {
+        cwist_free(new_cert);
+        cwist_free(new_key);
+        return err;
     }
-    return cwist_app_refresh_https_context(app);
+    cwist_free(app->cert_path);
+    cwist_free(app->key_path);
+    app->cert_path = new_cert;
+    app->key_path = new_key;
+    app->use_ssl = true;
+    return err;
 #endif
 }
 
@@ -2736,19 +2746,20 @@ cwist_error_t cwist_app_use_https2(cwist_app *app, bool enabled) {
         return err;
     }
 
-    app->use_https2 = enabled;
 #if !defined(CWIST_PLATFORM_HOSTED)
+    (void)enabled;
     err.error.err_i16 = -1; /* HTTP/2 transport is native-only */
     return err;
 #else
-    cwist_app_refresh_https_request_handler(app);
     err.error.err_i16 = 0;
-
-    if (!app->use_ssl || !app->cert_path || !app->key_path) {
-        return err;
+    if (app->use_ssl) {
+        cwist_https_options options = {.enable_http2 = enabled, .enable_http3 = app->use_https3};
+        err = cwist_app_refresh_https_context(app, app->cert_path, app->key_path, options, false);
+        if (!cwist_error_is_ok(&err)) return err;
     }
-
-    return cwist_app_refresh_https_context(app);
+    app->use_https2 = enabled;
+    cwist_app_refresh_https_request_handler(app);
+    return err;
 #endif
 }
 
@@ -2759,19 +2770,19 @@ cwist_error_t cwist_app_use_https3(cwist_app *app, bool enabled) {
         return err;
     }
 
-    app->use_https3 = enabled;
 #if !defined(CWIST_PLATFORM_HOSTED) || !defined(CWIST_HTTP3)
+    (void)enabled;
     err.error.err_i16 = -1; /* HTTP/3 transport is native-only, or compiled out (CWIST_HTTP3=0) */
     return err;
 #else
     err.error.err_i16 = 0;
-
-    if (!app->use_ssl || !app->cert_path || !app->key_path) {
-        return err;
+    if (app->use_ssl) {
+        cwist_https_options options = {.enable_http2 = app->use_https2, .enable_http3 = enabled};
+        err = cwist_app_refresh_https_context(app, app->cert_path, app->key_path, options, true);
+        if (!cwist_error_is_ok(&err)) return err;
     }
-
-    cwist_app_refresh_http3_context(app);
-    return cwist_app_refresh_https_context(app);
+    app->use_https3 = enabled;
+    return err;
 #endif
 }
 
@@ -2794,13 +2805,19 @@ cwist_error_t cwist_app_use_http3(cwist_app *app, bool enabled) {
         return err;
     }
 
-    app->use_http3 = enabled;
 #if !defined(CWIST_PLATFORM_HOSTED) || !defined(CWIST_HTTP3)
+    (void)enabled;
     err.error.err_i16 = -1; /* HTTP/3 transport is native-only, or compiled out (CWIST_HTTP3=0) */
     return err;
 #else
-    err.error.err_i16 = 0;
-    return cwist_app_refresh_http3_context(app);
+    cwist_http3_context *next = NULL;
+    err = cwist_app_build_http3_context(app, app->cert_path, app->key_path, app->use_https3,
+                                        enabled, &next);
+    if (!cwist_error_is_ok(&err)) return err;
+    cwist_app_apply_pqc_to_http3_ctx(app, next);
+    cwist_app_replace_http3_context(app, next);
+    app->use_http3 = enabled;
+    return err;
 #endif
 }
 
