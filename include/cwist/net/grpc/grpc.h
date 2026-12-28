@@ -199,8 +199,8 @@ typedef void (*cwist_grpc_release_func)(void *user_ctx);
  *   its own non-NULL release, that one runs instead of this one),
  * - the same service and method is registered again, by any of the four
  *   registration functions, with a different @p user_ctx (registering the
- *   same non-NULL pointer again keeps it and adopts the new call's hook,
- *   also when that is none),
+ *   same non-NULL pointer again keeps it: a non-NULL @p release replaces the
+ *   existing hook, while NULL preserves the existing hook and its ownership),
  * - the app is destroyed, or
  * - this call fails (-1): then it runs before the call returns, unless the
  *   method is already registered with this same pointer and a release
@@ -225,7 +225,8 @@ typedef void (*cwist_grpc_release_func)(void *user_ctx);
  * @param handler Unary handler.
  * @param user_ctx Pointer passed to @p handler; may be NULL.
  * @param release Releases @p user_ctx; may be NULL (the caller keeps
- *        ownership, as with cwist_app_grpc_unary()).
+ *        ownership for a new registration, or preserves an existing hook
+ *        when re-registering the same @p user_ctx).
  * @return 0 when registered, -1 for NULL or empty arguments, an allocation
  *         failure, or a name that belongs to a built-in service.
  */
