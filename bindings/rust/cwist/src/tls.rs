@@ -134,10 +134,10 @@ impl App {
         Ok(())
     }
 
-    /// Asks for TLS Encrypted Client Hello. The call fails unless the TLS
-    /// library CWIST was built with has ECH: no supported TLS backend
-    /// implements it today, so on those this always returns an error and
-    /// neither path is read or written.
+    /// Configures TLS Encrypted Client Hello. Supported on BoringSSL builds
+    /// (`OPENSSL_IS_BORINGSSL && !CWIST_TLS_MBEDTLS`); fails on builds
+    /// without BoringSSL ECH support (e.g. mbedTLS) or when the key or
+    /// directory paths are missing or invalid.
     pub fn use_ech(&mut self, ech_key: &str, ech_dir: &str) -> Result<(), Error> {
         let key = cstr(ech_key, "ECH key path")?;
         let dir = cstr(ech_dir, "ECH directory")?;

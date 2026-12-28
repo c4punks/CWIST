@@ -13,16 +13,18 @@ version (0.3 to 0.4) and everything else is a patch release.
 ## Building
 
 `cwist-sys` links an installed libcwist through `cwist.pc`, so build and
-install CWIST, then point pkg-config at it. Version 0.4.0 needs CWIST 4.5.1
+install CWIST, then point pkg-config at it. Version 0.4.0 needs CWIST 4.7.0
 or newer and below 5: the safe wrapper uses the request/response accessors
 and the context-carrying `_ex` registrations that v4.5 added
 (`cwist_app_route_ex`, `cwist_app_ws_ex`, `cwist_app_set_error_handler_ex`,
-...) and the release hooks and accessors that 4.5.1 added
+...), the release hooks and accessors that 4.5.1 added
 (`cwist_app_ws_async_ex`, `cwist_app_grpc_unary_ex`,
-`cwist_healthz_register_ex`, `cwist_app_http3_context`, ...). `cwist.pc`
-of 4.5.0 and of 4.5.1 both say 4.5, so the build script also checks the
-installed headers and stops with `needs CWIST 4.5.1 or newer` when
-`cwist_app_ws_async_ex` is not declared. From a source tree:
+`cwist_healthz_register_ex`, `cwist_app_http3_context`, ...), and the
+Wave 2 additive APIs that 4.7.0 added
+(`cwist_http_client_set_connect_timeout_ms`, `cwist_pg_pool_create`, ...).
+The build script also checks the installed headers and stops with
+`needs CWIST 4.7.0 or newer` when `cwist_http_client_set_connect_timeout_ms`
+is not declared. From a source tree:
 
 ```sh
 make -j"$(nproc)"
@@ -315,8 +317,8 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   and out as JSON text. Table names, column lists and `WHERE` clauses are
   placed in the SQL verbatim.
 * `Postgres` and `MySql`: `connect`, `exec`, `query_params` (placeholders
-  bound by the server, rows as JSON text), `begin`, `commit`, `rollback`,
-  `last_error`. `Send`, not `Sync`.
+  bound by the server, `None` binds SQL `NULL`, rows as JSON text), `begin`,
+  `commit`, `rollback`, `last_error`. `Send`, not `Sync`.
 * `Redis`: one connection (`get`, `set`, `setex`, `del`, `expire`,
   `publish`, `auth`, `select`, `command`, `command_argv`, `command_reply`
   with a `RedisReply` tree, and the blocking `subscribe`). The typed

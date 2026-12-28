@@ -24,12 +24,12 @@ It has two layers:
 
 - LDC 1.36+ or DMD 2.106+ (ImportC with the automatic C preprocessor). CI uses
   LDC 1.43.0 on Linux x86-64 and macOS arm64.
-- CWIST 4.5.1 or newer installed with `make install`, found by `pkg-config`
+- CWIST 4.7.0 or newer installed with `make install`, found by `pkg-config`
   (set `PKG_CONFIG_PATH` to `<prefix>/lib/pkgconfig`). The package runs
   `tools/cwist-flags.sh` before building; it writes the preprocessor flags
   and the static link line from `pkg-config --static cwist` into
   `.dub/cwist/`, and stops with a message when the installed headers are
-  older than 4.5.1.
+  older than 4.7.0.
 
 ```sh
 make && make install PREFIX=$HOME/.local

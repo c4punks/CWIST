@@ -28,7 +28,7 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
 
 ## Status
 
-The Zig binding is a supported CWIST binding and ships with CWIST v4.5.1.
+The Zig binding is a supported CWIST binding and requires CWIST v4.7.0 or newer.
 It is versioned separately from CWIST, in `build.zig.zon` (currently
 0.3.0). While the version is 0.x, a breaking change to the public Zig API
 bumps the minor number and is noted in this file.

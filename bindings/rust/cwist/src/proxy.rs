@@ -5,7 +5,7 @@
 //! [`Proxy`] exists at a time; dropping it clears the rules and restores
 //! the default settings.
 
-use crate::support::{check, cstr, rc};
+use crate::support::{check, cstr, rc, timeout_ms};
 use crate::Error;
 use cwist_sys as sys;
 use std::ffi::CString;
@@ -15,10 +15,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-
-fn millis(d: Duration) -> c_int {
-    c_int::try_from(d.as_millis()).unwrap_or(c_int::MAX)
-}
 
 /// The proxy configuration of this process: settings plus forwarding
 /// rules, served by [`Proxy::listen`]. `Send`, not `Sync`.
@@ -92,14 +88,16 @@ impl Proxy {
         self.config(|c| c.preserve_host = enabled);
     }
 
-    /// The upstream connect timeout (default 5 s).
+    /// The upstream connect timeout, rounded up to a whole millisecond
+    /// (default 5 s).
     pub fn set_connect_timeout(&mut self, timeout: Duration) {
-        self.config(|c| c.connect_timeout_ms = millis(timeout));
+        self.config(|c| c.connect_timeout_ms = timeout_ms(timeout, c_int::MAX));
     }
 
-    /// The timeout of a whole upstream exchange (default 30 s).
+    /// The timeout of a whole upstream exchange, rounded up to a whole
+    /// millisecond (default 30 s).
     pub fn set_timeout(&mut self, timeout: Duration) {
-        self.config(|c| c.timeout_ms = millis(timeout));
+        self.config(|c| c.timeout_ms = timeout_ms(timeout, c_int::MAX));
     }
 
     /// The largest upstream response body accepted (default 64 MiB).

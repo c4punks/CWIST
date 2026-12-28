@@ -193,7 +193,7 @@ macro_rules! check_pool_guard {
         }
         let mut conn = pool.acquire().expect("second lease");
         let sql = format!("SELECT name FROM {table} WHERE id > {}", $placeholder);
-        let rows = conn.query_params(&sql, &["0"]).unwrap();
+        let rows = conn.query_params(&sql, &[Some("0")]).unwrap();
         assert!(rows.contains("kept") && !rows.contains("gone"), "{rows}");
         conn.exec(&format!("DROP TABLE {table}")).unwrap();
     }};
@@ -211,13 +211,29 @@ fn postgres_statements_parameters_and_transactions() {
         .unwrap();
     pg.query_params(
         &format!("INSERT INTO {table} VALUES ($1, $2)"),
-        &["1", "Robert'); DROP TABLE x;--"],
+        &[Some("1"), Some("Robert'); DROP TABLE x;--")],
     )
     .unwrap();
     let rows = pg
-        .query_params(&format!("SELECT name FROM {table} WHERE id = $1"), &["1"])
+        .query_params(
+            &format!("SELECT name FROM {table} WHERE id = $1"),
+            &[Some("1")],
+        )
         .unwrap();
     assert!(rows.contains("Robert'); DROP TABLE x;--"), "{rows}");
+
+    pg.query_params(
+        &format!("INSERT INTO {table} VALUES ($1, $2)"),
+        &[Some("4"), None],
+    )
+    .unwrap();
+    let null_rows = pg
+        .query_params(
+            &format!("SELECT id FROM {table} WHERE name IS NULL"),
+            &[],
+        )
+        .unwrap();
+    assert!(null_rows.contains('4'), "{null_rows}");
 
     pg.begin().unwrap();
     pg.exec(&format!("INSERT INTO {table} VALUES (2, 'tx')"))
@@ -236,7 +252,7 @@ fn postgres_statements_parameters_and_transactions() {
     assert!(!pg.last_error().is_empty());
     assert!(matches!(pg.exec("a\0b"), Err(Error::InteriorNul(_))));
     assert!(matches!(
-        pg.query_params("SELECT $1", &["a\0b"]),
+        pg.query_params("SELECT $1", &[Some("a\0b")]),
         Err(Error::InteriorNul(_))
     ));
     pg.exec(&format!("DROP TABLE {table}")).unwrap();
@@ -258,13 +274,30 @@ fn mysql_statements_parameters_and_transactions() {
     mysql
         .query_params(
             &format!("INSERT INTO {table} VALUES (?, ?)"),
-            &["1", "Robert'); DROP TABLE x;--"],
+            &[Some("1"), Some("Robert'); DROP TABLE x;--")],
         )
         .unwrap();
     let rows = mysql
-        .query_params(&format!("SELECT name FROM {table} WHERE id = ?"), &["1"])
+        .query_params(
+            &format!("SELECT name FROM {table} WHERE id = ?"),
+            &[Some("1")],
+        )
         .unwrap();
     assert!(rows.contains("Robert'); DROP TABLE x;--"), "{rows}");
+
+    mysql
+        .query_params(
+            &format!("INSERT INTO {table} VALUES (?, ?)"),
+            &[Some("4"), None],
+        )
+        .unwrap();
+    let null_rows = mysql
+        .query_params(
+            &format!("SELECT id FROM {table} WHERE name IS NULL"),
+            &[],
+        )
+        .unwrap();
+    assert!(null_rows.contains('4'), "{null_rows}");
 
     mysql.begin().unwrap();
     mysql
