@@ -1463,7 +1463,6 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             }
             cwist_free(block);
             if (hc.http_status && hc.http_status != 200) {
-                call->failed = 1;
                 call->stream_ended = 1;
                 if (!call->status_seen) {
                     atomic_store_explicit(&call->status, (int)CWIST_GRPC_UNAVAILABLE,
@@ -1475,6 +1474,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     if (call->status_message)
                         snprintf(call->status_message, 32, "HTTP status %d", hc.http_status);
                 }
+                call->failed = (atomic_load_explicit(&call->status, memory_order_acquire) !=
+                                (int)CWIST_GRPC_OK);
                 if (end_stream) {
                     if (!call->headers_received) call->trailers_only = 1;
                     call->trailers = 1;
@@ -1549,11 +1550,15 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                         call->status_message = cwist_strdup("inbound message queue limit exceeded");
                         if (call->status_message && cwist_full_gc_enabled())
                             cwist_gc_scope_disown(call->status_message);
-                        c->in_cancel_write = 1;
-                        (void)grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
-                                                      (uint8_t[]){0, 0, 0, 0x08}, 4,
-                                                      grpc_client_now_ms() + 500);
-                        c->in_cancel_write = 0;
+                        if (!atomic_load_explicit(&c->dead, memory_order_acquire)) {
+                            c->in_cancel_write = 1;
+                            if (grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
+                                                        (uint8_t[]){0, 0, 0, 0x08}, 4,
+                                                        grpc_client_now_ms() + 500) != 0) {
+                                atomic_store_explicit(&c->dead, 1, memory_order_release);
+                            }
+                            c->in_cancel_write = 0;
+                        }
                     } else {
                         atomic_store_explicit(&call->status, (int)CWIST_GRPC_INTERNAL,
                                               memory_order_release);
@@ -1570,6 +1575,14 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                             }
                             c->in_cancel_write = 0;
                         }
+                    }
+                    /* Return connection receive window credit for f.len so
+                     * repeated malformed/overflow DATA frames cannot exhaust
+                     * the shared HTTP/2 connection window on a live connection. */
+                    if (!atomic_load_explicit(&c->dead, memory_order_acquire) &&
+                        grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
+                                                  grpc_client_now_ms() + 500) != 0) {
+                        atomic_store_explicit(&c->dead, 1, memory_order_release);
                     }
                     rc = 1;
                     break;
