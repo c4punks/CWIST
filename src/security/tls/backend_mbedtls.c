@@ -57,6 +57,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -383,15 +384,41 @@ const SSL_METHOD *cwist_mtls_TLS_client_method(void) {
 }
 
 #define CWIST_MTLS_EX_DATA_MAX 8
+#define CWIST_MTLS_STEK_RING_SIZE 3
+
+/* Mirrors cwist_tls_ticket_key and cwist_tls_ticket_ring in
+ * src/net/http/https.c (keep layout in sync). */
+struct cwist_mtls_ticket_key {
+    unsigned char name[16];
+    unsigned char aes_key[32];
+    unsigned char hmac_key[32];
+};
+
+struct cwist_mtls_ticket_ring {
+    struct cwist_mtls_ticket_key keys[CWIST_MTLS_STEK_RING_SIZE];
+    size_t count;
+    uint64_t rotation_interval_sec;
+    uint64_t last_rotated_ms;
+    uint64_t generation;
+    pthread_rwlock_t lock;
+};
 
 struct cwist_mtls_ticket {
     mbedtls_ssl_ticket_context ctx;
     pthread_mutex_t lock;
+    struct cwist_mtls_ticket_ring *ring; /* borrowed; owned by cwist_https_context */
+    uint64_t generation;
     unsigned char shared_name[MBEDTLS_SSL_TICKET_KEY_NAME_BYTES];
     unsigned char shared_aes_key[32];
     uint32_t lifetime;
     _Atomic int refs;
 };
+
+static uint64_t cwist_mtls_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
 
 static void cwist_mtls_ticket_release(struct cwist_mtls_ticket *t) {
     if (!t) return;
@@ -404,17 +431,86 @@ static void cwist_mtls_ticket_release(struct cwist_mtls_ticket *t) {
     }
 }
 
+/* Rotate the shared STEK ring when due (if allow_rotate) and pull any newer
+ * ring generation into t without regressing across concurrent rotations. */
+static void cwist_mtls_ticket_sync_from_ring(struct cwist_mtls_ticket *t, int allow_rotate) {
+    struct cwist_mtls_ticket_ring *ring = t->ring;
+    if (!ring) return;
+
+    unsigned char active_name[16];
+    unsigned char active_aes[32];
+    uint64_t active_gen = 0;
+    int have_key = 0;
+
+    pthread_rwlock_rdlock(&ring->lock);
+    uint64_t interval_sec = ring->rotation_interval_sec;
+    uint64_t last_ms = ring->last_rotated_ms;
+    int need_rotate = 0;
+    if (allow_rotate && interval_sec > 0 && interval_sec <= UINT64_MAX / 1000ULL) {
+        uint64_t now_ms = cwist_mtls_now_ms();
+        if (now_ms >= last_ms && (now_ms - last_ms) >= interval_sec * 1000ULL) {
+            need_rotate = 1;
+        }
+    }
+    if (need_rotate) {
+        pthread_rwlock_unlock(&ring->lock);
+        pthread_rwlock_wrlock(&ring->lock);
+        uint64_t iv_sec = ring->rotation_interval_sec;
+        if (iv_sec > 0 && iv_sec <= UINT64_MAX / 1000ULL) {
+            uint64_t now_ms = cwist_mtls_now_ms();
+            if (now_ms >= ring->last_rotated_ms &&
+                (now_ms - ring->last_rotated_ms) >= iv_sec * 1000ULL) {
+                struct cwist_mtls_ticket_key fresh;
+                if (cwist_mtls_RAND_bytes((unsigned char *)&fresh, (int)sizeof(fresh)) == 1) {
+                    if (ring->count >= CWIST_MTLS_STEK_RING_SIZE) {
+                        mbedtls_platform_zeroize(&ring->keys[CWIST_MTLS_STEK_RING_SIZE - 1],
+                                                 sizeof(struct cwist_mtls_ticket_key));
+                    }
+                    size_t keep = ring->count < CWIST_MTLS_STEK_RING_SIZE
+                                      ? ring->count
+                                      : CWIST_MTLS_STEK_RING_SIZE - 1;
+                    if (keep > 0) {
+                        memmove(&ring->keys[1], &ring->keys[0],
+                                keep * sizeof(struct cwist_mtls_ticket_key));
+                    }
+                    ring->keys[0] = fresh;
+                    if (ring->count < CWIST_MTLS_STEK_RING_SIZE) ring->count++;
+                    ring->last_rotated_ms = now_ms;
+                    ring->generation++;
+                }
+                mbedtls_platform_zeroize(&fresh, sizeof(fresh));
+            }
+        }
+    }
+    if (ring->count > 0) {
+        memcpy(active_name, ring->keys[0].name, sizeof(active_name));
+        memcpy(active_aes, ring->keys[0].aes_key, sizeof(active_aes));
+        active_gen = ring->generation;
+        have_key = 1;
+    }
+    pthread_rwlock_unlock(&ring->lock);
+
+    if (!have_key) return;
+    pthread_mutex_lock(&t->lock);
+    if (active_gen > t->generation) {
+        memcpy(t->shared_name, active_name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES);
+        memcpy(t->shared_aes_key, active_aes, sizeof(t->shared_aes_key));
+        t->generation = active_gen;
+    }
+    pthread_mutex_unlock(&t->lock);
+    mbedtls_platform_zeroize(active_name, sizeof(active_name));
+    mbedtls_platform_zeroize(active_aes, sizeof(active_aes));
+}
+
 static int cwist_mtls_ticket_sync_locked(struct cwist_mtls_ticket *t) {
-#if defined(MBEDTLS_HAVE_TIME)
-    /* Keep generation_time anchored to now so mbedTLS's internal
-     * ssl_ticket_update_keys() never replaces the shared STEK with a
-     * worker-local random key, while preserving per-ticket age enforcement
-     * (checked against each ticket's creation timestamp). */
-    mbedtls_time_t now = mbedtls_time(NULL);
-    t->ctx.MBEDTLS_PRIVATE(keys)[0].MBEDTLS_PRIVATE(generation_time) = now;
-    t->ctx.MBEDTLS_PRIVATE(keys)[1].MBEDTLS_PRIVATE(generation_time) = now;
-#endif
     unsigned char active = t->ctx.MBEDTLS_PRIVATE(active) & 1U;
+#if defined(MBEDTLS_HAVE_TIME)
+    /* Keep only the active slot's generation_time anchored to now so
+     * mbedTLS's internal ssl_ticket_update_keys() never replaces the shared
+     * STEK with a worker-local random key, while letting the retired slot
+     * expire once its ticket lifetime elapses. */
+    t->ctx.MBEDTLS_PRIVATE(keys)[active].MBEDTLS_PRIVATE(generation_time) = mbedtls_time(NULL);
+#endif
     if (memcmp(t->ctx.MBEDTLS_PRIVATE(keys)[active].MBEDTLS_PRIVATE(name), t->shared_name,
                MBEDTLS_SSL_TICKET_KEY_NAME_BYTES) != 0) {
         return mbedtls_ssl_ticket_rotate(&t->ctx, t->shared_name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
@@ -428,6 +524,7 @@ static int cwist_mtls_ticket_write(void *p_ticket, const mbedtls_ssl_session *se
                                    uint32_t *ticket_lifetime) {
     struct cwist_mtls_ticket *t = (struct cwist_mtls_ticket *)p_ticket;
     if (!t) return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    cwist_mtls_ticket_sync_from_ring(t, 1);
     pthread_mutex_lock(&t->lock);
     int ret = cwist_mtls_ticket_sync_locked(t);
     if (ret == 0) {
@@ -441,6 +538,7 @@ static int cwist_mtls_ticket_parse(void *p_ticket, mbedtls_ssl_session *session,
                                    size_t len) {
     struct cwist_mtls_ticket *t = (struct cwist_mtls_ticket *)p_ticket;
     if (!t) return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    cwist_mtls_ticket_sync_from_ring(t, 0);
     pthread_mutex_lock(&t->lock);
     int ret = cwist_mtls_ticket_sync_locked(t);
     if (ret == 0) {
@@ -980,14 +1078,6 @@ int cwist_mtls_SSL_CTX_set_alpn_protos(SSL_CTX *ctx, const unsigned char *protos
     return 0;
 }
 
-/* Mirrors cwist_tls_ticket_key in src/net/http/https.c: the shared session
- * ticket key https.c generates pre-fork and stores as SSL_CTX ex_data. */
-struct cwist_mtls_ticket_key {
-    unsigned char name[16];
-    unsigned char aes_key[32];
-    unsigned char hmac_key[32];
-};
-
 void cwist_mtls_SSL_CTX_set_tlsext_ticket_key_cb(SSL_CTX *ctx,
                                                  int (*cb)(SSL *ssl, unsigned char *key_name,
                                                            unsigned char *iv, EVP_CIPHER_CTX *ectx,
@@ -1005,14 +1095,22 @@ void cwist_mtls_SSL_CTX_set_tlsext_ticket_key_cb(SSL_CTX *ctx,
     pthread_mutex_unlock(&ctx->lock);
 
     /* Read only the explicitly registered ticket-key ex_data slot (never scan
-     * arbitrary slots, which would confuse unrelated ex_data pointers). */
+     * arbitrary slots, which would confuse unrelated ex_data pointers).
+     * Callers in https.c either hold ring->lock for reading or have not yet
+     * published the ring, so do not re-lock ring->lock here. */
     int tk_idx = atomic_load_explicit(&cwist_mtls_ticket_key_ex_idx, memory_order_acquire);
-    const struct cwist_mtls_ticket_key *key = NULL;
+    struct cwist_mtls_ticket_ring *ring = NULL;
     if (tk_idx >= 0 && tk_idx < CWIST_MTLS_EX_DATA_MAX) {
-        key = (const struct cwist_mtls_ticket_key *)atomic_load_explicit(&ctx->ex_data[tk_idx],
-                                                                         memory_order_acquire);
+        ring = (struct cwist_mtls_ticket_ring *)atomic_load_explicit(&ctx->ex_data[tk_idx],
+                                                                     memory_order_acquire);
     }
-    if (!key) return; /* no shared key: leave tickets unconfigured */
+    if (!ring || ring->count == 0) return; /* no shared key: leave tickets unconfigured */
+
+    size_t ring_count = ring->count;
+    if (ring_count > CWIST_MTLS_STEK_RING_SIZE) ring_count = CWIST_MTLS_STEK_RING_SIZE;
+    const struct cwist_mtls_ticket_key *curr_key = &ring->keys[0];
+    const struct cwist_mtls_ticket_key *prev_key =
+        (ring_count >= 2) ? &ring->keys[1] : &ring->keys[0];
 
     struct cwist_mtls_ticket *t = (struct cwist_mtls_ticket *)cwist_malloc(sizeof(*t));
     if (t) memset(t, 0, sizeof(*t));
@@ -1032,22 +1130,24 @@ void cwist_mtls_SSL_CTX_set_tlsext_ticket_key_cb(SSL_CTX *ctx,
         return;
     }
 
-    /* Install the deterministic shared STEK into both ticket key slots so
-     * every worker and every reload encrypts and decrypts with the same key
-     * (mirrors the BoringSSL STEK callback). */
-    ret = mbedtls_ssl_ticket_rotate(&t->ctx, key->name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
-                                    key->aes_key, sizeof(key->aes_key), lifetime);
+    /* Seed the previous key (when present) first and the active key second so
+     * both slots hold shared keys with zero leftover random material, while
+     * preserving tickets encrypted under the previous key across reloads. */
+    ret = mbedtls_ssl_ticket_rotate(&t->ctx, prev_key->name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
+                                    prev_key->aes_key, sizeof(prev_key->aes_key), lifetime);
     if (ret == 0) {
-        ret = mbedtls_ssl_ticket_rotate(&t->ctx, key->name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
-                                        key->aes_key, sizeof(key->aes_key), lifetime);
+        ret = mbedtls_ssl_ticket_rotate(&t->ctx, curr_key->name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
+                                        curr_key->aes_key, sizeof(curr_key->aes_key), lifetime);
     }
     if (ret != 0) {
         cwist_mtls_set_err(ret);
         cwist_mtls_ticket_release(t);
         return;
     }
-    memcpy(t->shared_name, key->name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES);
-    memcpy(t->shared_aes_key, key->aes_key, sizeof(t->shared_aes_key));
+    t->ring = ring;
+    t->generation = ring->generation;
+    memcpy(t->shared_name, curr_key->name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES);
+    memcpy(t->shared_aes_key, curr_key->aes_key, sizeof(t->shared_aes_key));
     t->lifetime = lifetime;
 
     pthread_mutex_lock(&ctx->lock);
@@ -1229,6 +1329,7 @@ struct cwist_mtls_ssl {
     mbedtls_ssl_config conf;
     const char *alpn_list[3];
     char alpn_names[2][16];
+    int cs_applied[32];
     mbedtls_net_context net;
     SSL_CTX *ctx; /* reference held for the connection's lifetime */
     SSL_CTX *sni_ctx; /* optional SNI-selected context reference */
@@ -1355,6 +1456,12 @@ SSL *cwist_mtls_SSL_new(SSL_CTX *ctx) {
     } else {
         s->alpn_list[0] = NULL;
         s->conf.MBEDTLS_PRIVATE(alpn_list) = NULL;
+    }
+    /* Copy the configured ciphersuite list so concurrent SSL_CTX updates
+     * cannot race with mbedtls_ssl_handshake() reads (#1996). */
+    if (ctx->cs_applied[0] != 0) {
+        memcpy(s->cs_applied, ctx->cs_applied, sizeof(s->cs_applied));
+        mbedtls_ssl_conf_ciphersuites(&s->conf, s->cs_applied);
     }
     if (mbedtls_ssl_setup(&s->ssl, &s->conf) != 0) {
         pthread_mutex_unlock(&ctx->lock);
