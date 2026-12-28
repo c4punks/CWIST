@@ -159,7 +159,7 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 |---------|--------|-------|
 | JWT (encode/decode/verify) | ✅ | HS256 / RS256 |
 | Database Encryption | ✅ | `db_crypt` layer |
-| ECH (Encrypted Client Hello) | ⏳ | Not implemented: `cwist_app_use_ech` loads no ECH key or ECHConfig and returns `CWIST_FAILURE` on the supported TLS backends |
+| ECH (Encrypted Client Hello) | ✅ | On BoringSSL, `cwist_app_use_ech` loads the HPKE private key and ECH configuration. On mbedTLS, it returns `CWIST_FAILURE` |
 | **PQC Hybrid KEM (TLS)** | ✅ | `cwist_app_use_pqc_layer` forces `X25519MLKEM768:X25519:P-256`, TLS 1.3 only |
 | **CSRF Protection** | ✅ | 256-bit double-submit cookie, constant-time comparison, strict SameSite, header and URL-encoded form support |
 | **Secure Headers** | ✅ | Automatic injection of HSTS, CSP, X-Frame-Options, Referrer-Policy, CORP via `cwist_http_response_add_security_headers()` |
