@@ -15,7 +15,7 @@
 struct cwist_db_pool {
     char *path;
     char *open_path;
-    size_t max_conns, idle_count, in_use;
+    size_t max_conns, idle_head, idle_count, in_use;
     cwist_db **conns;
     size_t *idle_slots;
     bool *leased;
@@ -155,12 +155,22 @@ fail:
     return NULL;
 }
 
+/** @brief Push a slot onto the back of the idle FIFO ring; caller must hold @c pool->mtx. */
+static void pool_idle_push_locked(cwist_db_pool_t *pool, size_t slot) {
+    size_t tail = pool->idle_head + pool->idle_count;
+    if (tail >= pool->max_conns) tail -= pool->max_conns;
+    pool->idle_slots[tail] = slot;
+    ++pool->idle_count;
+}
+
 /** @brief Take an idle connection from the pool; caller must hold @c pool->mtx.
  * @param pool Pool to lease from.
  * @return Leased connection, or NULL if the pool is closing or has no idle connections. */
 static cwist_db *pool_acquire_locked(cwist_db_pool_t *pool) {
     if (pool->closing || pool->idle_count == 0) return NULL;
-    size_t slot = pool->idle_slots[--pool->idle_count];
+    size_t slot = pool->idle_slots[pool->idle_head];
+    if (++pool->idle_head == pool->max_conns) pool->idle_head = 0;
+    --pool->idle_count;
     pool->leased[slot] = true;
     ++pool->in_use;
     return pool->conns[slot];
@@ -204,7 +214,7 @@ static cwist_db *pool_ensure_connected(cwist_db_pool_t *pool, cwist_db *db) {
     }
     pthread_mutex_lock(&pool->mtx);
     pool->leased[slot] = false;
-    pool->idle_slots[pool->idle_count++] = slot;
+    pool_idle_push_locked(pool, slot);
     --pool->in_use;
     if (pool->closing) {
         pthread_cond_broadcast(&pool->cond);
@@ -311,7 +321,7 @@ void cwist_db_pool_release(cwist_db_pool_t *pool, cwist_db *conn) {
 
     pthread_mutex_lock(&pool->mtx);
     pool->conns[slot] = conn;
-    pool->idle_slots[pool->idle_count++] = slot;
+    pool_idle_push_locked(pool, slot);
     --pool->in_use;
     if (pool->closing) {
         pthread_cond_broadcast(&pool->cond);

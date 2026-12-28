@@ -52,38 +52,41 @@
 
 /* Atomically dead-letters a pending stream entry: only pushes if still pending
  * and only acknowledges/cleans up after RPUSH succeeds. Returns 1 (dead-lettered),
- * 0 (entry no longer pending). */
+ * 0 (entry no longer pending). Passes group name in ARGV[1] (not KEYS) for
+ * Redis Cluster compatibility (#2007). */
 static const char *JQ_DEAD_LETTER_SCRIPT =
-    "local p = redis.call('XPENDING', KEYS[1], KEYS[2], ARGV[1], ARGV[1], 1)\n"
-    "if #p == 0 or not p[1] or p[1][1] ~= ARGV[1] then return 0 end\n"
-    "redis.call('RPUSH', KEYS[3], ARGV[2])\n"
-    "redis.call('XACK', KEYS[1], KEYS[2], ARGV[1])\n"
-    "redis.call('XDEL', KEYS[1], ARGV[1])\n"
-    "redis.call('HDEL', KEYS[4], ARGV[1])\n"
+    "local p = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)\n"
+    "if #p == 0 or not p[1] or p[1][1] ~= ARGV[2] then return 0 end\n"
+    "redis.call('RPUSH', KEYS[2], ARGV[3])\n"
+    "redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])\n"
+    "redis.call('XDEL', KEYS[1], ARGV[2])\n"
+    "redis.call('HDEL', KEYS[3], ARGV[2])\n"
     "return 1\n";
 
 /* Atomically acknowledges a stream entry, removes it from the stream, and
- * drops its attempts hash entry. */
+ * drops its attempts hash entry. Passes group name in ARGV[1] (not KEYS) for
+ * Redis Cluster compatibility (#2007). */
 static const char *JQ_ACK_SCRIPT =
-    "local ok = redis.call('XACK', KEYS[1], KEYS[2], ARGV[1])\n"
-    "if ok > 0 then redis.call('XDEL', KEYS[1], ARGV[1]) end\n"
-    "redis.call('HDEL', KEYS[3], ARGV[1])\n"
+    "local ok = redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])\n"
+    "if ok > 0 then redis.call('XDEL', KEYS[1], ARGV[2]) end\n"
+    "redis.call('HDEL', KEYS[2], ARGV[2])\n"
     "return ok\n";
 
 /* Atomically schedules a nacked job: XACK + XDEL, then either park it in the
  * delay zset or dead-letter it. Returns 1 (delayed), 2 (dead-lettered),
- * 0 (entry no longer pending). */
+ * 0 (entry no longer pending). Passes group name in ARGV[1] (not KEYS) for
+ * Redis Cluster compatibility (#2007). */
 static const char *JQ_NACK_SCRIPT =
-    "local ok = redis.call('XACK', KEYS[1], KEYS[2], ARGV[1])\n"
+    "local ok = redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])\n"
     "if ok == 0 then return 0 end\n"
-    "redis.call('XDEL', KEYS[1], ARGV[1])\n"
-    "redis.call('HDEL', KEYS[5], ARGV[1])\n"
-    "if tonumber(ARGV[2]) > tonumber(ARGV[3]) or "
-    "(ARGV[2] == '4294967295' and ARGV[3] == '4294967295') then\n"
-    "  redis.call('RPUSH', KEYS[3], ARGV[4])\n"
+    "redis.call('XDEL', KEYS[1], ARGV[2])\n"
+    "redis.call('HDEL', KEYS[4], ARGV[2])\n"
+    "if tonumber(ARGV[3]) > tonumber(ARGV[4]) or "
+    "(ARGV[3] == '4294967295' and ARGV[4] == '4294967295') then\n"
+    "  redis.call('RPUSH', KEYS[2], ARGV[5])\n"
     "  return 2\n"
     "end\n"
-    "redis.call('ZADD', KEYS[4], ARGV[5], ARGV[1] .. '|' .. ARGV[4])\n"
+    "redis.call('ZADD', KEYS[3], ARGV[6], ARGV[2] .. '|' .. ARGV[5])\n"
     "return 1\n";
 
 /* Moves due delayed blobs back onto the stream. The attempts hash is
@@ -488,16 +491,16 @@ static bool jq_redis_dead_letter(cwist_job_queue_t *q, const char *id, size_t id
     size_t blob_len = 0;
     char *blob = jq_blob(type, attempts, payload, payload_len, &blob_len);
     if (!blob) return false;
-    const char four[] = "4";
-    const void *argv[] = {"EVAL",   JQ_DEAD_LETTER_SCRIPT, four, rs->stream, CWIST_JQ_GROUP,
-                          rs->dead, rs->attempts,          id,   blob};
+    const char three[] = "3";
+    const void *argv[] = {"EVAL",   JQ_DEAD_LETTER_SCRIPT, three,          rs->stream, rs->dead,
+                          rs->attempts, CWIST_JQ_GROUP,    id,             blob};
     size_t lens[] = {4,
                      strlen(JQ_DEAD_LETTER_SCRIPT),
                      1,
                      strlen(rs->stream),
-                     strlen(CWIST_JQ_GROUP),
                      strlen(rs->dead),
                      strlen(rs->attempts),
+                     strlen(CWIST_JQ_GROUP),
                      id_len,
                      blob_len};
     long long rc = 0;
@@ -704,15 +707,15 @@ static cwist_error_t jq_redis_claim(cwist_job_queue_t *q, uint64_t timeout_ms, c
 /** @brief Redis backend: acknowledge a job (XACK) and drop its attempts hash entry atomically. */
 static cwist_error_t jq_redis_ack(cwist_job_queue_t *q, cwist_job_t *job) {
     jq_redis_t *rs = &q->u.redis;
-    const char three[] = "3";
-    const void *argv[] = {"EVAL",         JQ_ACK_SCRIPT, three,  rs->stream,
-                          CWIST_JQ_GROUP, rs->attempts,  job->id};
+    const char two[] = "2";
+    const void *argv[] = {"EVAL",         JQ_ACK_SCRIPT, two,  rs->stream,
+                          rs->attempts,   CWIST_JQ_GROUP, job->id};
     size_t lens[] = {4,
                      strlen(JQ_ACK_SCRIPT),
                      1,
                      strlen(rs->stream),
-                     strlen(CWIST_JQ_GROUP),
                      strlen(rs->attempts),
+                     strlen(CWIST_JQ_GROUP),
                      strlen(job->id)};
     cwist_redis_reply_t *reply = NULL;
     cwist_error_t err = jq_redis_cmd(rs->conn, 7, argv, lens, &reply);
@@ -738,18 +741,18 @@ static cwist_error_t jq_redis_nack(cwist_job_queue_t *q, cwist_job_t *job) {
     size_t blob_len = 0;
     char *blob = jq_blob(job->type, next, job->payload, job->payload_len, &blob_len);
     if (!blob) return jq_err(CWIST_ERROR_NOMEM);
-    const char five[] = "5";
-    const void *argv[] = {"EVAL",   JQ_NACK_SCRIPT, five,         rs->stream, CWIST_JQ_GROUP,
-                          rs->dead, rs->delay,      rs->attempts, job->id,    next_buf,
-                          max_buf,  blob,           due_buf};
+    const char four[] = "4";
+    const void *argv[] = {"EVAL",    JQ_NACK_SCRIPT, four,           rs->stream, rs->dead,
+                          rs->delay, rs->attempts,   CWIST_JQ_GROUP, job->id,    next_buf,
+                          max_buf,   blob,           due_buf};
     size_t lens[] = {4,
                      strlen(JQ_NACK_SCRIPT),
                      1,
                      strlen(rs->stream),
-                     strlen(CWIST_JQ_GROUP),
                      strlen(rs->dead),
                      strlen(rs->delay),
                      strlen(rs->attempts),
+                     strlen(CWIST_JQ_GROUP),
                      strlen(job->id),
                      (size_t)next_len,
                      (size_t)max_len,

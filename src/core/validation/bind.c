@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <math.h>
 #include <ctype.h>
+#include <stdint.h>
 
 /* -------------------------------------------------------------------------
  * Internal helpers
@@ -220,6 +221,51 @@ static bool bind_regex_match(const char *pattern, const char *value, size_t len,
     int rc = regexec(&re, value, 1, &match, 0);
     regfree(&re);
     return rc == 0 && match.rm_so == 0 && (size_t)match.rm_eo == len;
+}
+
+static int bind_key_compare(const void *a, const void *b) {
+    const char *const *left = (const char *const *)a;
+    const char *const *right = (const char *const *)b;
+    return strcmp(*left, *right);
+}
+
+static bool bind_has_duplicate_keys(const cJSON *obj, cwist_bind_result_t *r) {
+    size_t count = 0;
+    for (const cJSON *item = obj->child; item != NULL; item = item->next) {
+        if (!item->string) {
+            bind_add_error(r, "(root)", "object member has null key");
+            return true;
+        }
+        count++;
+    }
+    if (count < 2) return false;
+    if (count > SIZE_MAX / sizeof(const char *)) {
+        bind_add_error(r, "(root)", "too many object members");
+        return true;
+    }
+    const char **keys = (const char **)cwist_alloc(count * sizeof(*keys));
+    if (!keys) {
+        bind_add_error(r, "(root)", "out of memory while checking duplicate keys");
+        return true;
+    }
+    size_t index = 0;
+    for (const cJSON *item = obj->child; item != NULL; item = item->next) {
+        keys[index++] = item->string;
+    }
+    qsort(keys, count, sizeof(*keys), bind_key_compare);
+    bool dup = false;
+    for (size_t i = 1; i < count; i++) {
+        if (strcmp(keys[i - 1], keys[i]) == 0 &&
+            (i == 1 || strcmp(keys[i - 2], keys[i]) != 0)) {
+            char msg[CWIST_BIND_MSG_MAX];
+            snprintf(msg, sizeof(msg), "duplicate field '%s'", keys[i]);
+            bind_add_error(r, keys[i], msg);
+            dup = true;
+            if (r->error_count >= CWIST_BIND_MAX_ERRORS) break;
+        }
+    }
+    cwist_free(keys);
+    return dup;
 }
 
 /**
@@ -554,10 +600,13 @@ static bool write_value(const cwist_bind_field_t *f, const char *value, void *ou
                 bind_add_error(r, f->json_key, "null sstring target");
                 return false;
             }
-            if (value)
-                cwist_sstring_assign(ss, (char *)value);
-            else
-                cwist_sstring_assign(ss, "");
+            cwist_error_t err = cwist_sstring_assign(ss, value ? value : "");
+            bool ok = cwist_error_is_ok(&err);
+            cwist_error_dispose(&err);
+            if (!ok) {
+                bind_add_error(r, f->json_key, "failed to assign string value");
+                return false;
+            }
             break;
         }
         case CWIST_BIND_JSON_OBJECT: {
@@ -720,6 +769,10 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
         if (!root || !cJSON_IsObject(root)) {
             cJSON_Delete(root);
             bind_add_error(result, "(root)", "expected a JSON object");
+            return false;
+        }
+        if (bind_has_duplicate_keys(root, result)) {
+            cJSON_Delete(root);
             return false;
         }
     } else {
