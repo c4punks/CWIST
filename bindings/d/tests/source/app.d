@@ -1,6 +1,6 @@
 /**
  * Real-socket tests for the D binding: each use case starts a CWIST server
- * on a free loopback port, talks to it over TCP (or curl for TLS), and stops
+ * on a free port, talks to it over loopback (or curl for TLS), and stops
  * it with cwist.shutdown(). CWIST keeps server state per process, so the
  * cases run one after another.
  */
@@ -8,12 +8,12 @@ module app;
 
 import cwist;
 
-import core.atomic : atomicLoad, atomicOp;
+import core.atomic : atomicExchange, atomicLoad, atomicOp, atomicStore, cas;
 import core.thread : Thread;
 import core.time : dur, MonoTime;
 import std.algorithm : canFind, endsWith, startsWith;
 import std.conv : to;
-import std.exception : enforce;
+import std.exception : collectException, enforce;
 import std.file : mkdirRecurse, tempDir, write;
 import std.format : format;
 import std.path : buildPath, dirName;
@@ -32,12 +32,13 @@ bool interrupted()
     return errno == EINTR;
 }
 
-ushort freePort()
+/// Probe the server's wildcard address. Port zero lets the kernel choose.
+ushort freePort(ushort port = 0)
 {
     auto s = new TcpSocket();
     scope (exit)
         s.close();
-    s.bind(new InternetAddress("127.0.0.1", 0));
+    s.bind(new InternetAddress("0.0.0.0", port));
     return (cast(InternetAddress) s.localAddress).port;
 }
 
@@ -97,25 +98,50 @@ struct Server
     static Server start(void delegate(ref App) setup, bool tls = false,
             void delegate(ref App, ushort) run = null)
     {
+        import core.stdc.errno : EADDRINUSE;
+
         Server s;
-        s.port = freePort();
-        auto port = s.port;
+        shared ushort candidate = freePort();
         s.thread = new Thread({
             auto app = App.create();
             app.get("/ping", (Request, Response res) { res.body = "pong"; });
             setup(app);
-            if (run is null)
+            const port = atomicLoad(candidate);
+            if (!port)
+                return; // timed out during setup
+            if (run !is null)
+                return run(app, port);
+            try
                 app.listen(port);
-            else
-                run(app, port);
+            catch (CwistException e)
+            {
+                // App.listen reports all startup errors alike. Retry once only
+                // if another socket took this port, without repeating setup.
+                auto err = collectException!SocketOSException(freePort(port));
+                if (err is null || err.errorCode != EADDRINUSE)
+                    throw e;
+                const next = freePort();
+                if (!cas(&candidate, port, next))
+                    throw e;
+                app.listen(next);
+            }
         });
         s.thread.start();
         const deadline = MonoTime.currTime + dur!"seconds"(10);
         for (;;)
         {
+            if (!s.thread.isRunning)
+            {
+                s.thread.join(); // propagate setup and listen failures
+                throw new Exception("server exited during startup");
+            }
+            // Wait for our listener before probing. Clearing the candidate
+            // prevents a retry after the server has started or timed out.
+            if (!s.port && atomicLoad(g_cwist_listen_fd) >= 0)
+                s.port = atomicExchange(&candidate, ushort(0));
             try
             {
-                if (tls ? curlGet(port, "/ping") == "pong" : get(port, "/ping").body == "pong")
+                if (s.port && (tls ? curlGet(s.port, "/ping") == "pong" : get(s.port, "/ping").body == "pong"))
                     break;
             }
             catch (Exception)
@@ -123,6 +149,9 @@ struct Server
             }
             if (MonoTime.currTime >= deadline)
             {
+                atomicStore(candidate, ushort(0));
+                scope (exit)
+                    shutdownReset(); // setup may have timed out before listen
                 s.stop();
                 throw new Exception("server did not come up");
             }
