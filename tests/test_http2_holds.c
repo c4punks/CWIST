@@ -38,6 +38,7 @@
 #include <openssl/ssl.h>
 #include <cwist/core/mem/gc.h>
 #include <cwist/net/http/https.h>
+#include <cwist/net/http/sse.h>
 #include <cwist/sys/app/shutdown.h>
 #include "../src/net/http/async_internal.h"
 
@@ -133,6 +134,9 @@ static struct {
     uint64_t stop_ms;  /* the process begins to shut down; 0 = it does not */
     uint64_t queue_ms; /* a resumed session waits this long for a thread */
     uint64_t read_ms;  /* each read takes this long */
+    uint64_t app_ms;   /* app_act() runs next at this time; 0 = never */
+    void (*app_act)(void);
+    bool open_sse;    /* a GET request opens g_sse */
     bool own_threads; /* serve every turn on a new thread, which then exits */
     _Atomic unsigned taken;     /* pieces of input that the session read */
     unsigned handler_after;     /* the handler ends once it read this many */
@@ -315,6 +319,12 @@ static void net_stop(void) {
     cwist_shutdown_request();
 }
 
+/* The app does something on its own thread. It sets the time of the next one. */
+static void net_app_act(void) {
+    net.app_ms = 0;
+    net.app_act();
+}
+
 /* Handlers of the connection that still run on their (real) thread. */
 static bool handlers_run(void) {
     h2_session *st = (h2_session *)net.conn.proto_state;
@@ -354,9 +364,12 @@ static int fake_poll(struct pollfd *fds, nfds_t n, int timeout_ms) {
         uint64_t next = input_next_ms() < end ? input_next_ms() : end;
         bool stop = net.stop_ms && net.stop_ms <= next;
         if (stop) next = net.stop_ms;
+        bool act = !stop && net.app_ms && net.app_ms <= next;
+        if (act) next = net.app_ms;
         net.held_ms += next - now_ms();
         atomic_store(&net.now_ms, next);
         if (stop) net_stop();
+        if (act) net_app_act();
     }
 }
 
@@ -401,9 +414,15 @@ static char g_body[200000];
 static size_t g_response_len;
 static size_t g_requests;
 static size_t g_request_body;
+static cwist_sse_stream_t *g_sse;
 
 static void net_handler(void *ctx, cwist_http_request *req, cwist_http_response *res) {
     (void)ctx;
+    if (net.open_sse && req->method == CWIST_HTTP_GET) {
+        g_sse = cwist_sse_stream_open(req);
+        CHECK(g_sse != NULL);
+        return;
+    }
     while (atomic_load(&net.taken) < net.handler_after) usleep(100);
     g_requests++;
     g_request_body = req->body->size;
@@ -448,7 +467,12 @@ static int net_serve(void) {
             uint64_t next = input_next_ms();
             expired = next > net.park_end_ms;
             if (expired) next = net.park_end_ms;
-            if (net.stop_ms && net.stop_ms <= next) {
+            if (net.app_ms && net.app_ms <= next) {
+                atomic_store(&net.now_ms, net.app_ms);
+                net_app_act();
+                CHECK(park_woken());
+                expired = false;
+            } else if (net.stop_ms && net.stop_ms <= next) {
                 /* As https_park_stop(): only a session with a wake descriptor
                  * goes back to a thread. */
                 atomic_store(&net.now_ms, net.stop_ms);
@@ -1094,6 +1118,90 @@ static void test_shutdown_of_a_parked_session(void) {
     }
 }
 
+/* --- Quiet SSE streams --- */
+
+/* What sse.h and docs/api/sse.md give as an example for the default timeout. */
+#define HEARTBEAT_MS (240u * SECOND)
+
+static unsigned g_heartbeats; /* still to send */
+
+/* Heartbeats, then the end of the stream one second after the last. */
+static void sse_act(void) {
+    if (g_heartbeats == 0) {
+        cwist_sse_stream_close(g_sse);
+        g_sse = NULL;
+        return;
+    }
+    CHECK(cwist_sse_stream_comment(g_sse, "heartbeat").error.err_i16 == 0);
+    net.app_ms = now_ms() + (--g_heartbeats > 0 ? HEARTBEAT_MS : SECOND);
+}
+
+/* A GET request whose handler opens an SSE stream and leaves it open. */
+static uint64_t sse_start(void) {
+    uint64_t start = net_start();
+    net.open_sse = true;
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS,
+                 CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 1, get_block,
+                 sizeof(get_block));
+    return start;
+}
+
+/* An open SSE stream does not keep its connection open by itself. Without an
+ * event or a comment the idle timeout applies, and the client sees no end of
+ * the stream. An unfinished request beside it has its own, shorter timeout,
+ * which changes nothing for the SSE stream. */
+static void test_quiet_sse_stream_reaches_the_idle_timeout(void) {
+    for (int unfinished = 0; unfinished < 2; unfinished++) {
+        for (int park_off = 0; park_off < 2; park_off++) {
+            uint64_t start = sse_start();
+            net.park_off = park_off;
+            net.eof_ms = start + 2 * IDLE_MS; /* the server closes long before */
+            if (unfinished) {
+                client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 3,
+                             post_block, sizeof(post_block));
+                client_frame(start, CWIST_HTTP2_FRAME_DATA, 0, 3, "abc", 3);
+            }
+            CHECK(net_serve() == 0);
+            CHECK(sent_at(CWIST_HTTP2_FRAME_HEADERS, 1) == start);
+            CHECK(sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 3) == (unfinished ? start + STREAM_MS : 0));
+            CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == start + IDLE_MS);
+            CHECK(now_ms() == start + IDLE_MS + GRACE_MS);
+            /* Neither END_STREAM nor RST_STREAM, and the app finds out. */
+            CHECK(sent_at(CWIST_HTTP2_FRAME_DATA, 1) == 0);
+            CHECK(sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 1) == 0);
+            CHECK(cwist_sse_stream_comment(g_sse, "late").error.err_i16 == -1);
+            cwist_sse_stream_close(g_sse);
+        }
+    }
+}
+
+/* Comments that come more often than the idle timeout keep the connection open,
+ * here for four times as long. They do not extend the timeout of an unfinished
+ * request, although the first one comes while that request waits. */
+static void test_sse_heartbeats_keep_the_connection(void) {
+    enum { HEARTBEATS = 5 };
+    for (int park_off = 0; park_off < 2; park_off++) {
+        uint64_t start = sse_start(), last = start + HEARTBEATS * HEARTBEAT_MS;
+        net.park_off = park_off;
+        net.app_act = sse_act;
+        net.app_ms = start + HEARTBEAT_MS;
+        g_heartbeats = HEARTBEATS;
+        net.eof_ms = last + 2 * SECOND;
+        uint64_t post = start + HEARTBEAT_MS - 30 * SECOND;
+        client_frame(post, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 3, post_block,
+                     sizeof(post_block));
+        CHECK(net_serve() == 0);
+        CHECK(now_ms() == net.eof_ms);
+        CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == 0);
+        CHECK(sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 3) == post + STREAM_MS);
+        CHECK(count_sent(CWIST_HTTP2_FRAME_DATA, 0, start, last + 1) == HEARTBEATS);
+        /* The app ended the stream, and the client saw it. */
+        CHECK(count_sent(CWIST_HTTP2_FRAME_DATA, CWIST_HTTP2_FLAG_END_STREAM, last + SECOND,
+                         net.eof_ms) == 1);
+        CHECK(g_sse == NULL);
+    }
+}
+
 /* --- Handler jobs of a connection that closes --- */
 
 typedef struct gate {
@@ -1230,6 +1338,8 @@ static const struct {
     {"frame_shutdown", test_shutdown_during_a_frame},
     {"preface_shutdown", test_shutdown_before_the_preface},
     {"parked_shutdown", test_shutdown_of_a_parked_session},
+    {"quiet_sse", test_quiet_sse_stream_reaches_the_idle_timeout},
+    {"sse_heartbeats", test_sse_heartbeats_keep_the_connection},
 };
 
 /* With an argument, run only the test of that name. */
