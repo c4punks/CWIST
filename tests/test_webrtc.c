@@ -624,6 +624,46 @@ static void unit_checks(void) {
         assert(strstr(answer, "a=ice-lite\r\n") != NULL);
     }
 
+    /* Port zero on another section is a stopped (RFC 3264 section 8.2) or
+     * bundle-only (RFC 9143 section 6) stream; it is answered as rejected. */
+    {
+        static const char head[] = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+                                   "a=group:BUNDLE 0 1 2\r\n"
+                                   "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:0\r\n"
+                                   "m=video 0 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\n"
+                                   "a=bundle-only\r\n";
+        static const char tail[] = "a=mid:2\r\na=fingerprint:sha-256 AA\r\n"
+                                   "a=ice-ufrag:ufrag\r\na=ice-pwd:password\r\n"
+                                   "a=setup:actpass\r\na=sctp-port:5000\r\n";
+        char offer[1024], answer[2048];
+        cwist_sdp_info info;
+        int n = snprintf(offer, sizeof(offer),
+                         "%sm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n%s", head, tail);
+        assert(cwist_sdp_parse(offer, (size_t)n, &info) == 0);
+        assert(info.section_count == 3 && strcmp(info.mid, "2") == 0);
+        assert(cwist_sdp_write_answer_for_offer(answer, sizeof(answer), "CC", "localu",
+                                                "localpassword", &info, "127.0.0.1", 5000) == 0);
+        assert(strstr(answer, "a=group:BUNDLE 2\r\n") != NULL);
+        assert(strstr(answer, "m=video 0 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\n"
+                              "m=video 0 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\n"
+                              "m=application 9 ") != NULL);
+
+        /* A stopped data section is not the one to accept. */
+        n = snprintf(offer, sizeof(offer),
+                     "%sm=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:x\r\n"
+                     "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n%s",
+                     head, tail);
+        assert(cwist_sdp_parse(offer, (size_t)n, &info) == 0);
+        assert(info.section_count == 4 && strcmp(info.mid, "2") == 0);
+        assert(cwist_sdp_write_answer_for_offer(answer, sizeof(answer), "CC", "localu",
+                                                "localpassword", &info, "127.0.0.1", 5000) == 0);
+        assert(strstr(answer, "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+                              "c=IN IP4 0.0.0.0\r\na=mid:x\r\nm=application 9 ") != NULL);
+        n = snprintf(offer, sizeof(offer),
+                     "%sm=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n%s", head, tail);
+        assert(cwist_sdp_parse(offer, (size_t)n, &info) == -1);
+    }
+
     /* SDP structure and negotiation failures are rejected before answering. */
     {
         cwist_sdp_info info;
