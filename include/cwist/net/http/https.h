@@ -73,7 +73,7 @@ typedef struct cwist_https_options {
  * @brief Hand an idle connection back to the HTTPS pool's park set.
  *
  * A pool thread that has nothing to read on @p conn calls this instead of
- * blocking in poll(): the connection is watched by one epoll thread and
+ * blocking in poll(): the connection is watched by one park thread and
  * resubmitted to the pool when bytes arrive, so an idle keep-alive
  * connection costs memory but no thread. Returns true when the connection
  * was parked; the caller must then return without touching @p conn again
