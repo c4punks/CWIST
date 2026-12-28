@@ -208,6 +208,7 @@ static void test_leading_newline(void) {
         {"textarea", "\nfoo", "<textarea>\n\nfoo</textarea>"},
         {"pre", "\n\nfoo", "<pre>\n\n\nfoo</pre>"},
         {"PRE", "\r\nfoo", "<PRE>\n\r\nfoo</PRE>"},
+        {"listing", "\nfoo", "<listing>\n\nfoo</listing>"},
         {"textarea", "foo\n", "<textarea>foo\n</textarea>"},
         {"textarea", "", "<textarea></textarea>"},
         {"p", "\nfoo", "<p>\nfoo</p>"},
@@ -240,6 +241,11 @@ static void test_leading_newline(void) {
     out = cwist_html_render(pre);
     assert(out != NULL && strcmp(out->data, "<pre><code>\nfoo</code></pre>") == 0);
     cwist_sstring_destroy(out);
+
+    /* A NULL child still makes the render fail instead of crashing. */
+    pre->children[0] = NULL;
+    assert(cwist_html_render(pre) == NULL);
+    pre->children[0] = code;
     cwist_html_element_destroy(pre);
 }
 

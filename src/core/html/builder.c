@@ -353,6 +353,7 @@ static char html_first_char(const cwist_html_element_t *el, int depth) {
     }
     if (depth > CWIST_HTML_MAX_DEPTH || !el->children) return 0;
     for (int i = 0; i < el->child_count; i++) {
+        if (!el->children[i]) continue; /* render_element() reports it */
         if (html_has_tag(el->children[i])) return '<';
         char c = html_first_char(el->children[i], depth + 1);
         if (c) return c;
