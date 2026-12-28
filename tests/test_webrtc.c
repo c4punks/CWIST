@@ -644,8 +644,9 @@ static void unit_checks(void) {
         assert(cwist_sdp_write_answer_for_offer(answer, sizeof(answer), "CC", "localu",
                                                 "localpassword", &info, "127.0.0.1", 5000) == 0);
         assert(strstr(answer, "a=group:BUNDLE 2\r\n") != NULL);
-        assert(strstr(answer, "m=video 0 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\n"
-                              "a=mid:1\r\nm=application 9 ") != NULL);
+        assert(strstr(answer, "m=video 0 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\n"
+                              "m=video 0 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\n"
+                              "m=application 9 ") != NULL);
 
         /* A stopped data section is not the one to accept. */
         n = snprintf(offer, sizeof(offer),
