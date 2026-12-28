@@ -770,11 +770,12 @@ static int cwist_h2_async_queue_fd(const cwist_h2_async_queue *q) {
 }
 
 static void h2_job_discard(h2_job *j);
+static void h2w_withdraw(cwist_h2_async_queue *q);
 
 /* Stop accepting completions, discard everything still queued (the worker
  * already gave up ownership of req/res), fail pending push requests and drop
- * handler jobs that have not started. Handlers still running learn it on
- * their next SSE send or push. */
+ * handler jobs that have not started, in the backlog and on the handler pool.
+ * Handlers still running learn it on their next SSE send or push. */
 static void h2_async_queue_stop(cwist_h2_async_queue *q) {
     pthread_mutex_lock(&q->mu);
     q->closed = true;
@@ -783,6 +784,7 @@ static void h2_async_queue_stop(cwist_h2_async_queue *q) {
     atomic_store_explicit(&q->has_items, false, memory_order_relaxed);
     h2_job *backlog = q->backlog;
     q->backlog = q->backlog_tail = NULL;
+    bool active = q->jobs_active > 0;
     pthread_mutex_unlock(&q->mu);
     h2_async_nodes_drop(q, list);
     while (backlog) {
@@ -790,6 +792,15 @@ static void h2_async_queue_stop(cwist_h2_async_queue *q) {
         h2_job_discard(backlog);
         backlog = next;
     }
+    if (active) h2w_withdraw(q);
+}
+
+/* Whether the connection of @p q stopped it. */
+static bool h2_async_queue_closed(cwist_h2_async_queue *q) {
+    pthread_mutex_lock(&q->mu);
+    bool closed = q->closed;
+    pthread_mutex_unlock(&q->mu);
+    return closed;
 }
 
 /* Connection teardown: stop the queue and wait for the handlers that are
@@ -930,6 +941,14 @@ static h2_job *h2_job_finish(h2_job *j) {
     return next;
 }
 
+/* Retire a job without running its handler; returns what h2_job_finish()
+ * returns. */
+static h2_job *h2_job_drop(h2_job *j) {
+    cwist_http_request_destroy(j->req);
+    j->req = NULL;
+    return h2_job_finish(j);
+}
+
 static void h2w_enqueue_locked(h2_job *j) {
     j->next = NULL;
     if (g_h2w.tail)
@@ -938,6 +957,39 @@ static void h2w_enqueue_locked(h2_job *j) {
         g_h2w.head = j;
     g_h2w.tail = j;
     g_h2w.queued++;
+}
+
+/**
+ * @brief Drop the jobs of a stopped connection that no handler thread took.
+ * Its teardown waits for its jobs. One that is only queued can sit behind the
+ * handlers of other connections, such as SSE handlers that run until their own
+ * connection closes. During a shutdown the thread that would close that
+ * connection can be the one that waits here.
+ * @param q Queue of the connection; closed, so it gets no new jobs.
+ */
+static void h2w_withdraw(cwist_h2_async_queue *q) {
+    h2_job *mine = NULL;
+    pthread_mutex_lock(&g_h2w.mu);
+    h2_job **pp = &g_h2w.head;
+    g_h2w.tail = NULL;
+    while (*pp) {
+        h2_job *j = *pp;
+        if (j->q == q) {
+            *pp = j->next;
+            g_h2w.queued--;
+            j->next = mine;
+            mine = j;
+        } else {
+            g_h2w.tail = j;
+            pp = &j->next;
+        }
+    }
+    pthread_mutex_unlock(&g_h2w.mu);
+    while (mine) {
+        h2_job *next = mine->next;
+        (void)h2_job_drop(mine); /* the backlog is empty: no job follows */
+        mine = next;
+    }
 }
 
 static void *h2w_main(void *arg) {
@@ -955,14 +1007,27 @@ static void *h2w_main(void *arg) {
         g_h2w.queued--;
         pthread_mutex_unlock(&g_h2w.mu);
 
-        h2_job_run(j);
-        h2_job *next = h2_job_finish(j);
+        /* The connection may have stopped after this job left the queue. */
+        h2_job *next = NULL;
+        if (h2_async_queue_closed(j->q)) {
+            next = h2_job_drop(j);
+        } else {
+            h2_job_run(j);
+            next = h2_job_finish(j);
+        }
 
         pthread_mutex_lock(&g_h2w.mu);
         /* The connection's next job goes behind the jobs of other
          * connections already waiting, so one busy connection cannot keep
-         * this thread to itself. */
-        if (next) h2w_enqueue_locked(next);
+         * this thread to itself. The check runs under g_h2w.mu: a connection
+         * that stops after it still finds the job in h2w_withdraw(). */
+        if (next && h2_async_queue_closed(next->q)) {
+            pthread_mutex_unlock(&g_h2w.mu);
+            (void)h2_job_drop(next);
+            pthread_mutex_lock(&g_h2w.mu);
+        } else if (next) {
+            h2w_enqueue_locked(next);
+        }
     }
     return NULL;
 }
