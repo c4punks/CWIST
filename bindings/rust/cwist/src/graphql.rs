@@ -6,7 +6,7 @@
 
 use crate::event_loop::EventLoop;
 use crate::http::{ParsedRequest, Request, Response};
-use crate::support::{catch_leak, check, cstr, take_sstring, CBuf, CStrArray};
+use crate::support::{catch_leak, check, cstr, take_sstring, timeout_ms, CBuf, CStrArray};
 use crate::{App, Error};
 use cwist_sys as sys;
 use std::ffi::{c_void, CStr, CString};
@@ -390,6 +390,11 @@ unsafe impl Send for GraphqlWs {}
 // SAFETY: as above.
 unsafe impl Sync for GraphqlWs {}
 
+fn init_timeout_ms(timeout: Duration) -> u64 {
+    // cwist_graphql_ws_attach_ex multiplies by 1,000 for its microsecond timer.
+    timeout_ms(timeout, u64::MAX).min(u64::MAX / 1_000)
+}
+
 impl GraphqlWs {
     /// Creates an endpoint bound to `schema`.
     pub fn new(schema: Arc<GraphqlSchema>) -> Result<GraphqlWs, Error> {
@@ -542,8 +547,9 @@ impl GraphqlWs {
     ///
     /// `initial` holds bytes already read past the upgrade request.
     /// `init_timeout` is how long the client has to send `connection_init`
-    /// before the connection is closed with 4408: `None` is the default
-    /// (5 seconds), a zero duration disables the timer.
+    /// before the connection is closed with 4408. `None` selects the
+    /// 5 s default, zero disables the timer and positive durations round
+    /// up to whole milliseconds, capped to fit the microsecond timer.
     pub fn attach(
         self: &Arc<Self>,
         conn: impl Into<OwnedFd>,
@@ -588,7 +594,7 @@ impl GraphqlWs {
                         reactor.0,
                         initial_ptr,
                         initial.len(),
-                        u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+                        init_timeout_ms(timeout),
                     ),
                 }
             }
@@ -653,5 +659,22 @@ impl Drop for GraphqlWs {
         // after cwist_app_destroy, when no resolver can run any more.
         // SAFETY: the endpoint is live and this value owns one reference.
         unsafe { sys::cwist_graphql_ws_destroy(self.raw.as_ptr()) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{init_timeout_ms, Duration};
+
+    #[test]
+    fn init_timeout_fits_the_microsecond_timer() {
+        let max_ms = u64::MAX / 1_000;
+        let last = Duration::from_millis(max_ms);
+        let tick = Duration::from_nanos(1);
+        assert_eq!(init_timeout_ms(Duration::ZERO), 0);
+        assert_eq!(init_timeout_ms(tick), 1);
+        assert_eq!(init_timeout_ms(last), max_ms);
+        assert_eq!(init_timeout_ms(last + tick), max_ms);
+        assert_eq!(init_timeout_ms(Duration::MAX), max_ms);
     }
 }

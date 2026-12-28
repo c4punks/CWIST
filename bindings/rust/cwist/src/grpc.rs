@@ -8,7 +8,7 @@
 //! ([`App::use_http2`] for cleartext `h2c`, [`App::use_https2`] for TLS).
 
 use crate::http::{Request, Response};
-use crate::support::{bytes, catch_leak, cstr, opt_cstr, opt_ptr, rc, CBuf};
+use crate::support::{bytes, catch_leak, cstr, opt_cstr, opt_ptr, optional_timeout_ms, rc, CBuf};
 use crate::{App, Error};
 use cwist_sys as sys;
 use std::ffi::{c_void, CStr, CString};
@@ -863,7 +863,8 @@ pub struct ClientOptions {
     pub tls: bool,
     /// TLS only: skip certificate and host name verification.
     pub insecure_skip_verify: bool,
-    /// The connect timeout (default 10 s).
+    /// The connect timeout, rounded up to whole milliseconds.
+    /// `None` and zero select the 10 s default.
     pub connect_timeout: Option<Duration>,
     /// TLS only: the SNI host name; the connect host when `None`.
     pub tls_server_name: Option<String>,
@@ -890,7 +891,7 @@ impl Client {
             authority: opt_ptr(&authority),
             use_tls: options.tls.into(),
             verify_peer: if options.insecure_skip_verify { -1 } else { 0 },
-            connect_timeout_ms: millis(options.connect_timeout),
+            connect_timeout_ms: optional_timeout_ms(options.connect_timeout),
             tls_server_name: opt_ptr(&server_name),
         };
         // SAFETY: host and options are read for the call (CWIST copies the
@@ -909,8 +910,9 @@ impl Client {
 
     /// Starts a call to `method` (a full path, `/package.Service/Method`)
     /// with one request message. This covers unary and server-streaming
-    /// methods. `timeout` becomes the `grpc-timeout` header and is also
-    /// enforced locally; `None` sets no deadline.
+    /// methods. A positive `timeout` rounds up to whole milliseconds,
+    /// becomes the `grpc-timeout` header and is enforced locally.
+    /// `None` and zero set no deadline.
     pub fn call(
         &mut self,
         method: &str,
@@ -926,7 +928,7 @@ impl Client {
                 method.as_ptr(),
                 payload_ptr(request),
                 request.len(),
-                millis(timeout),
+                optional_timeout_ms(timeout),
             )
         };
         Call::adopt(raw, "cwist_grpc_call_start")
@@ -949,7 +951,7 @@ impl Client {
                 method.as_ptr(),
                 payload_ptr(request),
                 request.len(),
-                millis(timeout),
+                optional_timeout_ms(timeout),
                 previous_attempts,
             )
         };
@@ -1133,7 +1135,8 @@ pub struct ChannelOptions {
     pub tls: bool,
     /// TLS only: skip certificate and host name verification.
     pub insecure_skip_verify: bool,
-    /// The connect timeout (default 10 s).
+    /// The connect timeout, rounded up to whole milliseconds.
+    /// `None` and zero select the 10 s default.
     pub connect_timeout: Option<Duration>,
     /// The load-balancing policy.
     pub lb_policy: LbPolicy,
@@ -1195,7 +1198,7 @@ impl Channel {
             authority: opt_ptr(&authority),
             use_tls: options.tls.into(),
             verify_peer: if options.insecure_skip_verify { -1 } else { 0 },
-            connect_timeout_ms: millis(options.connect_timeout),
+            connect_timeout_ms: optional_timeout_ms(options.connect_timeout),
             lb_policy: match options.lb_policy {
                 LbPolicy::PickFirst => sys::CWIST_GRPC_LB_PICK_FIRST,
                 LbPolicy::RoundRobin => sys::CWIST_GRPC_LB_ROUND_ROBIN,
@@ -1242,6 +1245,8 @@ impl Channel {
     /// Starts a call to `method` (`/package.Service/Method`) with one
     /// request message, picking a backend per attempt and applying the
     /// retry policy. `timeout` is the deadline shared by all attempts.
+    /// Positive timeouts round up to whole milliseconds. `None` and zero
+    /// set no caller deadline, though a service config can still apply.
     /// The returned call is committed or final.
     pub fn call(
         &mut self,
@@ -1258,7 +1263,7 @@ impl Channel {
                 method.as_ptr(),
                 payload_ptr(request),
                 request.len(),
-                millis(timeout),
+                optional_timeout_ms(timeout),
             )
         };
         NonNull::new(raw)
@@ -1270,7 +1275,8 @@ impl Channel {
     }
 
     /// A unary call: returns the response message (`None` when the server
-    /// sent none) or the failing status.
+    /// sent none) or the failing status. The timeout works as in
+    /// [`Channel::call`].
     pub fn unary(
         &mut self,
         method: &str,
@@ -1290,7 +1296,7 @@ impl Channel {
                 method.as_ptr(),
                 payload_ptr(request),
                 request.len(),
-                millis(timeout),
+                optional_timeout_ms(timeout),
                 &mut response,
                 &mut response_len,
                 &mut message,

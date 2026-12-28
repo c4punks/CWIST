@@ -731,13 +731,15 @@ fn graphql_ws_subscriptions_over_an_event_loop() {
     });
 
     // A connection that never sends connection_init is closed with 4408.
-    let (server, mut idle) = UnixStream::pair().unwrap();
-    idle.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    gws.attach(server, &event_loop, &[], Some(Duration::from_millis(50)))
-        .unwrap();
-    let (head, payload) = read_frame(&mut idle);
-    assert_eq!(head, 0x88);
-    assert_eq!(u16::from_be_bytes([payload[0], payload[1]]), 4408);
+    // A positive fraction of a millisecond must still arm the timer.
+    for timeout in [Duration::from_millis(50), Duration::from_micros(500)] {
+        let (server, mut idle) = UnixStream::pair().unwrap();
+        idle.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        gws.attach(server, &event_loop, &[], Some(timeout)).unwrap();
+        let (head, payload) = read_frame(&mut idle);
+        assert_eq!(head, 0x88);
+        assert_eq!(u16::from_be_bytes([payload[0], payload[1]]), 4408);
+    }
 
     // Bytes read past the upgrade are replayed from `initial`.
     let (server, mut early) = UnixStream::pair().unwrap();

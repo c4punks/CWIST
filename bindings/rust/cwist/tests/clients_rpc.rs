@@ -419,6 +419,21 @@ fn health_request(service: &str) -> Vec<u8> {
 }
 
 #[test]
+fn grpc_sub_millisecond_connect_timeout_is_not_the_default() {
+    let _s = serial();
+    // The TCP handshake succeeds, but no peer sends HTTP/2 SETTINGS.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let options = grpc::ClientOptions {
+        connect_timeout: Some(Duration::from_micros(500)),
+        ..Default::default()
+    };
+    let start = Instant::now();
+    assert!(grpc::Client::connect("127.0.0.1", port, &options).is_err());
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
 fn grpc_client_calls_unary_and_streaming_methods() {
     let _s = serial();
     let port = free_port();
