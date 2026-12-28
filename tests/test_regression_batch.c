@@ -406,8 +406,10 @@ static void test_number_locale(void) {
     /* A decimal comma locale, when the system has one; the result must not
      * depend on it either way. */
     const char *names[] = {"de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "ru_RU.UTF-8"};
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
-        if (setlocale(LC_NUMERIC, names[i])) break;
+    bool comma = false;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && !comma; i++)
+        comma = setlocale(LC_NUMERIC, names[i]) != NULL;
+    if (!comma) printf("  %s: no decimal comma locale, ran in the C locale only\n", __func__);
     cwist_json_builder *b = cwist_json_builder_create();
     cwist_json_begin_array(b, NULL);
     cwist_error_t err = cwist_json_add_double(b, NULL, 1.5);
