@@ -28,6 +28,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #ifdef __linux__
@@ -35,6 +36,7 @@
 #endif
 #include <openssl/err.h>
 #include <openssl/ssl.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/net/http/https.h>
 #include "../src/net/http/async_internal.h"
 
@@ -54,6 +56,9 @@ static int fake_setsockopt(int fd, int level, int name, const void *val, socklen
 static bool fake_conn_idle(cwist_https_connection *conn);
 static bool fake_park_session(cwist_https_connection *conn, uint64_t wait_ms, int wake_fd);
 static bool fake_yield(cwist_https_connection *conn);
+#ifndef CWIST_TLS_MBEDTLS
+static int fake_ssl_read(SSL *ssl, void *buf, int len);
+#endif
 
 #define clock_gettime(clock, ts) fake_clock_gettime(clock, ts)
 #define poll(fds, n, timeout) fake_poll(fds, n, timeout)
@@ -67,6 +72,9 @@ static bool fake_yield(cwist_https_connection *conn);
 #define cwist_https_conn_idle(conn) fake_conn_idle(conn)
 #define cwist_https_park_session(conn, wait, wake) fake_park_session(conn, wait, wake)
 #define cwist_https_yield(conn) fake_yield(conn)
+#ifndef CWIST_TLS_MBEDTLS
+#define SSL_read(ssl, buf, len) fake_ssl_read(ssl, buf, len)
+#endif
 
 #include "../src/net/http/http2.c"
 
@@ -82,6 +90,7 @@ static bool fake_yield(cwist_https_connection *conn);
 #undef cwist_https_conn_idle
 #undef cwist_https_park_session
 #undef cwist_https_yield
+#undef SSL_read
 
 /* No assert(): the checks must stay active under -DNDEBUG. */
 #define CHECK(cond)                                                                  \
@@ -119,6 +128,12 @@ static struct {
     uint64_t eof_ms;  /* the client closes; 0 = it does not */
     uint64_t rtt_ms;  /* PINGs are answered this much later; 0 = never */
     bool pool_waits;  /* other connections wait for a pool thread */
+    bool park_off;    /* as with CWIST_HTTPS_PARK=0 */
+    uint64_t stop_ms;  /* the process begins to shut down; 0 = it does not */
+    uint64_t queue_ms; /* a resumed session waits this long for a thread */
+    bool own_threads; /* serve every turn on a new thread, which then exits */
+    _Atomic unsigned taken;     /* pieces of input that the session read */
+    unsigned handler_after;     /* the handler ends once it read this many */
     unsigned char out[1 << 20]; /* server bytes */
     size_t out_len;
     size_t out_parsed;
@@ -180,9 +195,11 @@ static void client_frame(uint64_t at_ms, uint8_t type, uint8_t flags, uint32_t s
     client_sends(at_ms, buf, frame_put(buf, type, flags, stream_id, payload, len));
 }
 
+static const char client_preface[] = CWIST_HTTP2_CONNECTION_PREFACE;
+
 /* Preface and an empty SETTINGS frame. */
 static void client_starts(uint64_t at_ms) {
-    client_sends(at_ms, CWIST_HTTP2_CONNECTION_PREFACE, CWIST_HTTP2_CONNECTION_PREFACE_LEN);
+    client_sends(at_ms, client_preface, CWIST_HTTP2_CONNECTION_PREFACE_LEN);
     client_frame(at_ms, CWIST_HTTP2_FRAME_SETTINGS, 0, 0, NULL, 0);
 }
 
@@ -191,6 +208,10 @@ static const unsigned char get_block[] = {0x82, 0x86, 0x84, 0x01, 0x01, 'h'};
 
 /* Bytes that arrived until now, or the end of the input. */
 static bool input_ready(void) {
+    /* Records that the SSL object did not take yet are still on the socket. */
+#ifndef CWIST_TLS_MBEDTLS
+    if (net.conn.ssl && BIO_pending(SSL_get_rbio(net.conn.ssl)) > 0) return true;
+#endif
     return (net.in && net.in->at_ms <= now_ms()) || (net.eof_ms && net.eof_ms <= now_ms());
 }
 
@@ -219,6 +240,7 @@ static ssize_t fake_read(int fd, void *buf, size_t len) {
         if (seg->off == seg->len) {
             net.in = seg->next;
             free(seg);
+            atomic_fetch_add(&net.taken, 1);
         }
         return (ssize_t)n;
     }
@@ -318,17 +340,32 @@ static int fake_poll(struct pollfd *fds, nfds_t n, int timeout_ms) {
         uint64_t next = input_next_ms() < end ? input_next_ms() : end;
         net.held_ms += next - now_ms();
         atomic_store(&net.now_ms, next);
+        if (net.stop_ms && next >= net.stop_ms) atomic_store(&g_cwist_running, 0);
     }
 }
 
+#ifndef CWIST_TLS_MBEDTLS
+/* TLS bytes come from the same schedule; the SSL object reads them from a
+ * memory BIO. */
+static int fake_ssl_read(SSL *ssl, void *buf, int len) {
+    unsigned char wire[2048];
+    ssize_t n;
+    while ((n = fake_read(FAKE_FD, wire, sizeof(wire))) > 0)
+        CHECK(BIO_write(SSL_get_rbio(ssl), wire, (int)n) == (int)n);
+    if (n == 0) BIO_set_mem_eof_return(SSL_get_rbio(ssl), 0); /* the client closed */
+    return SSL_read(ssl, buf, len);
+}
+#endif
+
 static bool fake_conn_idle(cwist_https_connection *conn) {
+    if (conn->ssl && SSL_pending(conn->ssl) > 0) return false;
     return conn->buf_len == 0 && !input_ready();
 }
 
 static bool fake_park_session(cwist_https_connection *conn, uint64_t wait_ms, int wake_fd) {
     CHECK(conn == &net.conn && conn->proto_state != NULL);
     (void)wake_fd;
-    if (!conn->pool_handler) return false;
+    if (!conn->pool_handler || net.park_off) return false;
     net.parked = true;
     net.parks++;
     net.park_end_ms = now_ms() + wait_ms;
@@ -350,10 +387,17 @@ static size_t g_request_body;
 
 static void net_handler(void *ctx, cwist_http_request *req, cwist_http_response *res) {
     (void)ctx;
+    while (atomic_load(&net.taken) < net.handler_after) usleep(100);
     g_requests++;
     g_request_body = req->body->size;
     res->status_code = CWIST_HTTP_OK;
     if (g_response_len > 0) cwist_http_response_set_body_ptr(res, g_body, g_response_len);
+}
+
+static void *net_turn(void *result) {
+    cwist_error_t err = cwist_http2_serve_connection(&net.conn, NULL, net_handler);
+    *(int *)result = err.error.err_i16;
+    return NULL;
 }
 
 /* Serve the connection until it ends, as the pool threads and the park thread
@@ -361,11 +405,18 @@ static void net_handler(void *ctx, cwist_http_request *req, cwist_http_response 
 static int net_serve(void) {
     for (;;) {
         net.parked = net.requeued = false;
-        cwist_error_t err = cwist_http2_serve_connection(&net.conn, NULL, net_handler);
+        int result = 0;
+        pthread_t tid;
+        if (net.own_threads) {
+            CHECK(pthread_create(&tid, NULL, net_turn, &result) == 0);
+            CHECK(pthread_join(tid, NULL) == 0);
+        } else {
+            net_turn(&result);
+        }
         if (net.requeued) continue;
         if (!net.parked) {
             CHECK(net.conn.proto_state == NULL);
-            return err.error.err_i16;
+            return result;
         }
         bool expired = false;
         while (!input_ready() && handlers_run()) usleep(1000);
@@ -374,6 +425,7 @@ static int net_serve(void) {
             expired = next > net.park_end_ms;
             atomic_store(&net.now_ms, expired ? net.park_end_ms : next);
         }
+        atomic_fetch_add(&net.now_ms, net.queue_ms);
         net.conn.park_expired = expired;
     }
 }
@@ -426,6 +478,467 @@ static void test_rtt_pings_are_paced(void) {
     CHECK(slow >= 40 && slow <= 52);
     CHECK(net.srtt_us >= 190000 && net.srtt_us <= 210000);
     g_response_len = 0;
+}
+
+/* --- Input that arrives in pieces --- */
+
+#define SECOND 1000u
+/* Defaults of CWIST_HTTP2_IDLE_TIMEOUT_MS, CWIST_HTTP2_STREAM_TIMEOUT_MS and
+ * CWIST_HTTP2_GOAWAY_GRACE_MS. */
+#define IDLE_MS (300u * SECOND)
+#define STREAM_MS (60u * SECOND)
+#define GRACE_MS (2u * SECOND)
+/* Time that a session may wait on a thread around one piece of input. */
+#define SHORT_HOLD_MS 10u
+
+static const unsigned char post_block[] = {0x83, 0x86, 0x84, 0x01, 0x01, 'h'};
+
+/* A client that speaks first and then does what the test adds. */
+static uint64_t net_start(void) {
+    net_reset();
+    g_requests = 0;
+    g_request_body = 0;
+    client_starts(now_ms());
+    return now_ms();
+}
+
+/* When the server sent the first frame of this type; 0 = never. */
+static uint64_t sent_at(uint8_t type, uint32_t stream_id) {
+    for (size_t i = 0; i < net.sent_count; i++)
+        if (net.sent[i].type == type && net.sent[i].stream_id == stream_id)
+            return net.sent[i].at_ms;
+    return 0;
+}
+
+enum { UPLOAD_BODY = 3000 };
+
+/* One POST request: a header block in two frames, then a body in two frames.
+ * @p cb gets every piece in order. */
+static void upload_pieces(void (*cb)(void *ctx, const unsigned char *data, size_t len), void *ctx) {
+    static const unsigned char body[UPLOAD_BODY];
+    static unsigned char f[4096];
+    cb(ctx, (const unsigned char *)client_preface, CWIST_HTTP2_CONNECTION_PREFACE_LEN);
+    cb(ctx, f, frame_put(f, CWIST_HTTP2_FRAME_SETTINGS, 0, 0, NULL, 0));
+    cb(ctx, f, frame_put(f, CWIST_HTTP2_FRAME_HEADERS, 0, 1, post_block, 2));
+    cb(ctx, f,
+       frame_put(f, CWIST_HTTP2_FRAME_CONTINUATION, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block + 2,
+                 sizeof(post_block) - 2));
+    cb(ctx, f, frame_put(f, CWIST_HTTP2_FRAME_DATA, 0, 1, body, UPLOAD_BODY / 2));
+    cb(ctx, f,
+       frame_put(f, CWIST_HTTP2_FRAME_DATA, CWIST_HTTP2_FLAG_END_STREAM, 1, body,
+                 UPLOAD_BODY - UPLOAD_BODY / 2));
+}
+
+typedef struct wire_buf {
+    unsigned char data[8192];
+    size_t len;
+} wire_buf;
+
+static void wire_add(void *ctx, const unsigned char *data, size_t len) {
+    wire_buf *w = (wire_buf *)ctx;
+    CHECK(len <= sizeof(w->data) - w->len);
+    memcpy(w->data + w->len, data, len);
+    w->len += len;
+}
+
+/* The client leaves out everything after @p cut for 20 s. */
+static void serve_cut_upload(const wire_buf *w, size_t cut) {
+    g_requests = g_request_body = 0;
+    uint64_t start = now_ms();
+    client_sends(start, w->data, cut);
+    client_sends(start + 20 * SECOND, w->data + cut, w->len - cut);
+    net.eof_ms = start + 21 * SECOND;
+    CHECK(net_serve() == 0);
+    CHECK(now_ms() == start + 21 * SECOND);
+    CHECK(g_requests == 1 && g_request_body == UPLOAD_BODY);
+    CHECK(net.parks > 0);
+}
+
+/* Whatever part of its input a client leaves out for 20 s, the session waits
+ * for it without a thread, and the request is served when it is complete. */
+static void serve_upload_cut_anywhere(bool own_threads) {
+    static wire_buf w;
+    uint64_t worst = 0;
+    w.len = 0;
+    upload_pieces(wire_add, &w);
+    for (size_t cut = 1; cut < w.len; cut += cut < 120 ? 1 : 97) {
+        net_reset();
+        net.own_threads = own_threads;
+        uint64_t start = now_ms();
+        serve_cut_upload(&w, cut);
+        CHECK(sent_at(CWIST_HTTP2_FRAME_HEADERS, 1) >= start + 20 * SECOND);
+        CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == 0);
+        if (net.held_ms > worst) worst = net.held_ms;
+    }
+    printf("  longest wait on a thread: %llu ms of 21000 ms\n", (unsigned long long)worst);
+    CHECK(worst <= SHORT_HOLD_MS);
+}
+
+static void test_unfinished_input_holds_no_thread(void) {
+    serve_upload_cut_anywhere(false);
+}
+
+/* Under full GC a thread frees what it allocated when it exits, so a session
+ * must hand over all it owns when it leaves a thread, also a request that is
+ * incomplete. The mode is set once per process, so main() runs this first, in
+ * a process of its own. */
+static void test_unfinished_input_changes_threads_under_full_gc(void) {
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        alarm(60);
+        cwist_full_gc(true);
+        CHECK(cwist_full_gc_enabled());
+        serve_upload_cut_anywhere(true);
+        fflush(NULL);
+        _exit(0);
+    }
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+#ifndef CWIST_TLS_MBEDTLS
+#define TEST_CERT "example/othello-web/server.crt"
+#define TEST_KEY "example/othello-web/server.key"
+
+static void tls_move(SSL *from, SSL *to) {
+    unsigned char buf[4096];
+    int n;
+    while ((n = BIO_read(SSL_get_wbio(from), buf, sizeof(buf))) > 0)
+        CHECK(BIO_write(SSL_get_rbio(to), buf, n) == n);
+}
+
+static SSL *tls_new(SSL_CTX *ctx) {
+    SSL *ssl = SSL_new(ctx);
+    BIO *in = BIO_new(BIO_s_mem()), *out = BIO_new(BIO_s_mem());
+    CHECK(ssl != NULL && in != NULL && out != NULL);
+    /* An empty BIO means "not yet", as on a non-blocking socket. */
+    BIO_set_mem_eof_return(in, -1);
+    BIO_set_mem_eof_return(out, -1);
+    SSL_set_bio(ssl, in, out);
+    return ssl;
+}
+
+typedef struct tls_wire {
+    SSL *client;
+    wire_buf w;
+} tls_wire;
+
+/* Every piece is a TLS record of its own. */
+static void tls_add(void *ctx, const unsigned char *data, size_t len) {
+    tls_wire *t = (tls_wire *)ctx;
+    CHECK(SSL_write(t->client, data, (int)len) == (int)len);
+    int n = BIO_read(SSL_get_wbio(t->client), t->w.data + t->w.len,
+                     (int)(sizeof(t->w.data) - t->w.len));
+    CHECK(n > 0);
+    t->w.len += (size_t)n;
+}
+
+/* The same over TLS, where the cut is mostly inside a record. The handshake
+ * runs in memory before the session starts. */
+static void test_unfinished_tls_record_holds_no_thread(void) {
+    SSL_CTX *server_ctx = SSL_CTX_new(TLS_server_method());
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    CHECK(server_ctx != NULL && client_ctx != NULL);
+    CHECK(SSL_CTX_use_certificate_file(server_ctx, TEST_CERT, SSL_FILETYPE_PEM) == 1);
+    CHECK(SSL_CTX_use_PrivateKey_file(server_ctx, TEST_KEY, SSL_FILETYPE_PEM) == 1);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+
+    static tls_wire t;
+    uint64_t worst = 0;
+    size_t total = 2; /* until the first round knows it */
+    size_t rounds = 0;
+    for (size_t cut = 1; cut < total; cut += 41, rounds++) {
+        SSL *server = tls_new(server_ctx);
+        t.client = tls_new(client_ctx);
+        SSL_set_accept_state(server);
+        SSL_set_connect_state(t.client);
+        for (int i = 0; i < 10 && !(SSL_is_init_finished(server) && i > 2); i++) {
+            (void)SSL_do_handshake(t.client);
+            tls_move(t.client, server);
+            (void)SSL_do_handshake(server);
+            tls_move(server, t.client);
+        }
+        CHECK(SSL_is_init_finished(server) && SSL_is_init_finished(t.client));
+        t.w.len = 0;
+        upload_pieces(tls_add, &t);
+        total = t.w.len;
+
+        net_reset();
+        net.conn.ssl = server;
+        serve_cut_upload(&t.w, cut);
+        if (net.held_ms > worst) worst = net.held_ms;
+        SSL_free(server);
+        SSL_free(t.client);
+    }
+    printf("  longest wait on a thread: %llu ms of 21000 ms\n", (unsigned long long)worst);
+    CHECK(rounds > 50);
+    CHECK(worst <= SHORT_HOLD_MS);
+    SSL_CTX_free(server_ctx);
+    SSL_CTX_free(client_ctx);
+}
+#endif
+
+/* A frame that stops, or that grows by single bytes only, ends the connection
+ * after one idle timeout. */
+static void test_unfinished_frame_has_a_deadline(void) {
+    unsigned char head[CWIST_HTTP2_FRAME_HEADER_SIZE];
+    h2_make_frame_header(head, CWIST_HTTP2_MAX_FRAME_SIZE, CWIST_HTTP2_FRAME_DATA, 0, 1);
+    for (int drip = 0; drip < 2; drip++) {
+        uint64_t start = net_start();
+        client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                     sizeof(post_block));
+        client_sends(start, head, sizeof(head));
+        for (uint64_t at = 10; drip && at < 2000; at += 10)
+            client_sends(start + at * SECOND, "x", 1);
+        CHECK(net_serve() == 0);
+        CHECK(now_ms() - start >= IDLE_MS && now_ms() - start <= IDLE_MS + 10 * SECOND);
+        CHECK(net.held_ms <= SHORT_HOLD_MS);
+        CHECK(g_requests == 0);
+    }
+
+    /* The same holds for the preface, which nothing may answer before it is
+     * complete. */
+    net_reset();
+    uint64_t start = now_ms();
+    for (uint64_t at = 0; at < 23; at++)
+        client_sends(start + at * 100 * SECOND, client_preface + at, 1);
+    CHECK(net_serve() == -1);
+    CHECK(now_ms() - start == IDLE_MS);
+    CHECK(net.held_ms == 0);
+    CHECK(net.sent_count == 0);
+}
+
+/* Slow transfers that go on are not cut off: a large frame at a few bytes per
+ * second, and a body in small frames, each far longer than the timeouts. */
+static void test_slow_uploads_complete(void) {
+    static unsigned char wire[CWIST_HTTP2_FRAME_HEADER_SIZE + CWIST_HTTP2_MAX_FRAME_SIZE];
+    uint64_t start = net_start();
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                 sizeof(post_block));
+    h2_make_frame_header(wire, CWIST_HTTP2_MAX_FRAME_SIZE, CWIST_HTTP2_FRAME_DATA,
+                         CWIST_HTTP2_FLAG_END_STREAM, 1);
+    uint64_t at = start;
+    for (size_t off = 0; off < sizeof(wire); off += 128) {
+        size_t n = sizeof(wire) - off < 128 ? sizeof(wire) - off : 128;
+        client_sends(at, wire + off, n);
+        at += 30 * SECOND;
+    }
+    net.eof_ms = at + SECOND;
+    CHECK(net_serve() == 0);
+    CHECK(now_ms() == net.eof_ms);
+    CHECK(g_requests == 1 && g_request_body == CWIST_HTTP2_MAX_FRAME_SIZE);
+    CHECK(net.held_ms <= 40 * SHORT_HOLD_MS);
+
+    start = net_start();
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                 sizeof(post_block));
+    for (size_t i = 1; i <= 50; i++)
+        client_frame(start + i * 50 * SECOND, CWIST_HTTP2_FRAME_DATA,
+                     i == 50 ? CWIST_HTTP2_FLAG_END_STREAM : 0, 1, wire + 9, 100);
+    net.eof_ms = start + 51 * 50 * SECOND;
+    CHECK(net_serve() == 0);
+    CHECK(g_requests == 1 && g_request_body == 5000);
+    CHECK(net.held_ms <= SHORT_HOLD_MS);
+}
+
+/* The deadlines of a request still work while the session is parked. */
+static void test_parked_requests_keep_their_deadlines(void) {
+    /* A body that stops: the stream is reset, later the connection ends. */
+    uint64_t start = net_start();
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                 sizeof(post_block));
+    client_frame(start + 10 * SECOND, CWIST_HTTP2_FRAME_DATA, 0, 1, "abc", 3);
+    CHECK(net_serve() == 0);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 1) == start + 10 * SECOND + STREAM_MS);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == start + 10 * SECOND + IDLE_MS);
+    CHECK(now_ms() == start + 10 * SECOND + IDLE_MS + GRACE_MS);
+    CHECK(net.held_ms <= SHORT_HOLD_MS);
+
+    /* A header block that stops ends the connection. */
+    start = net_start();
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, 0, 1, post_block, 2);
+    CHECK(net_serve() == 0);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == start + STREAM_MS);
+    CHECK(now_ms() == start + STREAM_MS);
+    CHECK(net.held_ms <= SHORT_HOLD_MS);
+
+    /* Input that came in time counts, also when the pool was busy until after
+     * the deadline. The other request, which got nothing, is still reset. */
+    start = net_start();
+    net.queue_ms = 20 * SECOND;
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                 sizeof(post_block));
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 3, post_block,
+                 sizeof(post_block));
+    client_frame(start + 50 * SECOND, CWIST_HTTP2_FRAME_DATA, CWIST_HTTP2_FLAG_END_STREAM, 1, "abc",
+                 3);
+    net.eof_ms = start + 100 * SECOND;
+    CHECK(net_serve() == 0);
+    CHECK(g_requests == 1 && g_request_body == 3);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 1) == 0);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 3) == start + 70 * SECOND);
+}
+
+/* The rest of the session goes on while a frame is incomplete: here the handler
+ * of the first request ends when half of the next one was read. */
+static void test_unfinished_frame_does_not_hold_back_responses(void) {
+    unsigned char head[CWIST_HTTP2_FRAME_HEADER_SIZE];
+    uint64_t start = net_start();
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS,
+                 CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 1, get_block,
+                 sizeof(get_block));
+    h2_make_frame_header(head, sizeof(get_block), CWIST_HTTP2_FRAME_HEADERS,
+                         CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 3);
+    client_sends(start, head, sizeof(head));
+    net.handler_after = 4;
+    client_sends(start + 20 * SECOND, get_block, sizeof(get_block));
+    net.eof_ms = start + 21 * SECOND;
+    CHECK(net_serve() == 0);
+    CHECK(g_requests == 2);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_HEADERS, 1) == start);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_HEADERS, 3) == start + 20 * SECOND);
+    CHECK(net.held_ms <= SHORT_HOLD_MS);
+}
+
+/* An upload whose frames follow each other closely stays on its thread: a park
+ * for every frame would cost more than the short wait. */
+static void test_fast_upload_is_not_parked_per_frame(void) {
+    enum { FRAMES = 60 };
+    static const unsigned char data[1200];
+    uint64_t start = net_start();
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                 sizeof(post_block));
+    for (unsigned i = 1; i <= FRAMES; i++)
+        client_frame(start + i, CWIST_HTTP2_FRAME_DATA,
+                     i == FRAMES ? CWIST_HTTP2_FLAG_END_STREAM : 0, 1, data, sizeof(data));
+    net.eof_ms = start + SECOND;
+    net.rtt_ms = 5;
+    CHECK(net_serve() == 0);
+    CHECK(g_requests == 1 && g_request_body == FRAMES * sizeof(data));
+    CHECK(net.parks <= 5);
+    /* The RTT is sampled while the body arrives. */
+    CHECK(count_sent(CWIST_HTTP2_FRAME_PING, 0, start, start + FRAMES) >= 8);
+}
+
+/* An upload that stopped sending gets no PINGs, which would only resume it. */
+static void test_quiet_upload_gets_no_pings(void) {
+    uint64_t start = net_start();
+    net.rtt_ms = 5;
+    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                 sizeof(post_block));
+    client_frame(start, CWIST_HTTP2_FRAME_DATA, 0, 1, "abc", 3);
+    client_frame(start + 50 * SECOND, CWIST_HTTP2_FRAME_DATA, CWIST_HTTP2_FLAG_END_STREAM, 1, "abc",
+                 3);
+    net.eof_ms = start + 51 * SECOND;
+    CHECK(net_serve() == 0);
+    CHECK(g_requests == 1 && g_request_body == 6);
+    CHECK(count_sent(CWIST_HTTP2_FRAME_PING, 0, start, net.eof_ms) <= 4);
+    CHECK(net.parks <= 8);
+}
+
+/* With parking off, a session in the middle of a frame gives its thread to
+ * connections that wait for one. */
+static void test_unfinished_frame_yields_without_parking(void) {
+    for (int part = 0; part < 2; part++) {
+        net_reset();
+        g_requests = 0;
+        uint64_t start = now_ms();
+        net.park_off = true;
+        net.pool_waits = true;
+        if (part == 0) {
+            client_sends(start, client_preface, 10);
+            client_sends(start + 5 * SECOND, client_preface + 10,
+                         CWIST_HTTP2_CONNECTION_PREFACE_LEN - 10);
+            client_frame(start + 5 * SECOND, CWIST_HTTP2_FRAME_SETTINGS, 0, 0, NULL, 0);
+            client_frame(start + 5 * SECOND, CWIST_HTTP2_FRAME_HEADERS,
+                         CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 1, get_block,
+                         sizeof(get_block));
+        } else {
+            unsigned char frame[64];
+            size_t len = frame_put(frame, CWIST_HTTP2_FRAME_HEADERS,
+                                   CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 1,
+                                   get_block, sizeof(get_block));
+            client_starts(start);
+            client_sends(start, frame, 4);
+            client_sends(start + 5 * SECOND, frame + 4, len - 4);
+        }
+        net.eof_ms = start + 6 * SECOND;
+        CHECK(net_serve() == 0);
+        CHECK(g_requests == 1);
+        CHECK(net.parks == 0);
+        /* One turn lasts at most 80 ms. */
+        CHECK(net.yields >= 5 * SECOND / 80);
+    }
+}
+
+/* A shutdown while a large frame arrives slowly: its request was announced, so
+ * it gets its answer as long as the drain timeout allows. */
+static void test_shutdown_during_a_frame(void) {
+    static const unsigned char body[CWIST_HTTP2_MAX_FRAME_SIZE];
+    unsigned char head[CWIST_HTTP2_FRAME_HEADER_SIZE];
+    int drain = g_cwist_drain_timeout_sec;
+    h2_make_frame_header(head, sizeof(body), CWIST_HTTP2_FRAME_DATA, CWIST_HTTP2_FLAG_END_STREAM,
+                         1);
+    for (int long_drain = 0; long_drain < 2; long_drain++) {
+        g_cwist_drain_timeout_sec = long_drain ? 60 : 20;
+        uint64_t start = net_start();
+        net.park_off = true; /* as while the pool stops */
+        net.stop_ms = start + 50 * SECOND;
+        client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
+                     sizeof(post_block));
+        client_sends(start, head, sizeof(head));
+        for (uint64_t i = 1; i <= 16; i++)
+            client_sends(start + i * 5 * SECOND, body, sizeof(body) / 16);
+        CHECK(net_serve() == 0);
+        uint64_t goaway = sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0);
+        CHECK(goaway >= net.stop_ms && goaway <= net.stop_ms + SECOND);
+        if (long_drain) {
+            CHECK(g_requests == 1 && g_request_body == sizeof(body));
+            CHECK(sent_at(CWIST_HTTP2_FRAME_HEADERS, 1) == start + 80 * SECOND);
+        } else {
+            CHECK(g_requests == 0);
+            CHECK(now_ms() == goaway + GRACE_MS + 20 * SECOND);
+        }
+        atomic_store(&g_cwist_running, 1);
+    }
+    g_cwist_drain_timeout_sec = drain;
+}
+
+/* A shutdown while the preface is incomplete: the client keeps the grace
+ * window, and no frame goes out before the SETTINGS frame of the server. */
+static void test_shutdown_before_the_preface(void) {
+    net_reset();
+    uint64_t start = now_ms();
+    client_sends(start, client_preface, 10);
+    atomic_store(&g_cwist_running, 0);
+    net.park_off = true; /* the park set is closed during a shutdown */
+    CHECK(net_serve() == -1);
+    CHECK(now_ms() == start + GRACE_MS);
+    CHECK(net.sent_count == 0);
+
+    /* The preface comes within the window: SETTINGS first, then GOAWAY. */
+    net_reset();
+    start = now_ms();
+    net.park_off = true;
+    client_sends(start, client_preface, 10);
+    client_sends(start + SECOND, client_preface + 10, CWIST_HTTP2_CONNECTION_PREFACE_LEN - 10);
+    CHECK(net_serve() == 0);
+    CHECK(net.sent_count >= 2 && net.sent[0].type == CWIST_HTTP2_FRAME_SETTINGS);
+    CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == start + SECOND);
+
+    /* The pool ends a parked session. */
+    atomic_store(&g_cwist_running, 1);
+    net_reset();
+    client_sends(now_ms(), client_preface, 10);
+    CHECK(cwist_http2_serve_connection(&net.conn, NULL, net_handler).error.err_i16 == 0);
+    CHECK(net.parked && net.conn.proto_state != NULL);
+    atomic_store(&g_cwist_running, 0);
+    net.conn.proto_state_free(net.conn.proto_state);
+    net.conn.proto_state = NULL;
+    CHECK(net.sent_count == 0);
+    atomic_store(&g_cwist_running, 1);
 }
 
 /* --- Handler jobs of a connection that closes --- */
@@ -540,18 +1053,45 @@ static void test_close_does_not_wait_for_queued_handlers(void) {
     h2_conn_destroy(&other);
 }
 
-int main(void) {
+static const struct {
+    const char *name;
+    void (*run)(void);
+} tests[] = {
+    /* First: it forks, and later tests start threads. */
+    {"full_gc", test_unfinished_input_changes_threads_under_full_gc},
+    {"close", test_close_does_not_wait_for_queued_handlers},
+    {"rtt_pings", test_rtt_pings_are_paced},
+    {"unfinished_input", test_unfinished_input_holds_no_thread},
+#ifndef CWIST_TLS_MBEDTLS
+    {"unfinished_tls_record", test_unfinished_tls_record_holds_no_thread},
+#endif
+    {"frame_deadline", test_unfinished_frame_has_a_deadline},
+    {"slow_uploads", test_slow_uploads_complete},
+    {"request_deadlines", test_parked_requests_keep_their_deadlines},
+    {"responses_go_on", test_unfinished_frame_does_not_hold_back_responses},
+    {"fast_upload", test_fast_upload_is_not_parked_per_frame},
+    {"quiet_upload", test_quiet_upload_gets_no_pings},
+    {"yield", test_unfinished_frame_yields_without_parking},
+    {"frame_shutdown", test_shutdown_during_a_frame},
+    {"preface_shutdown", test_shutdown_before_the_preface},
+};
+
+/* With an argument, run only the test of that name. */
+int main(int argc, char **argv) {
     /* A wait that never ends is the failure these tests look for. */
     alarm(60);
+    setvbuf(stdout, NULL, _IOLBF, 0);
     setenv("CWIST_HTTP2_HANDLER_THREADS", "1", 1);
     setenv("CWIST_HTTP2_CONN_HANDLERS", "2", 1);
 
-    printf("test_close_does_not_wait_for_queued_handlers\n");
-    test_close_does_not_wait_for_queued_handlers();
-
-    printf("test_rtt_pings_are_paced\n");
-    test_rtt_pings_are_paced();
-
+    size_t ran = 0;
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        if (argc > 1 && strcmp(argv[1], tests[i].name) != 0) continue;
+        printf("%s\n", tests[i].name);
+        tests[i].run();
+        ran++;
+    }
+    CHECK(ran > 0);
     printf("All HTTP/2 hold tests passed.\n");
     return 0;
 }

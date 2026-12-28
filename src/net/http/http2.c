@@ -116,6 +116,17 @@
  * network, and each answer runs the frame loop on a pool thread. */
 #define H2_RTT_PING_BURST 16u
 #define H2_RTT_PING_INTERVAL_MS 100u
+/* Bytes that move the deadline of a frame that is still arriving. A slow
+ * transfer goes on, but single bytes cannot keep a frame open: the largest one
+ * is complete or its connection closed after 17 idle timeouts. */
+#define H2_RX_MIN_PROGRESS 1024u
+/* How long a thread waits for the next bytes of a request that is arriving
+ * before it parks the session. Each wait needs H2_RX_MIN_PROGRESS new bytes. */
+#define H2_RX_LINGER_MS 2u
+/* A session that comes back for new input may have waited for a thread past a
+ * deadline that its client met. It reads that input first, for at most this
+ * long. */
+#define H2_RESUME_GRACE_MS 1000u
 /* Control and no-progress frames (CVE-2019-9515, CVE-2019-9518): SETTINGS,
  * WINDOW_UPDATE, PRIORITY and empty DATA without END_STREAM share one
  * bucket. */
@@ -1141,6 +1152,21 @@ typedef struct h2_conn {
     _Atomic uint64_t last_activity;
     /* Deadline for a header block that continues in CONTINUATION frames. */
     uint64_t cont_deadline_ms;
+    /* Input that arrived only in part: the client preface, a frame header or a
+     * frame payload. It stays here until the rest arrives, so the session can
+     * leave its thread in the middle of a frame (h2_rx_fill). */
+    unsigned char rx_head[CWIST_HTTP2_CONNECTION_PREFACE_LEN];
+    size_t rx_head_len;
+    unsigned char *rx_payload;
+    size_t rx_payload_len;
+    /* Deadline for the rest of that input; 0 while none is pending. */
+    uint64_t rx_deadline_ms;
+    size_t rx_progress; /* bytes since the deadline last moved */
+    /* Bytes since the thread last waited for more of a request (h2_rx_linger). */
+    size_t rx_burst;
+    bool rx_body; /* body bytes arrived since the loop last looked */
+    bool preface_done;
+    bool preface_stopping; /* shutdown began before the preface was complete */
     /* HPACK decoder dynamic table state (RFC 7541 section 4): a ring of
      * hpack_count entries, hpack_ring[hpack_newest] the most recent
      * (dynamic index 62), so any index resolves in O(1). */
@@ -1355,6 +1381,7 @@ static void h2_conn_destroy(h2_conn *hc) {
     }
     if (hc->hooks && hc->hooks->on_conn_close) hc->hooks->on_conn_close(hc->hook_ctx);
     cwist_free(hc->cont_buf);
+    cwist_free(hc->rx_payload);
     cwist_free(hc->out_buf);
     while (hc->stream_pool) {
         h2_stream *s = hc->stream_pool;
@@ -1721,7 +1748,9 @@ static int h2_read(cwist_https_connection *conn, void *buf, int len) {
         conn->buf_len -= n;
         return (int)n;
     }
-    return read(conn->fd, buf, len);
+    /* A connection outside the pool can have a blocking socket. The waits are
+     * in poll(), with a deadline, and never in here. */
+    return (int)recv(conn->fd, buf, (size_t)len, MSG_DONTWAIT);
 }
 
 /* Match h2_read: TLS owns its plaintext buffer; h2c uses sniffed bytes. */
@@ -1826,8 +1855,9 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
         /* After our GOAWAY only the grace deadline counts: the idle budget
          * that triggered an idle GOAWAY is spent by definition, and checking
          * it here closed the connection at once instead of serving the
-         * grace window (#1530). */
-        if (!hc->goaway_sent) {
+         * grace window (#1530). A frame that is still arriving has its own
+         * deadline, which the caller passes. */
+        if (!hc->goaway_sent && !hc->rx_deadline_ms) {
             if (now - hc->last_activity >= idle_ms) return -1;
             idle_left = idle_ms - (now - hc->last_activity);
         }
@@ -1854,7 +1884,7 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
          * wait so the loop sends GOAWAY at once instead of at the next
          * timeout (#1531). The descriptor stays readable, so it is dropped
          * from the set once the GOAWAY is out. */
-        int sfd = hc->goaway_sent ? -1 : cwist_shutdown_wake_fd();
+        int sfd = hc->goaway_sent || hc->preface_stopping ? -1 : cwist_shutdown_wake_fd();
         nfds_t sidx = 0;
         if (sfd >= 0) {
             sidx = nfd;
@@ -1888,51 +1918,64 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
     return 0;
 }
 
-/* Read exactly len bytes, tolerating SSL_ERROR_WANT_READ/WANT_WRITE (and
- * plain EAGAIN) on the non-blocking sockets the pool hands us.  Bounded by
- * the connection idle deadline so a stalled peer cannot pin a worker.
- * Returns 0 on success, -1 on EOF, timeout, or socket error. */
-static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
-    unsigned char *p = (unsigned char *)buf;
-    size_t got = 0;
-    /* Stall bound for the bytes of this one read. It is kept apart from
-     * last_activity: bytes of a PING are not idle-timer progress (#1527). */
-    uint64_t last_read = h2_now_ms();
-    while (got < len) {
+/* Note @p n new bytes of a frame (or of the preface) and move its deadline. */
+static void h2_rx_note(h2_conn *hc, size_t n) {
+    hc->rx_burst += n;
+    hc->rx_progress += n;
+    if (hc->rx_deadline_ms && hc->rx_progress < H2_RX_MIN_PROGRESS) return;
+    hc->rx_deadline_ms = h2_now_ms() + (uint64_t)h2_idle_timeout_ms();
+    hc->rx_progress = 0;
+}
+
+/* The pending frame is complete; its payload has moved to the caller. */
+static void h2_rx_done(h2_conn *hc) {
+    hc->rx_head_len = 0;
+    hc->rx_payload = NULL;
+    hc->rx_payload_len = 0;
+    hc->rx_deadline_ms = 0;
+    hc->rx_progress = 0;
+}
+
+/* Whether a read makes progress now: input is buffered or on the socket, or
+ * the peer closed the connection. */
+static bool h2_input_ready(h2_conn *hc) {
+    if (h2_has_buffered_input_locked(hc)) return true;
+    struct pollfd pfd = {.fd = hc->conn->fd, .events = POLLIN};
+    return poll(&pfd, 1, 0) > 0;
+}
+
+/**
+ * @brief Read what has arrived of a @p len byte item, without waiting for the
+ * rest: the caller returns to the frame loop, which can park the session.
+ * @param got Bytes of @p buf already read; updated.
+ * @return 1 when the item is complete, 0 when more has to arrive, -1 on EOF or
+ *         a socket error.
+ */
+static int h2_rx_fill(h2_conn *hc, unsigned char *buf, size_t len, size_t *got) {
+    uint64_t write_until = 0;
+    while (*got < len) {
+        size_t want = len - *got;
         int ssl_err = 0;
-        int n = h2_read_locked(hc, p + got, (int)(len - got), &ssl_err);
+        int n = h2_read_locked(hc, buf + *got, (int)want, &ssl_err);
         if (n > 0) {
-            got += (size_t)n;
-            last_read = h2_now_ms();
+            *got += (size_t)n;
+            h2_rx_note(hc, (size_t)n);
             continue;
         }
-        if (n < 0) {
-            int retryable = 0;
-            if (hc->conn->ssl) {
-                retryable = (ssl_err == SSL_ERROR_WANT_READ || ssl_err == SSL_ERROR_WANT_WRITE);
-            } else {
-                retryable = (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
-            }
-            if (retryable) {
-                uint64_t idle_ms = (uint64_t)h2_idle_timeout_ms();
-                uint64_t now = h2_now_ms();
-                if (now - last_read >= idle_ms) return -1;
-                uint64_t left = idle_ms - (now - last_read);
-                int wait_ms = CWIST_HTTP_TIMEOUT_MS;
-                if (left < (uint64_t)wait_ms) wait_ms = (int)left;
-                if (hc->conn->ssl) {
-                    if (h2_wait_socket(hc->conn, ssl_err, wait_ms) != 0) return -1;
-                } else {
-                    struct pollfd pfd = {.fd = hc->conn->fd, .events = POLLIN};
-                    int prc = poll(&pfd, 1, wait_ms);
-                    if (prc < 0 && errno != EINTR) return -1;
-                }
-                continue;
-            }
+        if (n == 0) return -1;
+        if (!hc->conn->ssl) {
+            if (errno == EINTR) continue;
+            return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : -1;
         }
-        return -1; /* EOF (0) or a real read error */
+        if (ssl_err == SSL_ERROR_WANT_READ) return 0;
+        if (ssl_err != SSL_ERROR_WANT_WRITE) return -1;
+        /* TLS has to write before it can read on, and the bytes it holds do
+         * not show in poll(). Wait for the socket here as h2_write_all() does. */
+        uint64_t now = h2_now_ms();
+        if (!write_until) write_until = now + (uint64_t)h2_idle_timeout_ms();
+        if (now >= write_until || h2_wait_socket(hc->conn, ssl_err, 100) != 0) return -1;
     }
-    return 0;
+    return 1;
 }
 
 static int h2_write_all(cwist_https_connection *conn, pthread_mutex_t *ssl_mu, const void *buf,
@@ -5299,28 +5342,24 @@ static int h2_handle_window_update(h2_conn *hc, uint32_t stream_id, const unsign
 
 /**
  * @brief Read and validate the client connection preface.
- * Waits out WANT_READ on non-blocking TLS sockets: the preface can arrive in
- * a later TLS record than the handshake.
+ * It can arrive in a later TLS record than the handshake, and in pieces.
  * @param hc Connection to verify.
- * @retval 0 Preface received and matched.
- * @retval -1 Short read or preface mismatch.
+ * @retval 1 Preface received and matched.
+ * @retval 0 More of it has to arrive.
+ * @retval -1 The connection ended or the preface does not match.
  */
 static int cwist_http2_verify_preface(h2_conn *hc) {
-    char buffer[CWIST_HTTP2_CONNECTION_PREFACE_LEN];
-    /* The preface can arrive in a later TLS record than the handshake, so a
-     * non-blocking SSL_read may legitimately report WANT_READ here; wait it
-     * out instead of dropping the connection. */
-    if (h2_read_full(hc, buffer, CWIST_HTTP2_CONNECTION_PREFACE_LEN) != 0) {
-        return -1;
-    }
-
-    if (memcmp(buffer, CWIST_HTTP2_CONNECTION_PREFACE, CWIST_HTTP2_CONNECTION_PREFACE_LEN) != 0) {
+    int rc = h2_rx_fill(hc, hc->rx_head, CWIST_HTTP2_CONNECTION_PREFACE_LEN, &hc->rx_head_len);
+    if (rc <= 0) return rc;
+    h2_rx_done(hc);
+    if (memcmp(hc->rx_head, CWIST_HTTP2_CONNECTION_PREFACE, CWIST_HTTP2_CONNECTION_PREFACE_LEN) !=
+        0) {
         /* RFC 9113 section 3.4: an invalid preface is a connection error. */
         if (h2_send_goaway(hc, 0, H2_ERR_PROTOCOL_ERROR) == 0) (void)h2_out_flush(hc);
         return -1;
     }
-
-    return 0;
+    hc->preface_done = true;
+    return 1;
 }
 
 /* --- Alt-Svc Injection Helper --- */
@@ -5814,7 +5853,9 @@ static void h2_session_free(void *p) {
  * parked session has nothing else queued, and teardown must not wait. */
 void cwist_http2_session_stop(void *proto_state) {
     h2_conn *hc = &((h2_session *)proto_state)->hc;
-    if (!atomic_load(&g_cwist_running) && !hc->goaway_sent && hc->conn && hc->conn->fd >= 0) {
+    /* Before the preface our SETTINGS is not out, and nothing may precede it. */
+    if (!atomic_load(&g_cwist_running) && hc->preface_done && !hc->goaway_sent && hc->conn &&
+        hc->conn->fd >= 0) {
         unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE + 8];
         h2_make_frame_header(frame, 8, CWIST_HTTP2_FRAME_GOAWAY, 0, 0);
         h2_put_u31(frame + CWIST_HTTP2_FRAME_HEADER_SIZE, hc->last_processed_stream_id);
@@ -5844,25 +5885,56 @@ static void h2_session_release(void *p) {
     h2_session_free(p);
 }
 
+/* An open stream that waits only for the rest of its request and can do so
+ * without a thread. The body assembler of a sequenced request cannot change
+ * threads under full GC. */
+static bool h2_stream_waits_parked(const h2_stream *s) {
+    return h2_stream_awaits_input(s) && !(s->body_assembler && cwist_full_gc_enabled());
+}
+
+/* The earlier of two deadlines, where 0 means none. */
+static uint64_t h2_earlier(uint64_t a, uint64_t b) {
+    return !a || (b && b < a) ? b : a;
+}
+
 /**
  * @brief Whether the session may be parked off its thread.
- * Only a session with no half-assembled header block and no hook deadline
- * (gRPC) may leave its thread, and every open stream must be a live SSE
- * stream. Such a stream has nothing to do between two events, also when it
- * waits for flow-control credit: the next event comes through the async queue
- * and the credit through the socket, and both resume the session.
+ * Only a session with no hook deadline (gRPC) may leave its thread, and every
+ * open stream must be a live SSE stream or wait for its client. An SSE stream
+ * has nothing to do between two events, also when it waits for flow-control
+ * credit: the next event comes through the async queue and the credit through
+ * the socket, and both resume the session. The rest of a request, of a header
+ * block or of a frame comes through the socket too, and what arrived of it is
+ * kept in the session.
  * @param hc Connection state to check.
  * @retval true Safe to park.
  * @retval false Live work requires the connection thread.
  */
 static bool h2_can_park(h2_conn *hc) {
-    if (hc->expecting_continuation || hc->cont_len > 0 || hc->pacing_waiting) return false;
+    if (hc->pacing_waiting) return false;
     if (hc->hooks && hc->hooks->next_deadline_ms && hc->hooks->next_deadline_ms(hc->hook_ctx))
         return false;
     for (const h2_stream *s = hc->streams; s; s = s->next) {
+        if (h2_stream_waits_parked(s)) continue;
         if (!s->sse_handle || s->response || s->async_response || s->hook_ctx) return false;
     }
     return !atomic_load_explicit(&hc->async_q->has_items, memory_order_acquire);
+}
+
+/* Whether the client is in the middle of a frame, a header block or a request
+ * body, so more input should follow. */
+static bool h2_input_open(const h2_conn *hc) {
+    if (hc->rx_deadline_ms || hc->expecting_continuation) return true;
+    for (const h2_stream *s = hc->streams; s; s = s->next)
+        if (h2_stream_awaits_input(s)) return true;
+    return false;
+}
+
+/* Whether to wait a moment on the thread instead of parking. The next bytes of
+ * a request usually follow the last ones closely, and parking for each piece
+ * would cost more than the wait. */
+static bool h2_rx_linger(const h2_conn *hc) {
+    return hc->rx_burst >= H2_RX_MIN_PROGRESS && h2_input_open(hc);
 }
 
 /**
@@ -5879,16 +5951,15 @@ static int h2_park_wake_fd(h2_conn *hc) {
 
 /**
  * @brief Whether the session may be re-queued on the HTTPS pool.
- * Like h2_can_park, but open streams are allowed while every one of them
- * waits for its route handler: such a stream owns nothing but its struct,
- * and the thread that resumes the session waits on the async queue as this
- * one does.
+ * Like h2_can_park, but open streams may also wait for their route handler:
+ * such a stream owns nothing but its struct, and the thread that resumes the
+ * session waits on the async queue as this one does.
  */
 static bool h2_can_yield(h2_conn *hc) {
-    if (hc->expecting_continuation || hc->cont_len > 0) return false;
     if (hc->hooks && hc->hooks->next_deadline_ms && hc->hooks->next_deadline_ms(hc->hook_ctx))
         return false;
     for (const h2_stream *s = hc->streams; s; s = s->next) {
+        if (h2_stream_waits_parked(s)) continue;
         if (!s->dispatched || s->response || s->async_response || s->hook_ctx || s->req ||
             s->body_assembler)
             return false;
@@ -5902,9 +5973,10 @@ static bool h2_can_yield(h2_conn *hc) {
  *
  * A session that yields (h2_can_yield) or parks (h2_can_park) may have open
  * streams: one that waits for its handler owns only its struct, which is
- * disowned too, and a live SSE stream also its handle and its buffer, which
- * are disowned when they are allocated.
- * Otherwise such a session owns only the session struct, the batch
+ * disowned too, a live SSE stream also its handle and its buffer, which are
+ * disowned when they are allocated, and one that waits for its client also the
+ * request.
+ * Otherwise such a session owns only the session struct, the batch, payload
  * and CONTINUATION buffers, the HPACK dynamic table, and the hook context
  * (the gRPC connection context is refcounted and already released from
  * other threads; disowning a pointer this thread never tracked, such as an
@@ -5918,6 +5990,7 @@ static void h2_session_disown(h2_session *st) {
     h2_conn *hc = &st->hc;
     cwist_gc_scope_disown(hc->out_buf);
     cwist_gc_scope_disown(hc->cont_buf);
+    cwist_gc_scope_disown(hc->rx_payload);
     for (uint32_t i = 0; i < hc->hpack_count; i++)
         cwist_gc_scope_disown(
             hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) % H2_HPACK_MAX_ENTRIES]);
@@ -5926,8 +5999,77 @@ static void h2_session_disown(h2_session *st) {
      * would leave the pool with freed entries. */
     for (h2_stream *s = hc->stream_pool; s; s = s->next) cwist_gc_scope_disown(s);
     /* Open streams (h2_can_yield, h2_can_park) own nothing else tracked. */
-    for (h2_stream *s = hc->streams; s; s = s->next) cwist_gc_scope_disown(s);
+    for (h2_stream *s = hc->streams; s; s = s->next) {
+        cwist_gc_scope_disown(s);
+        if (s->req) cwist_http_async_disown_request(s->req);
+    }
     cwist_gc_scope_disown(st);
+}
+
+/**
+ * @brief Wait for the client preface, then send our SETTINGS.
+ * @param st New session, already stored in its connection.
+ * @retval 1 The session is ready for frames.
+ * @retval 0 The session left this thread, parked or re-queued; do not touch it.
+ * @retval -1 The preface did not come or does not match; end the session.
+ */
+static int h2_session_start(h2_session *st) {
+    h2_conn *hc = &st->hc;
+    cwist_https_connection *conn = hc->conn;
+    uint64_t check_ms = 0;
+    for (;;) {
+        int rc = cwist_http2_verify_preface(hc);
+        if (rc < 0) return -1;
+        if (rc > 0) break;
+        uint64_t now = h2_now_ms();
+        if (!atomic_load(&g_cwist_running) && !hc->preface_stopping) {
+            /* GOAWAY cannot go out before our SETTINGS, but the client gets the
+             * same grace window. */
+            hc->preface_stopping = true;
+            uint64_t grace_end = now + (uint64_t)h2_goaway_grace_ms();
+            if (grace_end < hc->rx_deadline_ms) hc->rx_deadline_ms = grace_end;
+        }
+        if (now >= hc->rx_deadline_ms) return -1;
+        uint64_t wait_until = hc->rx_deadline_ms;
+        if (cwist_https_conn_idle(conn)) {
+            h2_session_disown(st);
+            if (cwist_https_park_session(conn, wait_until - now, -1)) return 0;
+            if (conn->pool_handler && h2_yield_us() > 0) {
+                /* Not parked (CWIST_HTTPS_PARK=0): after each wait make room
+                 * for connections that wait for a pool thread. */
+                if (check_ms && cwist_https_yield(conn)) return 0;
+                check_ms = check_ms ? check_ms * 2 : H2_YIELD_CHECK_MS;
+                if (check_ms > H2_YIELD_CHECK_MAX_MS) check_ms = H2_YIELD_CHECK_MAX_MS;
+                if (wait_until > now + check_ms) wait_until = now + check_ms;
+            }
+        }
+        if (h2_wait_readable(hc, wait_until) < 0 && h2_now_ms() < wait_until) return -1;
+    }
+
+    /* One SETTINGS entry per row: 2-byte identifier then 4-byte value.  The
+       row grouping is the wire format, so it is laid out by hand. */
+    // clang-format off
+    unsigned char settings[30] = {
+        0x00, 0x01, 0x00, 0x00, 0x10, 0x00, // SETTINGS_HEADER_TABLE_SIZE = 4096 (CWIST_HTTP2_HEADER_TABLE_SIZE; HPACK dynamic table enabled)
+        0x00, 0x03, 0x00, 0x00, 0x00, 0x64, // SETTINGS_MAX_CONCURRENT_STREAMS = 100 (CWIST_HTTP2_MAX_CONCURRENT_STREAMS)
+        0x00, 0x04, 0x00, 0x00, 0xff, 0xff, // SETTINGS_INITIAL_WINDOW_SIZE = 65535 (CWIST_HTTP2_INITIAL_STREAM_CREDIT)
+        0x00, 0x06, 0x00, 0x01, 0x00, 0x00, // SETTINGS_MAX_HEADER_LIST_SIZE = 65536
+        0x00, 0x08, 0x00, 0x00, 0x00, 0x01  // SETTINGS_ENABLE_CONNECT_PROTOCOL = 1 (RFC 8441)
+    };
+    // clang-format on
+    size_t settings_len = hc->enable_connect_protocol ? 30 : 24;
+    if (h2_write_frame(hc, CWIST_HTTP2_FRAME_SETTINGS, 0, 0, settings, settings_len) != 0)
+        return -1;
+
+    /* Upgrade connection flow control window to 16 MiB */
+    h2_send_window_update(hc, 0, CWIST_HTTP2_MAX_RECEIVE_WINDOW - 65535);
+    hc->fc.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW;
+
+    /* Kick off RTT sampling for the adaptive flow control; the ACK arrives
+     * in the main loop below.  Failure is non-fatal: pacing simply stays
+     * uncalibrated. */
+    h2_send_ping(hc);
+    return 1;
 }
 
 /**
@@ -5948,6 +6090,8 @@ static uint64_t h2_goaway_linger_until(h2_conn *hc, uint64_t grace_end) {
     uint64_t now = h2_now_ms();
     uint64_t until =
         atomic_load_explicit(&hc->last_activity, memory_order_relaxed) + h2_stream_timeout_ms();
+    /* A frame that is still arriving is progress too, until its deadline. */
+    if (hc->rx_deadline_ms > until) until = hc->rx_deadline_ms;
     if (!atomic_load(&g_cwist_running)) {
         uint64_t drain_ms =
             g_cwist_drain_timeout_sec > 0 ? (uint64_t)g_cwist_drain_timeout_sec * 1000 : 0;
@@ -6070,44 +6214,33 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         /* Every response comes back from its handler through this queue. */
         hc->async_q = cwist_h2_async_queue_create();
 
-        if (!hc->async_q || cwist_http2_verify_preface(hc) != 0) {
+        if (!hc->async_q) {
             h2_conn_destroy(hc);
             cwist_free(st);
             result = make_error(CWIST_ERR_INT16);
             result.error.err_i16 = -1;
             return result;
         }
-
-        /* One SETTINGS entry per row: 2-byte identifier then 4-byte value.  The
-           row grouping is the wire format, so it is laid out by hand. */
-        // clang-format off
-    unsigned char settings[30] = {
-        0x00, 0x01, 0x00, 0x00, 0x10, 0x00, // SETTINGS_HEADER_TABLE_SIZE = 4096 (CWIST_HTTP2_HEADER_TABLE_SIZE; HPACK dynamic table enabled)
-        0x00, 0x03, 0x00, 0x00, 0x00, 0x64, // SETTINGS_MAX_CONCURRENT_STREAMS = 100 (CWIST_HTTP2_MAX_CONCURRENT_STREAMS)
-        0x00, 0x04, 0x00, 0x00, 0xff, 0xff, // SETTINGS_INITIAL_WINDOW_SIZE = 65535 (CWIST_HTTP2_INITIAL_STREAM_CREDIT)
-        0x00, 0x06, 0x00, 0x01, 0x00, 0x00, // SETTINGS_MAX_HEADER_LIST_SIZE = 65536
-        0x00, 0x08, 0x00, 0x00, 0x00, 0x01  // SETTINGS_ENABLE_CONNECT_PROTOCOL = 1 (RFC 8441)
-    };
-        // clang-format on
-        size_t settings_len = hc->enable_connect_protocol ? 30 : 24;
-        if (h2_write_frame(hc, CWIST_HTTP2_FRAME_SETTINGS, 0, 0, settings, settings_len) != 0) {
-            h2_conn_destroy(hc);
-            cwist_free(st);
-            result = make_error(CWIST_ERR_INT16);
-            result.error.err_i16 = -1;
-            return result;
-        }
-
-        /* Upgrade connection flow control window to 16 MiB */
-        h2_send_window_update(hc, 0, CWIST_HTTP2_MAX_RECEIVE_WINDOW - 65535);
-        hc->fc.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW;
-
-        /* Kick off RTT sampling for the adaptive flow control; the ACK arrives
-         * in the main loop below.  Failure is non-fatal: pacing simply stays
-         * uncalibrated. */
-        h2_send_ping(hc);
+        /* Set before the preface is there: the session can park to wait for
+         * it. The whole preface has one deadline. */
+        hc->rx_deadline_ms = h2_now_ms() + (uint64_t)h2_idle_timeout_ms();
         conn->proto_state = st;
         conn->proto_state_free = h2_session_release;
+    }
+    if (!hc->preface_done) {
+        int start_rc = h2_session_start(st);
+        if (start_rc <= 0) {
+            if (start_rc < 0) {
+                conn->proto_state = NULL;
+                conn->proto_state_free = NULL;
+                h2_session_free(st);
+            }
+            /* Parked or re-queued (0): another pool thread may own the session
+             * now. */
+            result = make_error(CWIST_ERR_INT16);
+            result.error.err_i16 = (int16_t)start_rc;
+            return result;
+        }
     }
 
     bool connected = true;
@@ -6118,10 +6251,14 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
     uint64_t goaway_grace_end = st->goaway_grace_end;
     bool park_expired = resumed && conn->park_expired;
     conn->park_expired = false;
-    if (park_expired && !sent_goaway) {
+    /* The session came back because of input or an event. */
+    uint64_t resume_grace_end = resumed && !park_expired ? h2_now_ms() + H2_RESUME_GRACE_MS : 0;
+    if (park_expired && !sent_goaway && !hc->rx_deadline_ms &&
+        h2_now_ms() - hc->last_activity >= (uint64_t)h2_idle_timeout_ms()) {
         /* Parked past the idle timeout: announce the shutdown and keep the
          * grace window, as the in-thread idle expiry below does. After the
-         * GOAWAY the park ends at goaway_close_at, which the loop handles. */
+         * GOAWAY the park ends at goaway_close_at, which the loop handles, as
+         * it does the deadline of a frame or of a stalled request. */
         if (h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_NO_ERROR) != 0) {
             connected = false;
         } else {
@@ -6192,20 +6329,31 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
          * frame, so it costs the connection. */
         {
             uint64_t now = h2_now_ms();
-            if (h2_expire_stalled_streams(hc, now) != 0) {
-                connected = false;
-                break;
-            }
-            if (!hc->expecting_continuation) {
+            if (!hc->expecting_continuation)
                 hc->cont_deadline_ms = 0;
-            } else if (!hc->cont_deadline_ms) {
+            else if (!hc->cont_deadline_ms)
                 hc->cont_deadline_ms = now + h2_stream_timeout_ms();
-            } else if (now >= hc->cont_deadline_ms) {
-                CWIST_LOG_WARN("[h2] header block not completed in %llu ms",
-                               (unsigned long long)h2_stream_timeout_ms());
-                h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_PROTOCOL_ERROR);
-                connected = false;
-                break;
+            uint64_t due = h2_next_stream_deadline(hc);
+            if (hc->rx_deadline_ms) {
+                /* Nothing else can arrive before the rest of this frame, so
+                 * only its own deadline counts until then. */
+                if (now >= hc->rx_deadline_ms && !h2_input_ready(hc)) {
+                    CWIST_LOG_WARN("[h2] frame not completed in time; closing the connection");
+                    connected = false;
+                    break;
+                }
+            } else if (due && now >= due && !(now < resume_grace_end && h2_input_ready(hc))) {
+                if (h2_expire_stalled_streams(hc, now) != 0) {
+                    connected = false;
+                    break;
+                }
+                if (hc->cont_deadline_ms && now >= hc->cont_deadline_ms) {
+                    CWIST_LOG_WARN("[h2] header block not completed in %llu ms",
+                                   (unsigned long long)h2_stream_timeout_ms());
+                    h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_PROTOCOL_ERROR);
+                    connected = false;
+                    break;
+                }
             }
         }
         /* The peer sent GOAWAY and every stream it opened is answered:
@@ -6214,34 +6362,44 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             connected = false;
             break;
         }
-        unsigned char hdr[9];
         unsigned char *payload CWIST_DEFER_FREE = NULL;
 
-        /* Idle between requests or SSE events: hand the session to the HTTPS
-         * park set instead of holding this pool thread in poll(). The grace
-         * window after GOAWAY is a wait like any other: many sessions that
-         * reach the idle timeout together must not take a thread each. */
+        /* Idle between requests, SSE events or pieces of a request: hand the
+         * session to the HTTPS park set instead of holding this pool thread in
+         * poll(). The grace window after GOAWAY is a wait like any other: many
+         * sessions that reach the idle timeout together must not take a thread
+         * each. */
         bool parkable = h2_can_park(hc);
         bool park_tried = false;
         /* Keep sampling the RTT while streams are active, so the estimate
-         * tracks changing network conditions. SSE streams between events are
-         * not active: a PING would resume the parked session for nothing. A
-         * send that waits for pacing starts the sampling again: the rate
-         * follows the estimate, and a single slow sample may be all it has. */
-        if (hc->pacing_waiting || (hc->rtt_sampling && hc->streams && !parkable))
+         * tracks changing network conditions. SSE streams between events and
+         * uploads that send nothing are not active: a PING would resume the
+         * parked session for nothing. A send that waits for pacing starts the
+         * sampling again: the rate follows the estimate, and a single slow
+         * sample may be all it has. */
+        if (hc->pacing_waiting || (hc->rtt_sampling && hc->streams && (!parkable || hc->rx_body)))
             h2_sample_rtt(hc);
-        else
+        else if (!h2_input_open(hc))
             hc->rtt_sampling = false;
-        if (parkable) {
+        hc->rx_body = false;
+        uint64_t input_deadline =
+            hc->rx_deadline_ms ? hc->rx_deadline_ms : h2_next_stream_deadline(hc);
+        bool linger = parkable && h2_rx_linger(hc);
+        if (parkable && !linger) {
             if (h2_out_flush(hc) != 0) {
                 connected = false;
                 break;
             }
             uint64_t now = h2_now_ms();
-            uint64_t park_until =
-                sent_goaway ? goaway_close_at : hc->last_activity + (uint64_t)h2_idle_timeout_ms();
+            uint64_t park_until = input_deadline;
+            if (sent_goaway)
+                park_until = h2_earlier(park_until, goaway_close_at);
+            else if (!hc->rx_deadline_ms)
+                park_until =
+                    h2_earlier(park_until, hc->last_activity + (uint64_t)h2_idle_timeout_ms());
             if (now < park_until && cwist_https_conn_idle(conn)) {
                 park_tried = true;
+                hc->rx_burst = 0;
                 st->sent_goaway = sent_goaway;
                 st->goaway_close_at = goaway_close_at;
                 st->goaway_lingering = goaway_lingering;
@@ -6255,7 +6413,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 }
             }
         }
-        if ((!park_tried || hc->streams) && !sent_goaway && h2_yield_us() > 0 &&
+        bool input_open = h2_input_open(hc);
+        if ((!park_tried || hc->streams || input_open) && !sent_goaway && h2_yield_us() > 0 &&
             h2_now_us() - turn_start_us >= (uint64_t)h2_yield_us() &&
             (parkable || h2_can_yield(hc))) {
             /* Busy, but no stream needs this thread right now: past its
@@ -6286,11 +6445,15 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         uint64_t retry_ms = 0;
         if (hc->pacing_waiting) {
             retry_ms = 2;
-        } else if (hc->streams && !sent_goaway && conn->pool_handler && h2_yield_us() > 0) {
+        } else if (linger && conn->pool_handler) {
+            retry_ms = H2_RX_LINGER_MS;
+        } else if ((hc->streams || input_open) && !sent_goaway && conn->pool_handler &&
+                   h2_yield_us() > 0) {
             retry_ms = yield_check_ms;
             if (yield_check_ms < H2_YIELD_CHECK_MAX_MS) yield_check_ms *= 2;
         }
-        uint64_t retry_deadline = retry_ms ? h2_now_ms() + retry_ms : 0;
+        uint64_t wait_start = h2_now_ms();
+        uint64_t retry_deadline = retry_ms ? wait_start + retry_ms : 0;
         uint64_t wait_deadline = sent_goaway ? goaway_close_at : 0;
         if (retry_deadline && (!wait_deadline || retry_deadline < wait_deadline))
             wait_deadline = retry_deadline;
@@ -6300,10 +6463,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             if (hook_deadline && (!wait_deadline || hook_deadline < wait_deadline))
                 wait_deadline = hook_deadline;
         }
-        uint64_t stream_deadline = h2_next_stream_deadline(hc);
-        if (stream_deadline && (!wait_deadline || stream_deadline < wait_deadline))
-            wait_deadline = stream_deadline;
+        /* Past its deadline but still here: there is input to read first. */
+        if (input_deadline && input_deadline <= wait_start) input_deadline = wait_start + 1;
+        wait_deadline = h2_earlier(wait_deadline, input_deadline);
         int wait_rc = h2_wait_readable(hc, wait_deadline);
+        /* Input that was already there does not use up the short wait. */
+        if (linger && h2_now_ms() > wait_start) hc->rx_burst = 0;
         if (wait_rc > 0) {
             /* Async defer completions: send them before reading more. */
             if (h2_async_drain(hc) != 0) {
@@ -6315,8 +6480,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         if (wait_rc != 0) {
             uint64_t now = h2_now_ms();
             if (retry_deadline && now >= retry_deadline) continue;
-            /* A stream progress deadline: the sweep at the loop top acts. */
-            if (stream_deadline && now >= stream_deadline) continue;
+            /* A frame or stream progress deadline: the loop top acts. */
+            if (input_deadline && now >= input_deadline) continue;
             /* The grace window or a linger check is due: the loop top
              * decides whether announced streams keep the connection. */
             if (sent_goaway && goaway_close_at && now >= goaway_close_at) continue;
@@ -6325,7 +6490,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
              * deadline this wait used: the call may have ended meanwhile,
              * and then the hook no longer reports it. */
             if (hook_deadline && now >= hook_deadline) continue;
-            if (!sent_goaway && now - hc->last_activity >= (uint64_t)h2_idle_timeout_ms()) {
+            if (!sent_goaway && !hc->rx_deadline_ms &&
+                now - hc->last_activity >= (uint64_t)h2_idle_timeout_ms()) {
                 /* Announce the shutdown, then keep serving briefly so a
                  * request that raced onto the connection just before the
                  * idle expiry still gets its response instead of a reset. */
@@ -6340,14 +6506,17 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             connected = false;
             break;
         }
-        /* Frame bytes already in flight may still straddle TLS records or
-         * TCP segments; h2_read_full waits out WANT_READ instead of
-         * treating it as a dropped connection. */
-        if (h2_read_full(hc, hdr, 9) != 0) {
+        /* A frame may straddle TLS records or TCP segments. What arrived of it
+         * stays in the session, and the loop goes on until the rest is here. */
+        const unsigned char *hdr = hc->rx_head;
+        int head_rc = h2_rx_fill(hc, hc->rx_head, CWIST_HTTP2_FRAME_HEADER_SIZE, &hc->rx_head_len);
+        if (head_rc < 0) {
             connected = false;
             break;
         }
+        if (head_rc == 0) continue;
 
+        /* The checks of the header run again when more of the payload comes. */
         uint32_t len = h2_get_u24(hdr);
         uint8_t type = hdr[3];
         uint8_t flags = hdr[4];
@@ -6378,18 +6547,22 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         }
 
         if (len > 0) {
-            payload = (unsigned char *)cwist_alloc(len);
-            if (!payload) {
+            if (!hc->rx_payload) hc->rx_payload = (unsigned char *)cwist_alloc(len);
+            if (!hc->rx_payload) {
                 connected = false;
                 break;
             }
-            if (h2_read_full(hc, payload, len) != 0) {
-                cwist_free(payload);
-                payload = NULL;
+            int payload_rc = h2_rx_fill(hc, hc->rx_payload, len, &hc->rx_payload_len);
+            if (payload_rc < 0) {
                 connected = false;
                 break;
             }
+            if (payload_rc == 0) continue;
+            payload = hc->rx_payload;
         }
+        h2_rx_done(hc);
+        /* The body of a new request usually follows at once. */
+        if (type == CWIST_HTTP2_FRAME_HEADERS) hc->rx_burst += H2_RX_MIN_PROGRESS;
 
         if (h2_frame_is_progress(hc, type, flags, len))
             atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
@@ -6645,7 +6818,10 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     if (h2_auto_window_update(hc, s) != 0) connected = false;
                     break;
                 }
-                if (data_len > 0) s->input_deadline_ms = h2_now_ms() + h2_stream_timeout_ms();
+                if (data_len > 0) {
+                    s->input_deadline_ms = h2_now_ms() + h2_stream_timeout_ms();
+                    hc->rx_body = true;
+                }
                 if (!hc->sequenced_data) {
                     s->received_content += data_len;
                     if (s->has_content_length && s->received_content > s->content_length) {
