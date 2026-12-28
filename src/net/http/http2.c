@@ -111,6 +111,11 @@
 #define CWIST_HTTP2_DEFAULT_RST_RATE 100 /* resets per second refill */
 #define CWIST_HTTP2_DEFAULT_PING_BURST 100
 #define CWIST_HTTP2_DEFAULT_PING_RATE 50  /* pings per second refill */
+/* PINGs we send for RTT samples: a burst to calibrate a new connection, then
+ * one per interval. A PING per round trip is thousands per second on a fast
+ * network, and each answer runs the frame loop on a pool thread. */
+#define H2_RTT_PING_BURST 16u
+#define H2_RTT_PING_INTERVAL_MS 100u
 /* Control and no-progress frames (CVE-2019-9515, CVE-2019-9518): SETTINGS,
  * WINDOW_UPDATE, PRIORITY and empty DATA without END_STREAM share one
  * bucket. */
@@ -1101,6 +1106,10 @@ typedef struct h2_conn {
     uint64_t ping_sent_us;
     unsigned char ping_payload[8];
     bool ping_outstanding;
+    /* Sampling goes on: the last PING was answered while streams were open. */
+    bool rtt_sampling;
+    uint32_t rtt_pings; /* credits for our own PINGs (h2_sample_rtt) */
+    uint64_t rtt_refill_ms;
     /* Userspace frame batching: outgoing frames accumulate here and flush on
      * size threshold or before any blocking wait, cutting per-frame write /
      * SSL_write syscalls for both h2c and TLS. */
@@ -1245,6 +1254,8 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     hc->rst_last_refill_ms = hc->last_activity;
     hc->ping_budget = CWIST_HTTP2_DEFAULT_PING_BURST;
     hc->ping_last_refill_ms = hc->last_activity;
+    hc->rtt_pings = H2_RTT_PING_BURST;
+    hc->rtt_refill_ms = hc->last_activity;
     hc->ctrl_budget = h2_max_ctrl_burst();
     hc->ctrl_last_refill_ms = hc->last_activity;
     hc->out_rst_budget = h2_max_rst_burst();
@@ -2413,6 +2424,25 @@ static int h2_send_ping(h2_conn *hc) {
     hc->ping_sent_us = now;
     hc->ping_outstanding = true;
     return 0;
+}
+
+/* Ask for the next RTT sample unless one is under way or the PING credits are
+ * used up. The frame loop calls it again on its next turn. */
+static void h2_sample_rtt(h2_conn *hc) {
+    if (hc->ping_outstanding) return;
+    uint64_t now = h2_now_ms();
+    uint64_t earned = (now - hc->rtt_refill_ms) / H2_RTT_PING_INTERVAL_MS;
+    if (earned >= H2_RTT_PING_BURST - hc->rtt_pings) {
+        hc->rtt_pings = H2_RTT_PING_BURST;
+        hc->rtt_refill_ms = now;
+    } else {
+        hc->rtt_pings += (uint32_t)earned;
+        hc->rtt_refill_ms += earned * H2_RTT_PING_INTERVAL_MS;
+    }
+    if (hc->rtt_pings == 0) return;
+    hc->rtt_pings--;
+    hc->rtt_sampling = false;
+    h2_send_ping(hc);
 }
 
 /* --- HPACK Integer Decoder --- */
@@ -6193,6 +6223,15 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
          * reach the idle timeout together must not take a thread each. */
         bool parkable = h2_can_park(hc);
         bool park_tried = false;
+        /* Keep sampling the RTT while streams are active, so the estimate
+         * tracks changing network conditions. SSE streams between events are
+         * not active: a PING would resume the parked session for nothing. A
+         * send that waits for pacing starts the sampling again: the rate
+         * follows the estimate, and a single slow sample may be all it has. */
+        if (hc->pacing_waiting || (hc->rtt_sampling && hc->streams && !parkable))
+            h2_sample_rtt(hc);
+        else
+            hc->rtt_sampling = false;
         if (parkable) {
             if (h2_out_flush(hc) != 0) {
                 connected = false;
@@ -6247,9 +6286,6 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         uint64_t retry_ms = 0;
         if (hc->pacing_waiting) {
             retry_ms = 2;
-            /* The pacing rate follows the RTT estimate, and a single slow
-             * sample may be all it has. */
-            if (!hc->ping_outstanding) h2_send_ping(hc);
         } else if (hc->streams && !sent_goaway && conn->pool_handler && h2_yield_us() > 0) {
             retry_ms = yield_check_ms;
             if (yield_check_ms < H2_YIELD_CHECK_MAX_MS) yield_check_ms *= 2;
@@ -6801,11 +6837,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                         connected = false;
                     }
                 } else if (hc->ping_outstanding && memcmp(payload, hc->ping_payload, 8) == 0) {
-                    /* RTT sample for the adaptive window/pacing tuner.  Keep
-                     * one ping in flight while streams are active so the
-                     * estimate tracks changing network conditions. SSE
-                     * streams between events are not active: a ping would
-                     * resume the parked session once per round trip. */
+                    /* RTT sample for the adaptive window/pacing tuner. The
+                     * loop sends the next PING when it is due. */
                     uint64_t sample = h2_now_us() - hc->ping_sent_us;
                     hc->ping_outstanding = false;
                     if (sample > 0) {
@@ -6814,7 +6847,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                         h2_pacing_retune(hc);
                         h2_fc_unlock(hc);
                     }
-                    if (hc->streams && !h2_can_park(hc)) h2_send_ping(hc);
+                    hc->rtt_sampling = true;
                 }
                 break;
             }
