@@ -140,7 +140,7 @@ Degraded features under CWIST_TLS=mbedtls</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">AIA intermediate autoload (<code><a class="el" href="../../d3/d65/tls__chain_8c.html">tls_chain.c</a></code>)   </td><td class="markdownTableBodyNone">no-op; serve a PEM that already contains the intermediates    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone">ECH (<code>cwist_app_use_ech</code>)   </td><td class="markdownTableBodyNone">fails with <code>CWIST_FAILURE</code>, as it does on the BoringSSL build: the call needs a TLS library that defines <code>SSL_OP_ENABLE_ECH</code>, and neither backend does    </td></tr>
+<td class="markdownTableBodyNone">ECH (<code>cwist_app_use_ech</code>)   </td><td class="markdownTableBodyNone">On mbedTLS, the call returns <code>CWIST_FAILURE</code>. Only BoringSSL builds support server-side ECH.    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">Hybrid PQC groups (<code>cwist_app_use_pqc_layer</code>)   </td><td class="markdownTableBodyNone">warns and enforces TLS 1.3 with classical groups (no X25519MLKEM768 in mbedTLS 3.6)   </td></tr>
 </table>

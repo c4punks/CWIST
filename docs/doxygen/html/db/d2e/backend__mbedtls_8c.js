@@ -2,6 +2,7 @@ var backend__mbedtls_8c =
 [
     [ "_POSIX_C_SOURCE", "db/d2e/backend__mbedtls_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
     [ "CWIST_MTLS_EX_DATA_MAX", "db/d2e/backend__mbedtls_8c.html#a42c08837c96fd86d590a900beb6fc63a", null ],
+    [ "CWIST_MTLS_STEK_RING_SIZE", "db/d2e/backend__mbedtls_8c.html#a71dddf2c3605b83ea2e2fe4c39ff41a9", null ],
     [ "OPENSSL_NPN_NO_OVERLAP", "db/d2e/backend__mbedtls_8c.html#a4a01f8eee8693cc900a7b38943a9eb7e", null ],
     [ "SSL_VERIFY_FAIL_IF_NO_PEER_CERT", "db/d2e/backend__mbedtls_8c.html#a3977fff6dd863193deae9663e4542687", null ],
     [ "cwist_mtls_CRYPTO_memcmp", "db/d2e/backend__mbedtls_8c.html#afd363e108dd7338e218f98f9807b3070", null ],

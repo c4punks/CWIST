@@ -140,7 +140,7 @@ CWIST_TLS=mbedtls에서 제한되는 기능</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">AIA 중간 인증서 자동 로드 (<code><a class="el" href="../../d3/d65/tls__chain_8c.html">tls_chain.c</a></code>)   </td><td class="markdownTableBodyNone">아무 동작도 하지 않습니다. 중간 인증서가 이미 들어 있는 PEM을 제공하세요    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone">ECH (<code>cwist_app_use_ech</code>)   </td><td class="markdownTableBodyNone"><code>CWIST_FAILURE</code>로 실패합니다. BoringSSL 빌드에서도 마찬가지입니다. 이 호출은 <code>SSL_OP_ENABLE_ECH</code>를 정의하는 TLS 라이브러리가 있어야 하는데, 두 백엔드 모두 정의하지 않습니다    </td></tr>
+<td class="markdownTableBodyNone">ECH (<code>cwist_app_use_ech</code>)   </td><td class="markdownTableBodyNone">mbedTLS 빌드에서는 <code>CWIST_FAILURE</code>를 반환합니다. 서버 측 ECH는 BoringSSL 빌드에서만 지원합니다.    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">하이브리드 PQC 그룹 (<code>cwist_app_use_pqc_layer</code>)   </td><td class="markdownTableBodyNone">경고를 출력하고 고전 그룹으로 TLS 1.3을 강제합니다 (mbedTLS 3.6에는 X25519MLKEM768이 없음)   </td></tr>
 </table>
