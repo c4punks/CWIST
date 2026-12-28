@@ -1979,17 +1979,20 @@ static void cwist_app_refresh_https_request_handler(cwist_app *app) {
 /* The PQC layer used to reach only the TCP TLS context, so HTTP/3 kept
  * classical key exchange even with cwist_app_use_pqc_layer(). QUIC is
  * TLS 1.3 already; only the group list needs applying. */
-static void cwist_app_apply_pqc_to_http3_ctx(const cwist_app *app, cwist_http3_context *ctx) {
+static int cwist_app_apply_pqc_to_http3_ctx(const cwist_app *app, cwist_http3_context *ctx) {
 #if defined(CWIST_HTTP3) && !defined(CWIST_TLS_MBEDTLS)
-    if (!app || !ctx) return;
-    if (!app->pqc_layer_enabled && !app->tls_groups) return;
+    if (!app || !ctx) return 0;
+    if (!app->pqc_layer_enabled && !app->tls_groups) return 0;
     const char *groups = app->tls_groups ? app->tls_groups : "X25519MLKEM768:X25519:P-256";
-    if (cwist_http3_internal_set_tls_groups(ctx, groups) != 0) {
+    int rc = cwist_http3_internal_set_tls_groups(ctx, groups);
+    if (rc != 0) {
         fprintf(stderr, "PQC layer: HTTP/3 rejected TLS groups %s\n", groups);
     }
+    return rc;
 #else
     (void)app;
     (void)ctx;
+    return 0;
 #endif
 }
 
@@ -2015,7 +2018,6 @@ static cwist_error_t cwist_app_build_http3_context(const cwist_app *app, const c
     if (!cwist_error_is_ok(&err)) return err;
 
     if (app->wt_handler) cwist_http3_set_webtransport_handler(*out, app->wt_handler);
-    cwist_app_apply_pqc_to_http3_ctx(app, *out);
     return err;
 }
 
@@ -2038,6 +2040,11 @@ static cwist_error_t cwist_app_refresh_https_context(cwist_app *app, const char 
         err = cwist_app_build_http3_context(app, cert_path, key_path, options.enable_http3,
                                             app->use_http3, &next);
         if (!cwist_error_is_ok(&err)) return err;
+        if (cwist_app_apply_pqc_to_http3_ctx(app, next) != 0) {
+            cwist_http3_destroy_context(next);
+            err.error.err_i16 = CWIST_FAILURE;
+            return err;
+        }
     }
 #else
     (void)refresh_h3;
@@ -2807,6 +2814,7 @@ cwist_error_t cwist_app_use_http3(cwist_app *app, bool enabled) {
     err = cwist_app_build_http3_context(app, app->cert_path, app->key_path, app->use_https3,
                                         enabled, &next);
     if (!cwist_error_is_ok(&err)) return err;
+    cwist_app_apply_pqc_to_http3_ctx(app, next);
     cwist_app_replace_http3_context(app, next);
     app->use_http3 = enabled;
     return err;

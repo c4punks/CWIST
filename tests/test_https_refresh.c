@@ -4,6 +4,7 @@
 #include <cwist/sys/app/app.h>
 #include <cwist/security/tls/ech.h>
 #include <cwist/net/http/https.h>
+#include <cwist/net/http/http3.h>
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,20 @@
 static bool reject_ech, reject_ocsp;
 static SSL_CTX *ech_target, *ocsp_target;
 
+/* BoringSSL has no getter for the server's ALPN callback. Keep the original
+ * argument on each SSL_CTX so we can exercise it after a later refresh. */
+typedef int (*alpn_callback)(SSL *, const uint8_t **, uint8_t *, const uint8_t *, unsigned, void *);
+static alpn_callback select_alpn;
+static int alpn_arg_index = -1;
+
+static void install_alpn(SSL_CTX *ctx, alpn_callback cb, void *arg) {
+    if (alpn_arg_index < 0) alpn_arg_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, NULL);
+    assert(alpn_arg_index >= 0 && SSL_CTX_set_ex_data(ctx, alpn_arg_index, arg));
+    assert(!select_alpn || select_alpn == cb);
+    select_alpn = cb;
+    SSL_CTX_set_alpn_select_cb(ctx, cb, arg);
+}
+
 static int install_ech(SSL_CTX *ctx, const SSL_ECH_KEYS *keys) {
     if (reject_ech || !SSL_CTX_set1_ech_keys(ctx, keys)) return 0;
     ech_target = ctx;
@@ -30,6 +45,7 @@ static int install_ocsp(SSL_CTX *ctx, const uint8_t *der, size_t len) {
     return 1;
 }
 
+#define SSL_CTX_set_alpn_select_cb install_alpn
 #define SSL_CTX_set1_ech_keys install_ech
 #define SSL_CTX_set_ocsp_response install_ocsp
 #endif
@@ -86,6 +102,24 @@ static void check_ca(SSL_CTX *ctx, bool required) {
 #endif
 }
 
+static void check_transport(SSL_CTX *ctx, bool http2, void *ticket) {
+    assert(ticket && g_ticket_key_ex_data_idx >= 0);
+    assert(SSL_CTX_get_ex_data(ctx, g_ticket_key_ex_data_idx) == ticket);
+    const char *expected = http2 ? "h2" : "http/1.1";
+#ifdef CWIST_TLS_MBEDTLS
+    assert(ctx->alpn_count == (http2 ? 2 : 1));
+    assert(!strcmp(ctx->alpn_list[0], expected));
+#else
+    const uint8_t *selected = NULL;
+    uint8_t len = 0;
+    void *arg = SSL_CTX_get_ex_data(ctx, alpn_arg_index);
+    assert(select_alpn && arg);
+    assert(select_alpn(NULL, &selected, &len, CWIST_ALPN_H2_HTTP11, CWIST_ALPN_H2_HTTP11_LEN,
+                       arg) == SSL_TLSEXT_ERR_OK);
+    assert(len == strlen(expected) && !memcmp(selected, expected, len));
+#endif
+}
+
 static void check_policy(cwist_app *app, bool required) {
     cwist_https_context_ext *ext = cwist_https_ext(app->ssl_ctx);
     assert(ext && ext->client_verify_enabled && ext->client_ca_file);
@@ -94,13 +128,13 @@ static void check_policy(cwist_app *app, bool required) {
     assert(ext->pub.http3_enabled == app->use_https3);
     assert(!strcmp(ext->cert_path, app->cert_path) && !strcmp(ext->key_path, app->key_path));
     check_ca(ext->pub.ctx, required);
+    check_transport(ext->pub.ctx, ext->pub.http2_enabled, ext->pub.ticket_key);
     assert(ext->sni_head && !strcmp(ext->sni_head->hostname, "host.example.test"));
-    check_ca(ext->sni_head->ssl_ctx, required);
-#ifdef CWIST_TLS_MBEDTLS
-    const char *first = ext->pub.http2_enabled ? "h2" : "http/1.1";
-    assert(!strcmp(ext->pub.ctx->alpn_list[0], first));
-    assert(!strcmp(ext->sni_head->ssl_ctx->alpn_list[0], first));
-#else
+    for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+        check_ca(e->ssl_ctx, required);
+        check_transport(e->ssl_ctx, ext->pub.http2_enabled, ext->pub.ticket_key);
+    }
+#ifndef CWIST_TLS_MBEDTLS
     assert(ext->ech_keys);
     assert(ext->ocsp_len == sizeof(staple) && !memcmp(ext->ocsp_der, staple, sizeof(staple)));
 #endif
@@ -136,6 +170,10 @@ static void test_refresh(void) {
     assert(app->ssl_ctx->ticket_key == ticket);
     check_ca(SSL_get_SSL_CTX(held), true);
     check_ca(SSL_get_SSL_CTX(held_sni), true);
+    assert(SSL_get_SSL_CTX(held) != app->ssl_ctx->ctx);
+    assert(SSL_get_SSL_CTX(held_sni) != cwist_https_ext(app->ssl_ctx)->sni_head->ssl_ctx);
+    check_transport(SSL_get_SSL_CTX(held), false, ticket);
+    check_transport(SSL_get_SSL_CTX(held_sni), false, ticket);
     SSL_free(held_sni);
     SSL_free(held);
 
@@ -169,9 +207,50 @@ static void test_refresh(void) {
     cwist_app_destroy(app);
 }
 
+static void check_sni_pair(cwist_https_context *ctx, const char *other_key) {
+    cwist_https_sni_entry *first = cwist_https_ext(ctx)->sni_head;
+    assert(first && !strcmp(first->hostname, "host.example.test"));
+    assert(!strcmp(first->cert_path, CERT) && !strcmp(first->key_path, KEY));
+    cwist_https_sni_entry *other = first->next;
+    assert(other && !strcmp(other->hostname, "other.example.test") && !other->next);
+    assert(!strcmp(other->cert_path, CERT) && !strcmp(other->key_path, other_key));
+}
+
+#ifdef CWIST_HTTP3
+static void test_quic_group_retry(cwist_app *app) {
+    /* An explicit list applies to QUIC even without the TCP PQC layer.
+     * Rejecting it must abort the refresh before either transport changes. */
+    const char *valid = "X25519MLKEM768:X25519:P-256";
+    assert(!app->pqc_layer_enabled);
+    cwist_app_set_tls_groups(app, valid);
+    expect_ok(cwist_app_use_https3(app, true));
+    cwist_http3_context *h3 = app->h3_ctx;
+    SSL_CTX *tcp = app->ssl_ctx->ctx;
+    assert(h3 && h3->tls_groups && !strcmp(h3->tls_groups, valid));
+
+    cwist_app_set_tls_groups(app, "invalid-test-group");
+    assert(app->tls_groups && !strcmp(app->tls_groups, "invalid-test-group"));
+    expect_error(cwist_app_use_https(app, "./" CERT, "./" KEY));
+    assert(app->h3_ctx == h3 && app->ssl_ctx->ctx == tcp && app->use_https3);
+    assert(!strcmp(h3->tls_groups, valid));
+    assert(!strcmp(app->cert_path, CERT) && !strcmp(app->key_path, KEY));
+    check_settings(app, true);
+
+    cwist_app_set_tls_groups(app, valid);
+    expect_ok(cwist_app_use_https(app, CERT, KEY));
+    assert(app->h3_ctx && app->h3_ctx->tls_groups && !strcmp(app->h3_ctx->tls_groups, valid));
+    check_settings(app, true);
+}
+#endif
+
 static void test_failed_refresh(void) {
     cwist_app *app = cwist_app_create();
     assert(app);
+    expect_ok(cwist_app_use_https2(app, true));
+    cwist_https_request_handler_func http2_handler = app->https_request_handler;
+    expect_ok(cwist_app_use_https2(app, false));
+    cwist_https_request_handler_func handler = app->https_request_handler;
+    assert(http2_handler && handler && http2_handler != handler);
     char dir[] = "https-refresh-XXXXXX";
     char key[80], ca[80];
     assert(mkdtemp(dir));
@@ -189,14 +268,15 @@ static void test_failed_refresh(void) {
     configure_extensions(app);
     expect_ok(cwist_https_set_client_ca(app->ssl_ctx, ca, true));
 #ifdef CWIST_HTTP3
-    expect_ok(cwist_app_use_https3(app, true));
-    struct cwist_http3_context *h3 = app->h3_ctx;
+    test_quic_group_retry(app);
+    cwist_http3_context *h3 = app->h3_ctx;
 #endif
     size_t pending = cwist_gc_scope_pending_count();
     cwist_https_context *ctx = app->ssl_ctx;
     SSL_CTX *main_ctx = ctx->ctx;
+    check_sni_pair(ctx, key);
     SSL_CTX *sni_ctx = cwist_https_ext(ctx)->sni_head->ssl_ctx;
-    cwist_https_request_handler_func handler = app->https_request_handler;
+    SSL_CTX *other_ctx = cwist_https_ext(ctx)->sni_head->next->ssl_ctx;
     expect_error(cwist_app_use_https(app, CERT, ca));
     assert(app->ssl_ctx == ctx && ctx->ctx == main_ctx);
     assert(!strcmp(app->cert_path, CERT) && !strcmp(app->key_path, KEY));
@@ -223,14 +303,17 @@ static void test_failed_refresh(void) {
     assert(app->use_https3 && app->h3_ctx == h3);
 #endif
     assert(app->ssl_ctx == ctx && ctx->ctx == main_ctx);
+    check_sni_pair(ctx, key);
     assert(cwist_https_ext(ctx)->sni_head->ssl_ctx == sni_ctx);
-    check_ca(cwist_https_ext(ctx)->sni_head->next->ssl_ctx, true);
+    assert(cwist_https_ext(ctx)->sni_head->next->ssl_ctx == other_ctx);
     check_policy(app, true);
     assert(cwist_gc_scope_pending_count() == pending);
 
     /* Restoring the input must allow a retry with the original policy. */
     assert(symlink("../" KEY, key) == 0);
     expect_ok(cwist_app_use_https2(app, true));
+    assert(app->use_https2 && app->https_request_handler == http2_handler);
+    check_sni_pair(app->ssl_ctx, key);
     check_settings(app, true);
     assert(unlink(key) == 0 && unlink(ca) == 0 && rmdir(dir) == 0);
     cwist_app_destroy(app);
