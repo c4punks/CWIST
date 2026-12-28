@@ -480,9 +480,10 @@ struct App
     }
 
     /**
-     * Asks for Encrypted Client Hello. Throws unless the TLS library CWIST
-     * was built with implements ECH; the TLS backends CWIST supports today
-     * do not, so this call fails there and nothing is configured.
+     * Configures Encrypted Client Hello. Supported on BoringSSL builds
+     * (`OPENSSL_IS_BORINGSSL && !CWIST_TLS_MBEDTLS`); throws on builds
+     * without BoringSSL ECH support (e.g. mbedTLS) or when the key or
+     * directory paths are missing or invalid.
      */
     ref App useEch(scope const(char)[] echKey, scope const(char)[] echDir) return @trusted
     {

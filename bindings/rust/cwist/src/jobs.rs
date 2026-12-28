@@ -264,7 +264,10 @@ impl Job<'_> {
         )
     }
 
-    /// Refreshes the visibility lease of this in-flight job by `extra`.
+    /// Refreshes the visibility lease of this in-flight job: the queue's
+    /// visibility timeout starts again from now. `extra` is only a hint that
+    /// both Redis and NATS backends ignore, so it does not make the lease
+    /// longer. Call this again before the visibility timeout runs out.
     pub fn extend_lease(&self, extra: Duration) -> Result<(), Error> {
         // SAFETY: queue and job are live and the job belongs to the queue.
         check(

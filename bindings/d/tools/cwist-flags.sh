@@ -5,16 +5,16 @@
 set -eu
 out="${1:?usage: cwist-flags.sh <output-dir>}"
 mkdir -p "$out"
-if ! pkg-config --exists 'cwist >= 4.3.8' 'cwist < 5'; then
-    echo "cwist-flags.sh: CWIST 4.x not found by pkg-config (set PKG_CONFIG_PATH)" >&2
+if ! pkg-config --exists 'cwist >= 4.7' 'cwist < 5'; then
+    echo "cwist-flags.sh: CWIST 4.7+ not found by pkg-config (set PKG_CONFIG_PATH)" >&2
     exit 1
 fi
-# The wrapper calls functions that are new in CWIST 4.5.1. The installed
-# version may still say 4.5 (no 4.5.1 tag yet), so look at the header.
+# The wrapper calls Wave 2 functions added in CWIST 4.7.0 unconditionally,
+# so verify the installed headers declare them.
 incdir="$(pkg-config --variable=includedir cwist)"
-if [ -n "$incdir" ] && [ -f "$incdir/cwist/sys/app/app.h" ] &&
-    ! grep -q 'cwist_app_ws_async_ex' "$incdir/cwist/sys/app/app.h"; then
-    echo "cwist-flags.sh: the D binding needs CWIST 4.5.1 or newer (cwist_app_ws_async_ex is not declared in $incdir)" >&2
+if [ -n "$incdir" ] && [ -f "$incdir/cwist/net/http/http_client.h" ] &&
+    ! grep -q 'cwist_http_client_set_connect_timeout_ms' "$incdir/cwist/net/http/http_client.h"; then
+    echo "cwist-flags.sh: the D binding needs CWIST 4.7.0 or newer (cwist_http_client_set_connect_timeout_ms is not declared in $incdir)" >&2
     exit 1
 fi
 # ImportC runs the C preprocessor: hand it the CWIST include paths and

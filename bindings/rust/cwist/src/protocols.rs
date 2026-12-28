@@ -7,7 +7,7 @@
 //! code that owns the UDP socket and wants the QUIC settings and datagrams.
 
 use crate::http::{Request, Response};
-use crate::support::{catch_leak, check, cstr, opt_cstr, opt_ptr, rc};
+use crate::support::{catch_leak, check, cstr, opt_cstr, opt_ptr, rc, timeout_ms};
 use crate::Error;
 use cwist_sys as sys;
 use std::any::Any;
@@ -169,28 +169,33 @@ impl AppHttp3<'_> {
     /// Closes connections idle for longer than this; see
     /// [`Http3Server::set_idle_timeout`].
     pub fn set_idle_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: as in set_early_data.
-        unsafe { sys::cwist_http3_set_idle_timeout(self.raw(), millis(timeout)) };
+        unsafe { sys::cwist_http3_set_idle_timeout(self.raw(), ms) };
     }
 
-    /// Drops connections whose handshake takes longer than this (zero:
-    /// lsquic default, 10 s).
+    /// Drops connections whose handshake takes longer than this, rounded up
+    /// to a whole millisecond (zero: lsquic default, 10 s).
     pub fn set_handshake_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: as in set_early_data.
-        unsafe { sys::cwist_http3_set_handshake_timeout(self.raw(), millis(timeout)) };
+        unsafe { sys::cwist_http3_set_handshake_timeout(self.raw(), ms) };
     }
 
-    /// Sends keep-alive PING frames at this interval (zero: none).
+    /// Sends keep-alive PING frames at this interval, rounded up to a whole
+    /// millisecond (zero: none).
     pub fn set_ping_period(&mut self, period: Duration) {
+        let ms = timeout_ms(period, c_int::MAX);
         // SAFETY: as in set_early_data.
-        unsafe { sys::cwist_http3_set_ping_period(self.raw(), millis(period)) };
+        unsafe { sys::cwist_http3_set_ping_period(self.raw(), ms) };
     }
 
-    /// Ends connections that make no progress for this long (zero: lsquic
-    /// default, 60 s).
+    /// Ends connections that make no progress for this long, rounded up to a
+    /// whole millisecond (zero: lsquic default, 60 s).
     pub fn set_noprogress_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: as in set_early_data.
-        unsafe { sys::cwist_http3_set_noprogress_timeout(self.raw(), millis(timeout)) };
+        unsafe { sys::cwist_http3_set_noprogress_timeout(self.raw(), ms) };
     }
 
     fn keep<T: Any + Send + Sync>(&mut self, hook: Box<T>) -> *mut c_void {
@@ -264,10 +269,6 @@ impl AppHttp3<'_> {
         // SAFETY: the context is live and no loop runs on it.
         unsafe { last_close_error(self.raw()) }
     }
-}
-
-fn millis(d: Duration) -> c_int {
-    c_int::try_from(d.as_millis()).unwrap_or(c_int::MAX)
 }
 
 type DatagramFn = Box<dyn FnMut(&[u8]) + Send>;
@@ -481,28 +482,33 @@ impl Http3Server {
     /// lsquic default (30 s); the value is rounded up to whole seconds and
     /// capped at 600 s.
     pub fn set_idle_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: as above.
-        unsafe { sys::cwist_http3_set_idle_timeout(self.raw(), millis(timeout)) };
+        unsafe { sys::cwist_http3_set_idle_timeout(self.raw(), ms) };
     }
 
-    /// Drops connections whose handshake takes longer than this (zero:
-    /// lsquic default, 10 s).
+    /// Drops connections whose handshake takes longer than this, rounded up
+    /// to a whole millisecond (zero: lsquic default, 10 s).
     pub fn set_handshake_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: as above.
-        unsafe { sys::cwist_http3_set_handshake_timeout(self.raw(), millis(timeout)) };
+        unsafe { sys::cwist_http3_set_handshake_timeout(self.raw(), ms) };
     }
 
-    /// Sends keep-alive PING frames at this interval (zero: none).
+    /// Sends keep-alive PING frames at this interval, rounded up to a whole
+    /// millisecond (zero: none).
     pub fn set_ping_period(&mut self, period: Duration) {
+        let ms = timeout_ms(period, c_int::MAX);
         // SAFETY: as above.
-        unsafe { sys::cwist_http3_set_ping_period(self.raw(), millis(period)) };
+        unsafe { sys::cwist_http3_set_ping_period(self.raw(), ms) };
     }
 
-    /// Ends connections that make no progress for this long (zero: lsquic
-    /// default, 60 s).
+    /// Ends connections that make no progress for this long, rounded up to a
+    /// whole millisecond (zero: lsquic default, 60 s).
     pub fn set_noprogress_timeout(&mut self, timeout: Duration) {
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: as above.
-        unsafe { sys::cwist_http3_set_noprogress_timeout(self.raw(), millis(timeout)) };
+        unsafe { sys::cwist_http3_set_noprogress_timeout(self.raw(), ms) };
     }
 
     fn keep<T: Any + Send>(&self, hook: Box<T>) -> *mut c_void {

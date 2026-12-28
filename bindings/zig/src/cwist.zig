@@ -1717,10 +1717,10 @@ pub const App = struct {
         if (!consume(c.cwist_app_use_http2(self.raw, enabled))) return error.Config;
     }
 
-    /// Asks for Encrypted Client Hello on an HTTPS app. ECH is not
-    /// implemented in CWIST 4.5.1: the call fails (`error.Config`) unless
-    /// the TLS library CWIST was built with has ECH support, and the two
-    /// arguments are not used.
+    /// Configures Encrypted Client Hello on an HTTPS app. Supported on
+    /// BoringSSL builds (`OPENSSL_IS_BORINGSSL && !CWIST_TLS_MBEDTLS`); fails
+    /// (`error.Config`) on builds without BoringSSL ECH support (e.g.
+    /// mbedTLS) or when the key or directory paths are missing or invalid.
     pub fn useEch(self: *App, ech_key: ?[:0]const u8, ech_dir: ?[:0]const u8) Error!void {
         if (!consume(c.cwist_app_use_ech(self.raw, try support.zOpt(ech_key), try support.zOpt(ech_dir)))) return error.Config;
     }

@@ -13,15 +13,18 @@ version (0.3 to 0.4) and everything else is a patch release.
 ## Building
 
 `cwist-sys` links an installed libcwist through `cwist.pc`, so build and
-install CWIST, then point pkg-config at it. Version 0.5.0 needs CWIST 4.6.3
-or newer and below 5: on top of the request/response accessors and the
-context-carrying `_ex` registrations of v4.5 and the release hooks of 4.5.1
-(`cwist_app_route_ex`, `cwist_app_ws_async_ex`, `cwist_app_http3_context`,
-...), it maps `CWIST_HTTP_PARSE_URI_TOO_LONG` (414) and exposes
-`CWIST_JWT_NO_EXPIRY`, both added in 4.6.3. The build script also checks the
-installed headers and stops with `needs CWIST 4.6.3 or newer` when
-`CWIST_HTTP_PARSE_URI_TOO_LONG` is not declared. Use 0.4 with CWIST 4.5.1
-to 4.6.2. From a source tree:
+install CWIST, then point pkg-config at it. Version 0.4.0 needs CWIST 4.7.0
+or newer and below 5: the safe wrapper uses the request/response accessors
+and the context-carrying `_ex` registrations that v4.5 added
+(`cwist_app_route_ex`, `cwist_app_ws_ex`, `cwist_app_set_error_handler_ex`,
+...), the release hooks and accessors that 4.5.1 added
+(`cwist_app_ws_async_ex`, `cwist_app_grpc_unary_ex`,
+`cwist_healthz_register_ex`, `cwist_app_http3_context`, ...), and the
+Wave 2 additive APIs that 4.7.0 added
+(`cwist_http_client_set_connect_timeout_ms`, `cwist_pg_pool_create`, ...).
+The build script also checks the installed headers and stops with
+`needs CWIST 4.7.0 or newer` when `cwist_http_client_set_connect_timeout_ms`
+is not declared. From a source tree:
 
 ```sh
 make -j"$(nproc)"
@@ -314,8 +317,8 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   and out as JSON text. Table names, column lists and `WHERE` clauses are
   placed in the SQL verbatim.
 * `Postgres` and `MySql`: `connect`, `exec`, `query_params` (placeholders
-  bound by the server, rows as JSON text), `begin`, `commit`, `rollback`,
-  `last_error`. `Send`, not `Sync`.
+  bound by the server, `None` binds SQL `NULL`, rows as JSON text), `begin`,
+  `commit`, `rollback`, `last_error`. `Send`, not `Sync`.
 * `Redis`: one connection (`get`, `set`, `setex`, `del`, `expire`,
   `publish`, `auth`, `select`, `command`, `command_argv`, `command_reply`
   with a `RedisReply` tree, and the blocking `subscribe`). The typed

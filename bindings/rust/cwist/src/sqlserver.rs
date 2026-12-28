@@ -4,7 +4,7 @@
 //! `query_params` for parameterized statements with rows returned as JSON,
 //! explicit transactions, health pings, and thread-safe connection pools.
 
-use crate::support::{check, cstr, take_json, timeout_ms};
+use crate::support::{check, cstr, opt_cstr, opt_ptr, take_json, timeout_ms};
 use crate::Error;
 use cwist_sys as sys;
 use std::ffi::CStr;
@@ -83,21 +83,27 @@ macro_rules! sql_client {
 
             #[doc = concat!(
                 "Runs a statement with ", $placeholders, " placeholders bound to `params`, \
-                 which the server never parses as SQL. Returns the rows as a JSON array of \
-                 objects that map column names to string values."
+                 which the server never parses as SQL. `None` binds SQL `NULL`; `Some(s)` \
+                 binds `s` as text. Returns the rows as a JSON array of objects that map \
+                 column names to values."
             )]
-            pub fn query_params(&mut self, sql: &str, params: &[&str]) -> Result<String, Error> {
+            pub fn query_params(
+                &mut self,
+                sql: &str,
+                params: &[Option<&str>],
+            ) -> Result<String, Error> {
                 let sql = cstr(sql, "SQL statement")?;
                 let values = params
                     .iter()
-                    .map(|p| cstr(p, "SQL parameter"))
+                    .map(|p| opt_cstr(*p, "SQL parameter"))
                     .collect::<Result<Vec<_>, _>>()?;
-                let ptrs: Vec<*const c_char> = values.iter().map(|v| v.as_ptr()).collect();
+                let ptrs: Vec<*const c_char> = values.iter().map(opt_ptr).collect();
                 let count =
                     c_int::try_from(ptrs.len()).map_err(|_| Error::Call(stringify!($exec_params)))?;
                 let mut rows = ptr::null_mut();
                 // SAFETY: see is_connected; the parameter array holds
-                // `count` C strings; `rows` receives a tree this call owns.
+                // `count` optional C strings (NULL binds SQL NULL); `rows`
+                // receives a tree this call owns.
                 let err = unsafe {
                     $exec_params(
                         self.raw.as_ptr(),
@@ -213,20 +219,26 @@ macro_rules! sql_pool {
 
             #[doc = concat!(
                 "Runs a statement with ", $placeholders, " placeholders bound to `params` \
-                 on a pooled connection and returns the rows as a JSON array of objects."
+                 on a pooled connection. `None` binds SQL `NULL`; `Some(s)` binds `s` as \
+                 text. Returns the rows as a JSON array of objects."
             )]
-            pub fn query_params(&self, sql: &str, params: &[&str]) -> Result<String, Error> {
+            pub fn query_params(
+                &self,
+                sql: &str,
+                params: &[Option<&str>],
+            ) -> Result<String, Error> {
                 let sql = cstr(sql, "SQL statement")?;
                 let values = params
                     .iter()
-                    .map(|p| cstr(p, "SQL parameter"))
+                    .map(|p| opt_cstr(*p, "SQL parameter"))
                     .collect::<Result<Vec<_>, _>>()?;
-                let ptrs: Vec<*const c_char> = values.iter().map(|v| v.as_ptr()).collect();
+                let ptrs: Vec<*const c_char> = values.iter().map(opt_ptr).collect();
                 let count = c_int::try_from(ptrs.len())
                     .map_err(|_| Error::Call(stringify!($pool_exec_params)))?;
                 let mut rows = ptr::null_mut();
                 // SAFETY: the pool is live; the parameter array holds `count`
-                // C strings; `rows` receives a tree this call owns.
+                // optional C strings (NULL binds SQL NULL); `rows` receives a
+                // tree this call owns.
                 let err = unsafe {
                     $pool_exec_params(
                         self.raw.as_ptr(),
@@ -280,10 +292,15 @@ macro_rules! sql_pool {
 
             #[doc = concat!(
                 "Runs a statement with ", $placeholders, " placeholders bound to `params`, \
-                 which the server never parses as SQL. Returns the rows as a JSON array of \
-                 objects that map column names to string values."
+                 which the server never parses as SQL. `None` binds SQL `NULL`; `Some(s)` \
+                 binds `s` as text. Returns the rows as a JSON array of objects that map \
+                 column names to values."
             )]
-            pub fn query_params(&mut self, sql: &str, params: &[&str]) -> Result<String, Error> {
+            pub fn query_params(
+                &mut self,
+                sql: &str,
+                params: &[Option<&str>],
+            ) -> Result<String, Error> {
                 self.conn.query_params(sql, params)
             }
 
