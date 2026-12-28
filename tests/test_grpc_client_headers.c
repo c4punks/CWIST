@@ -244,10 +244,13 @@ static size_t enc_hpack_str(unsigned char *dst, const char *s, size_t len) {
 typedef struct {
     int fd;
     int mode; /* 0 = hpack oversize evict, 1 = hpack cap evict, 2 = pollhup,
-               * 3 = inbound queue cap, 4 = goaway len, 5 = concurrent cancel */
+               * 3 = inbound queue cap, 4 = goaway len, 5 = concurrent cancel,
+               * 6 = non-200 with grpc-status, 7 = non-200 without grpc-status,
+               * 8 = malformed DATA sends RST_STREAM(PROTOCOL_ERROR) */
     int goaway_len;
     unsigned char goaway_payload[8];
     int saw_rst;
+    uint32_t rst_code;
 } r10_server_ctx;
 
 static void *r10_serve(void *arg) {
@@ -381,6 +384,51 @@ static void *r10_serve(void *arg) {
                 break;
             }
         }
+    } else if (ctx->mode == 6) {
+        /* Trailers-Only HTTP 401 with grpc-status 16 (UNAUTHENTICATED). */
+        unsigned char hdr[256];
+        size_t pos = 0;
+        hdr[pos++] = 0x00;
+        pos += enc_hpack_str(hdr + pos, ":status", 7);
+        pos += enc_hpack_str(hdr + pos, "401", 3);
+        hdr[pos++] = 0x00;
+        pos += enc_hpack_str(hdr + pos, "grpc-status", 11);
+        pos += enc_hpack_str(hdr + pos, "16", 2);
+        hdr[pos++] = 0x00;
+        pos += enc_hpack_str(hdr + pos, "grpc-message", 12);
+        pos += enc_hpack_str(hdr + pos, "bad token", 9);
+        send_frame(fd, 1, 5, stream, hdr, (uint32_t)pos);
+    } else if (ctx->mode == 7) {
+        /* HTTP 503 with no grpc-status trailer. */
+        unsigned char hdr[128];
+        size_t pos = 0;
+        hdr[pos++] = 0x00;
+        pos += enc_hpack_str(hdr + pos, ":status", 7);
+        pos += enc_hpack_str(hdr + pos, "503", 3);
+        send_frame(fd, 1, 5, stream, hdr, (uint32_t)pos);
+    } else if (ctx->mode == 8) {
+        /* Send 200 HEADERS + malformed DATA (compressed flag=1); expect RST_STREAM(PROTOCOL_ERROR). */
+        static const unsigned char status_ok[] = {0x88};
+        send_frame(fd, 1, 4, stream, status_ok, sizeof(status_ok));
+        static const unsigned char bad_data[] = {1, 0, 0, 0, 1, 'x'};
+        send_frame(fd, 0, 0, stream, bad_data, sizeof(bad_data));
+        for (;;) {
+            unsigned char h[9];
+            ssize_t n = recv(fd, h, sizeof(h), MSG_WAITALL);
+            if (n <= 0) break;
+            uint32_t len = ((uint32_t)h[0] << 16) | ((uint32_t)h[1] << 8) | h[2];
+            int ftype = h[3];
+            unsigned char p[64];
+            if (len && len <= sizeof(p)) read_all(fd, p, len);
+            if (ftype == 3) {
+                ctx->saw_rst = 1;
+                if (len == 4) {
+                    ctx->rst_code = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+                                    ((uint32_t)p[2] << 8) | p[3];
+                }
+                break;
+            }
+        }
     }
 
     struct timespec delay = {0, 100000000L};
@@ -506,6 +554,57 @@ static void run_r10_regressions(void) {
         cwist_grpc_client_close(client);
         pthread_join(tid, NULL);
         assert(ctx.saw_rst == 1);
+    }
+
+    /* 6. Non-200 HTTP response with grpc-status preserves grpc-status and grpc-message (#2006). */
+    {
+        r10_server_ctx ctx;
+        pthread_t tid;
+        uint16_t port = start_r10_server(&ctx, 6, &tid);
+        cwist_grpc_client *client = cwist_grpc_client_connect("127.0.0.1", port, NULL);
+        assert(client != NULL);
+        cwist_grpc_call *call = cwist_grpc_call_start(client, "/test.Test/Auth", NULL, 0, 2000);
+        assert(call != NULL);
+        const char *msg = NULL;
+        assert(cwist_grpc_call_finish(call, &msg) == CWIST_GRPC_UNAUTHENTICATED);
+        assert(msg != NULL && strcmp(msg, "bad token") == 0);
+        cwist_grpc_call_destroy(call);
+        cwist_grpc_client_close(client);
+        pthread_join(tid, NULL);
+    }
+
+    /* 7. Non-200 HTTP response without grpc-status still maps to UNAVAILABLE (#2006). */
+    {
+        r10_server_ctx ctx;
+        pthread_t tid;
+        uint16_t port = start_r10_server(&ctx, 7, &tid);
+        cwist_grpc_client *client = cwist_grpc_client_connect("127.0.0.1", port, NULL);
+        assert(client != NULL);
+        cwist_grpc_call *call = cwist_grpc_call_start(client, "/test.Test/Down", NULL, 0, 2000);
+        assert(call != NULL);
+        const char *msg = NULL;
+        assert(cwist_grpc_call_finish(call, &msg) == CWIST_GRPC_UNAVAILABLE);
+        assert(msg != NULL && strcmp(msg, "HTTP status 503") == 0);
+        cwist_grpc_call_destroy(call);
+        cwist_grpc_client_close(client);
+        pthread_join(tid, NULL);
+    }
+
+    /* 8. Malformed gRPC DATA frame sends RST_STREAM(PROTOCOL_ERROR) (#2006). */
+    {
+        r10_server_ctx ctx;
+        pthread_t tid;
+        uint16_t port = start_r10_server(&ctx, 8, &tid);
+        cwist_grpc_client *client = cwist_grpc_client_connect("127.0.0.1", port, NULL);
+        assert(client != NULL);
+        cwist_grpc_call *call = cwist_grpc_call_start(client, "/test.Test/BadData", NULL, 0, 2000);
+        assert(call != NULL);
+        assert(cwist_grpc_call_finish(call, NULL) == CWIST_GRPC_INTERNAL);
+        cwist_grpc_call_destroy(call);
+        cwist_grpc_client_close(client);
+        pthread_join(tid, NULL);
+        assert(ctx.saw_rst == 1);
+        assert(ctx.rst_code == 0x01); /* PROTOCOL_ERROR */
     }
 }
 

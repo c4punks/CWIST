@@ -1119,6 +1119,62 @@ static void test_decoder_error_statuses(cwist_app *app) {
     }
 }
 
+/* #2004: truncated gRPC message frames at END_STREAM must fail with
+ * INVALID_ARGUMENT rather than reporting clean EOF. */
+static void test_truncated_frame_end_stream(cwist_app *app) {
+    printf("  truncated frame at END_STREAM...\n");
+    /* 1) Partial header (3 bytes) with END_STREAM. */
+    {
+        server_ctx ctx;
+        pthread_t tid;
+        int cfd = start_server(app, &ctx, &tid);
+
+        uint8_t block[4096];
+        size_t blen = build_request_block(block, "/cwist.test.Wire/Live", NULL, 0);
+        fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+        static const uint8_t partial_hdr[3] = {0, 0, 0};
+        fd_send_frame(cfd, 0x00, 0x01, 1, partial_hdr, sizeof(partial_hdr));
+
+        test_frame f;
+        assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 5000) == 0);
+        assert(f.flags & 0x01);
+        assert(frame_payload_contains(&f, "grpc-status"));
+        assert(frame_payload_contains(&f, "3")); /* INVALID_ARGUMENT */
+        assert(frame_payload_contains(&f, "truncated"));
+
+        stop_server(cfd, &ctx, tid);
+    }
+    /* 2) Full header declaring 100 payload bytes, only 50 sent with END_STREAM. */
+    {
+        server_ctx ctx;
+        pthread_t tid;
+        int cfd = start_server(app, &ctx, &tid);
+
+        uint8_t block[4096];
+        size_t blen = build_request_block(block, "/cwist.test.Wire/Live", NULL, 0);
+        fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+        uint8_t partial_msg[55];
+        memset(partial_msg, 'p', sizeof(partial_msg));
+        partial_msg[0] = 0;
+        partial_msg[1] = 0;
+        partial_msg[2] = 0;
+        partial_msg[3] = 0;
+        partial_msg[4] = 100;
+        fd_send_frame(cfd, 0x00, 0x01, 1, partial_msg, sizeof(partial_msg));
+
+        test_frame f;
+        assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 5000) == 0);
+        assert(f.flags & 0x01);
+        assert(frame_payload_contains(&f, "grpc-status"));
+        assert(frame_payload_contains(&f, "3")); /* INVALID_ARGUMENT */
+        assert(frame_payload_contains(&f, "truncated"));
+
+        stop_server(cfd, &ctx, tid);
+    }
+}
+
 /* #1919: cwist_grpc_routes_destroy() must set reg->shutdown and wake active
  * Health/Watch waiters promptly, matching cwist_app_grpc_unregister(). */
 static void test_health_watch_routes_destroy(void) {
@@ -1216,6 +1272,7 @@ int main(void) {
     test_unsupported_encoding(app);
     test_oversized_frame_split_data(app);
     test_decoder_error_statuses(app);
+    test_truncated_frame_end_stream(app);
     test_stream_queue_bound(app);
     test_health_watch_extra_message(app);
     test_unregister_in_flight(app);

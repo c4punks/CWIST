@@ -475,23 +475,20 @@ static int grpc_gzip_inflate_max(const uint8_t *in, size_t in_len, size_t max_ou
     return 0;
 }
 
-static int grpc_gzip_inflate(const uint8_t *in, size_t in_len, uint8_t **out, size_t *out_len) {
-    return grpc_gzip_inflate_max(in, in_len, (size_t)CWIST_HTTP_MAX_BODY_SIZE, out, out_len);
-}
-
 /** @brief Decompress a compressed-flag message according to grpc-encoding.
  *
  * On success the message points at an owned buffer returned in @p owned
  * (caller frees). Returns 0 on success, -1 for an unsupported encoding or
- * corrupt payload, and -2 when the decompressed message exceeds the limit. */
+ * corrupt payload, and -2 when the decompressed message exceeds @p max_out
+ * (capped at CWIST_HTTP_MAX_BODY_SIZE). */
 static int grpc_message_inflate(cwist_http_request *req, cwist_grpc_message *message,
-                                uint8_t **owned) {
+                                size_t max_out, uint8_t **owned) {
     *owned = NULL;
     if (!message->compressed) return 0;
     if (grpc_request_encoding(req) != 1) return -1;
     uint8_t *plain = NULL;
     size_t plain_len = 0;
-    int rc = grpc_gzip_inflate(message->data, message->len, &plain, &plain_len);
+    int rc = grpc_gzip_inflate_max(message->data, message->len, max_out, &plain, &plain_len);
     if (rc != 0) return rc;
     message->data = plain;
     message->len = plain_len;
@@ -641,7 +638,8 @@ static void grpc_dispatch_unary_route(cwist_http_request *req, cwist_http_respon
         return;
     }
     uint8_t *inflated = NULL;
-    int inflate_rc = grpc_message_inflate(req, &message, &inflated);
+    int inflate_rc = grpc_message_inflate(req, &message, (size_t)CWIST_HTTP_MAX_BODY_SIZE,
+                                          &inflated);
     if (inflate_rc != 0) {
         if (inflate_rc == -2)
             cwist_grpc_set_error(res, CWIST_GRPC_RESOURCE_EXHAUSTED,
@@ -826,8 +824,10 @@ static void grpc_dispatch_stream_route(cwist_http_request *req, cwist_http_respo
         }
         memset(owned, 0, count * sizeof(*owned));
         for (size_t i = 0; i < count; i++) {
-            int inflate_rc = grpc_message_inflate(req, &messages[i], &owned[i]);
-            if (inflate_rc == 0 && messages[i].len > CWIST_HTTP_MAX_BODY_SIZE - decoded_bytes)
+            if (!messages[i].compressed) continue;
+            size_t budget = (size_t)CWIST_HTTP_MAX_BODY_SIZE - decoded_bytes;
+            int inflate_rc = grpc_message_inflate(req, &messages[i], budget, &owned[i]);
+            if (inflate_rc == 0 && messages[i].len > budget)
                 inflate_rc = -2;
             if (inflate_rc == 0) decoded_bytes += messages[i].len;
             if (inflate_rc != 0) {
@@ -1850,7 +1850,7 @@ static int grpc_register_route_internal(cwist_app *app, const char *service, con
         existing->handler = unary_handler;
         existing->stream_handler = stream_handler;
         existing->user_ctx = user_ctx;
-        existing->release = release;
+        if (release) existing->release = release;
         rc = 0;
         goto out;
     }
@@ -2863,9 +2863,18 @@ static int grpc_h2_on_data(void *conn_ctx, void *stream_ctx, const unsigned char
     }
     if (end_stream) {
         pthread_mutex_lock(&session->mu);
-        session->eof = 1;
-        pthread_cond_broadcast(&session->cond);
+        int truncated = (session->decoder.header_len != 0 || session->decoder.payload_len != 0);
+        if (truncated) {
+            session->decode_failed = 1;
+        } else {
+            session->eof = 1;
+            pthread_cond_broadcast(&session->cond);
+        }
         pthread_mutex_unlock(&session->mu);
+        if (truncated) {
+            grpc_session_fail(session, CWIST_GRPC_INVALID_ARGUMENT,
+                              "truncated gRPC message frame");
+        }
     }
     return 0;
 }
