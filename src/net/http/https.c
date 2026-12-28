@@ -649,23 +649,23 @@ void https_pool_destroy(void) {
  * Linux, kqueue on macOS and the BSDs) and resubmits a connection to the
  * pool when bytes arrive, so an idle connection costs memory, not a thread.
  *
- * An HTTP/2 session whose open streams are all live SSE streams parks too.
- * Its entry also watches the wake descriptor of the session's async queue, so
- * the next event resumes the session like client bytes do.
+ * An HTTP/2 session also parks while its open streams are live SSE streams or
+ * wait for the rest of their request, and in the middle of a frame.  Its entry
+ * then also watches the wake descriptor of the session's async queue, so the
+ * next event resumes the session like client bytes do.
  *
- * Entries are kept in FIFO lists by the magnitude of their wait (powers of
- * two), so each list is nearly ordered by deadline and expiry only looks at
- * the head: an entry expires at the latest after twice its wait.  HTTP/1.1
- * entries are closed on expiry, exactly as the blocking header read closed
- * them.  HTTP/2 entries are resubmitted with park_expired set so the session
- * sends GOAWAY and keeps its grace window, as before.
+ * Entries are kept in FIFO lists by the length of their wait, so each list is
+ * nearly ordered by deadline and expiry only looks at the head (see
+ * cwist_https_park_list() for how late an entry can be).  HTTP/1.1 entries are
+ * closed on expiry, exactly as the blocking header read closed them.  HTTP/2
+ * entries are resubmitted with park_expired set, and the session acts on the
+ * deadline that passed: it sends GOAWAY and keeps its grace window, resets a
+ * stalled request, or closes.
  *
- * Parking is disabled under full GC: its allocations are owned per thread,
- * and a parked HTTP/2 session would move between threads with them.
+ * Under full GC allocations are owned per thread, so everything a parked
+ * connection holds is disowned first (https_park_enabled()).
  * ------------------------------------------------------------------------- */
 #if defined(__linux__) || defined(HTTPS_PARK_KQUEUE)
-#define HTTPS_PARK_LISTS 32
-
 typedef struct https_parked {
     cwist_https_connection *conn;
     uint64_t deadline_ms;
@@ -743,7 +743,7 @@ static struct {
      * running again under the thread being joined. */
     bool closed;
     pid_t owner;
-    https_parked_t *head[HTTPS_PARK_LISTS], *tail[HTTPS_PARK_LISTS];
+    https_parked_t *head[CWIST_HTTPS_PARK_LISTS], *tail[CWIST_HTTPS_PARK_LISTS];
     /* Entries no longer watched. The events the park thread holds may name
      * an entry twice (its two descriptors), so it frees them after those. */
     https_parked_t *retired;
@@ -775,21 +775,29 @@ static void park_remove_locked(https_parked_t *p) {
 /**
  * @brief Hand a parked connection back to the worker pool.
  * @param conn Connection to resubmit.
- * @param expired True when the park idle deadline passed; HTTP/2 sessions use
- *        this to send GOAWAY instead of serving the wakeup read.
+ * @param expired True when the park deadline passed; HTTP/2 sessions then act
+ *        on that deadline instead of serving the wakeup read.
  */
 static void park_resubmit(cwist_https_connection *conn, bool expired) {
     conn->park_expired = expired;
     https_pool_submit_conn(conn, conn->pool_ctx, conn->pool_handler, conn->pool_user_ctx);
 }
 
-/** @brief Remove an entry that is past its deadline; NULL when none is. */
-static cwist_https_connection *park_take_expired(uint64_t now, cwist_https_park_class *cls) {
+/**
+ * @brief Remove an entry that is past its deadline; NULL when none is.
+ * @param list First list to look at; updated, so that one sweep looks at each
+ *        list once.
+ */
+static cwist_https_connection *park_take_expired(uint64_t now, int *list,
+                                                 cwist_https_park_class *cls) {
     cwist_https_connection *conn = NULL;
     pthread_mutex_lock(&g_park.lock);
-    for (int list = 0; list < HTTPS_PARK_LISTS && !conn; list++) {
-        https_parked_t *p = g_park.head[list];
-        if (!p || p->deadline_ms > now) continue;
+    while (*list < CWIST_HTTPS_PARK_LISTS && !conn) {
+        https_parked_t *p = g_park.head[*list];
+        if (!p || p->deadline_ms > now) {
+            (*list)++;
+            continue;
+        }
         conn = p->conn;
         *cls = p->cls;
         park_remove_locked(p);
@@ -845,7 +853,8 @@ static void *https_park_thread(void *arg) {
         uint64_t now = cwist_https_now_ms();
         cwist_https_connection *conn;
         cwist_https_park_class cls;
-        while ((conn = park_take_expired(now, &cls)) != NULL) {
+        int list = 0;
+        while ((conn = park_take_expired(now, &list, &cls)) != NULL) {
             if (cls == CWIST_HTTPS_PARK_HTTP1)
                 https_park_teardown(conn);
             else
@@ -941,7 +950,7 @@ static bool https_park_add(cwist_https_connection *conn, uint64_t idle_ms,
     p->cls = cls == CWIST_HTTPS_PARK_HTTP2 ? CWIST_HTTPS_PARK_HTTP2 : CWIST_HTTPS_PARK_HTTP1;
     p->wake_fd = wake_fd;
     p->deadline_ms = cwist_https_now_ms() + idle_ms;
-    while (p->list < HTTPS_PARK_LISTS - 1 && (idle_ms >> (p->list + 1)) != 0) p->list++;
+    p->list = cwist_https_park_list(idle_ms);
 
     pthread_mutex_lock(&g_park.lock);
     if (!https_park_start_locked()) {
@@ -993,10 +1002,11 @@ static void https_park_stop(void) {
     pthread_join(g_park.thread, NULL);
     close(g_park.poll_fd);
     g_park.poll_fd = -1;
-    for (int list = 0; list < HTTPS_PARK_LISTS; list++) {
+    for (int list = 0; list < CWIST_HTTPS_PARK_LISTS; list++) {
         for (https_parked_t *p = g_park.head[list]; p; p = p->next) {
-            /* Open streams keep the grace window that a session on a worker
-             * gets. Without a graceful stop the pool does not take it. */
+            /* Open streams and unfinished input keep the grace window that a
+             * session on a worker gets. Without a graceful stop the pool does
+             * not take it. */
             if (p->wake_fd >= 0)
                 park_resubmit(p->conn, false);
             else

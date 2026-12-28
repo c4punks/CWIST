@@ -125,7 +125,8 @@
 #define H2_RX_LINGER_MS 2u
 /* A session that comes back for new input may have waited for a thread past a
  * deadline that its client met. It reads that input first, for at most this
- * long. */
+ * long from the start of the first such turn: handing the thread on does not
+ * start the time again. */
 #define H2_RESUME_GRACE_MS 1000u
 /* Control and no-progress frames (CVE-2019-9515, CVE-2019-9518): SETTINGS,
  * WINDOW_UPDATE, PRIORITY and empty DATA without END_STREAM share one
@@ -1152,6 +1153,9 @@ typedef struct h2_conn {
     _Atomic uint64_t last_activity;
     /* Deadline for a header block that continues in CONTINUATION frames. */
     uint64_t cont_deadline_ms;
+    /* How long input still goes before a deadline of a request that passed
+     * (H2_RESUME_GRACE_MS); 0 while none did. */
+    uint64_t overdue_until_ms;
     /* Input that arrived only in part: the client preface, a frame header or a
      * frame payload. It stays here until the rest arrives, so the session can
      * leave its thread in the middle of a frame (h2_rx_fill). */
@@ -5942,10 +5946,15 @@ static bool h2_rx_linger(const h2_conn *hc) {
  *        its socket: the async queue's, when an event of an SSE stream or a
  *        handler still running (for a stream the peer reset, or feeding an
  *        SSE stream) can use the queue.
- * @return Wake descriptor, or -1 when only the socket can resume the session.
+ *
+ * With a descriptor the session also goes back to a thread when a graceful
+ * shutdown stops the park set, and keeps its grace window there. So a session
+ * in the middle of a frame or a header block has one too, before its stream is
+ * open. An idle session has none: it gets GOAWAY and is closed at once.
+ * @return Wake descriptor, or -1 for an idle session.
  */
 static int h2_park_wake_fd(h2_conn *hc) {
-    if (!hc->streams && h2_jobs_quiet(hc)) return -1;
+    if (!hc->streams && !h2_input_open(hc) && h2_jobs_quiet(hc)) return -1;
     return cwist_h2_async_queue_fd(hc->async_q);
 }
 
@@ -6032,8 +6041,11 @@ static int h2_session_start(h2_session *st) {
         if (now >= hc->rx_deadline_ms) return -1;
         uint64_t wait_until = hc->rx_deadline_ms;
         if (cwist_https_conn_idle(conn)) {
+            /* As in h2_park_wake_fd(): a part of the preface keeps the grace
+             * window at a shutdown, a client that sent nothing is idle. */
+            int wake_fd = hc->rx_head_len > 0 ? cwist_h2_async_queue_fd(hc->async_q) : -1;
             h2_session_disown(st);
-            if (cwist_https_park_session(conn, wait_until - now, -1)) return 0;
+            if (cwist_https_park_session(conn, wait_until - now, wake_fd)) return 0;
             if (conn->pool_handler && h2_yield_us() > 0) {
                 /* Not parked (CWIST_HTTPS_PARK=0): after each wait make room
                  * for connections that wait for a pool thread. */
@@ -6251,7 +6263,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
     uint64_t goaway_grace_end = st->goaway_grace_end;
     bool park_expired = resumed && conn->park_expired;
     conn->park_expired = false;
-    /* The session came back because of input or an event. */
+    /* The session came back because of input or an event, or it handed its
+     * thread on before. */
     uint64_t resume_grace_end = resumed && !park_expired ? h2_now_ms() + H2_RESUME_GRACE_MS : 0;
     if (park_expired && !sent_goaway && !hc->rx_deadline_ms &&
         h2_now_ms() - hc->last_activity >= (uint64_t)h2_idle_timeout_ms()) {
@@ -6342,12 +6355,18 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
-            } else if (due && now >= due && !(now < resume_grace_end && h2_input_ready(hc))) {
-                if (h2_expire_stalled_streams(hc, now) != 0) {
+            } else if (!due || now < due) {
+                hc->overdue_until_ms = 0;
+            } else {
+                /* Set once: a later turn must not move it. */
+                if (!hc->overdue_until_ms)
+                    hc->overdue_until_ms = resume_grace_end > now ? resume_grace_end : now;
+                bool input_first = now < hc->overdue_until_ms && h2_input_ready(hc);
+                if (!input_first && h2_expire_stalled_streams(hc, now) != 0) {
                     connected = false;
                     break;
                 }
-                if (hc->cont_deadline_ms && now >= hc->cont_deadline_ms) {
+                if (!input_first && hc->cont_deadline_ms && now >= hc->cont_deadline_ms) {
                     CWIST_LOG_WARN("[h2] header block not completed in %llu ms",
                                    (unsigned long long)h2_stream_timeout_ms());
                     h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_PROTOCOL_ERROR);

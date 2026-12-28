@@ -38,6 +38,7 @@
 #include <openssl/ssl.h>
 #include <cwist/core/mem/gc.h>
 #include <cwist/net/http/https.h>
+#include <cwist/sys/app/shutdown.h>
 #include "../src/net/http/async_internal.h"
 
 /* Descriptor of the connection under test. It names no open file: every call
@@ -131,6 +132,7 @@ static struct {
     bool park_off;    /* as with CWIST_HTTPS_PARK=0 */
     uint64_t stop_ms;  /* the process begins to shut down; 0 = it does not */
     uint64_t queue_ms; /* a resumed session waits this long for a thread */
+    uint64_t read_ms;  /* each read takes this long */
     bool own_threads; /* serve every turn on a new thread, which then exits */
     _Atomic unsigned taken;     /* pieces of input that the session read */
     unsigned handler_after;     /* the handler ends once it read this many */
@@ -146,6 +148,7 @@ static struct {
     bool parked;
     bool requeued;
     uint64_t park_end_ms;
+    int park_wake_fd;
     uint32_t srtt_us; /* the estimate of the session, last seen in poll() */
 } net;
 
@@ -252,6 +255,7 @@ static ssize_t fake_read(int fd, void *buf, size_t len) {
 static ssize_t fake_recv(int fd, void *buf, size_t len, int flags) {
     CHECK(fd == FAKE_FD);
     (void)flags;
+    if (net.read_ms) atomic_fetch_add(&net.now_ms, net.read_ms);
     return fake_read(fd, buf, len);
 }
 
@@ -305,6 +309,12 @@ static int fake_setsockopt(int fd, int level, int name, const void *val, socklen
     return 0;
 }
 
+/* The shutdown begins. It makes a descriptor readable that the session polls. */
+static void net_stop(void) {
+    net.stop_ms = 0;
+    cwist_shutdown_request();
+}
+
 /* Handlers of the connection that still run on their (real) thread. */
 static bool handlers_run(void) {
     h2_session *st = (h2_session *)net.conn.proto_state;
@@ -316,31 +326,37 @@ static bool handlers_run(void) {
     return run;
 }
 
-/* The clock moves only here and while the connection is parked. A handler
- * takes no time on it. */
+/* The clock moves here, while the connection is parked, and with net.read_ms. A
+ * handler takes no time on it, however long it really runs: the clock stands
+ * still until its response is in the queue of the session. */
 static int fake_poll(struct pollfd *fds, nfds_t n, int timeout_ms) {
     uint64_t end = now_ms() + (uint64_t)timeout_ms;
     CHECK(timeout_ms >= 0);
     if (net.conn.proto_state) net.srtt_us = ((h2_session *)net.conn.proto_state)->hc.fc.srtt_us;
     for (;;) {
         int ready = 0;
+        /* Read before the descriptors. A handler queues its response before it
+         * counts as done, so if none runs here, poll() below sees them all. */
+        bool running = n > 1 && handlers_run();
         for (nfds_t i = 0; i < n; i++) {
             fds[i].revents = 0;
             if (fds[i].fd == FAKE_FD) {
                 if (input_ready()) fds[i].revents |= fds[i].events & POLLIN;
                 fds[i].revents |= fds[i].events & POLLOUT;
             } else {
-                int wait = i > 0 && now_ms() < end && !input_ready() && handlers_run() ? 10 : 0;
+                int wait = i > 0 && now_ms() < end && !input_ready() && running ? 10 : 0;
                 CHECK(poll(&fds[i], 1, wait) >= 0);
             }
             if (fds[i].revents) ready++;
         }
         if (ready || now_ms() >= end) return ready;
-        if (n > 1 && handlers_run()) continue;
+        if (running) continue;
         uint64_t next = input_next_ms() < end ? input_next_ms() : end;
+        bool stop = net.stop_ms && net.stop_ms <= next;
+        if (stop) next = net.stop_ms;
         net.held_ms += next - now_ms();
         atomic_store(&net.now_ms, next);
-        if (net.stop_ms && next >= net.stop_ms) atomic_store(&g_cwist_running, 0);
+        if (stop) net_stop();
     }
 }
 
@@ -364,9 +380,10 @@ static bool fake_conn_idle(cwist_https_connection *conn) {
 
 static bool fake_park_session(cwist_https_connection *conn, uint64_t wait_ms, int wake_fd) {
     CHECK(conn == &net.conn && conn->proto_state != NULL);
-    (void)wake_fd;
-    if (!conn->pool_handler || net.park_off) return false;
+    /* The park set takes nothing during a shutdown. */
+    if (!conn->pool_handler || net.park_off || !atomic_load(&g_cwist_running)) return false;
     net.parked = true;
+    net.park_wake_fd = wake_fd;
     net.parks++;
     net.park_end_ms = now_ms() + wait_ms;
     return true;
@@ -400,6 +417,14 @@ static void *net_turn(void *result) {
     return NULL;
 }
 
+/* An event for the parked session, also from a handler that still runs. */
+static bool park_woken(void) {
+    if (net.park_wake_fd < 0) return false;
+    while (handlers_run()) usleep(100);
+    struct pollfd pfd = {.fd = net.park_wake_fd, .events = POLLIN};
+    return poll(&pfd, 1, 0) > 0;
+}
+
 /* Serve the connection until it ends, as the pool threads and the park thread
  * do together. Returns the result of the last turn. */
 static int net_serve(void) {
@@ -419,11 +444,24 @@ static int net_serve(void) {
             return result;
         }
         bool expired = false;
-        while (!input_ready() && handlers_run()) usleep(1000);
-        if (!input_ready()) {
+        if (!input_ready() && !park_woken()) {
             uint64_t next = input_next_ms();
             expired = next > net.park_end_ms;
-            atomic_store(&net.now_ms, expired ? net.park_end_ms : next);
+            if (expired) next = net.park_end_ms;
+            if (net.stop_ms && net.stop_ms <= next) {
+                /* As https_park_stop(): only a session with a wake descriptor
+                 * goes back to a thread. */
+                atomic_store(&net.now_ms, net.stop_ms);
+                net_stop();
+                expired = false;
+                if (net.park_wake_fd < 0) {
+                    net.conn.proto_state_free(net.conn.proto_state);
+                    net.conn.proto_state = NULL;
+                    return 0;
+                }
+            } else {
+                atomic_store(&net.now_ms, next);
+            }
         }
         atomic_fetch_add(&net.now_ms, net.queue_ms);
         net.conn.park_expired = expired;
@@ -781,6 +819,60 @@ static void test_parked_requests_keep_their_deadlines(void) {
     CHECK(sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 3) == start + 70 * SECOND);
 }
 
+/* Input that is always there and a pool that is always busy: the session hands
+ * its thread on after each frame. That must not move the deadline of a request
+ * again and again, but what came for the request in time still counts. */
+static void test_handoffs_do_not_move_a_deadline(void) {
+    enum { FRAMES = 5000, FRAME_MS = 2 };
+    static unsigned char wire[FRAMES * (CWIST_HTTP2_FRAME_HEADER_SIZE + 1)];
+    for (int in_time = 0; in_time < 2; in_time++) {
+        size_t len = 0;
+        for (unsigned i = 0; i < FRAMES; i++) {
+            /* The frame for the first request comes after 400 ms of others. */
+            bool first = in_time && i == 200;
+            len += frame_put(wire + len, CWIST_HTTP2_FRAME_DATA,
+                             first ? CWIST_HTTP2_FLAG_END_STREAM : 0, first ? 1 : 3, "x", 1);
+        }
+        uint64_t start = net_start();
+        for (uint32_t id = 1; id <= 3; id += 2)
+            client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, id,
+                         post_block, sizeof(post_block));
+        uint64_t due = start + STREAM_MS;
+        client_frame(start + 30 * SECOND, CWIST_HTTP2_FRAME_DATA, 0, 3, "x", 1);
+        client_sends(due - 100, wire, len);
+        net.eof_ms = due + 2 * FRAMES * FRAME_MS;
+        net.pool_waits = true;
+        net.read_ms = FRAME_MS / 2;
+        CHECK(net_serve() == 0);
+        CHECK(net.yields >= FRAMES / 4);
+        uint64_t reset = sent_at(CWIST_HTTP2_FRAME_RST_STREAM, 1);
+        if (in_time) {
+            CHECK(reset == 0);
+            CHECK(g_requests == 1 && g_request_body == 1);
+        } else {
+            printf("  reset %lld ms after the deadline\n", (long long)(reset - due));
+            CHECK(reset >= due && reset <= due + H2_RESUME_GRACE_MS + 10 * FRAME_MS);
+            CHECK(g_requests == 0);
+        }
+    }
+}
+
+/* The park set looks only at the head of each list. An entry can wait there
+ * behind the others of its list, whose waits must therefore be similar. */
+static void test_park_lists_hold_similar_waits(void) {
+    int last = 0;
+    uint64_t shortest = 0;
+    for (uint64_t wait = 0; wait <= 2 * IDLE_MS; wait++) {
+        int list = cwist_https_park_list(wait);
+        CHECK(list == last || list == last + 1);
+        if (list != last) shortest = wait;
+        last = list;
+        CHECK(wait - shortest <= shortest / 16);
+    }
+    CHECK(cwist_https_park_list(INT32_MAX) < CWIST_HTTPS_PARK_LISTS - 1);
+    CHECK(cwist_https_park_list(UINT64_MAX) == CWIST_HTTPS_PARK_LISTS - 1);
+}
+
 /* The rest of the session goes on while a frame is incomplete: here the handler
  * of the first request ends when half of the next one was read. */
 static void test_unfinished_frame_does_not_hold_back_responses(void) {
@@ -885,23 +977,22 @@ static void test_shutdown_during_a_frame(void) {
         g_cwist_drain_timeout_sec = long_drain ? 60 : 20;
         uint64_t start = net_start();
         net.park_off = true; /* as while the pool stops */
-        net.stop_ms = start + 50 * SECOND;
+        uint64_t stop = net.stop_ms = start + 50 * SECOND;
         client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
                      sizeof(post_block));
         client_sends(start, head, sizeof(head));
         for (uint64_t i = 1; i <= 16; i++)
             client_sends(start + i * 5 * SECOND, body, sizeof(body) / 16);
         CHECK(net_serve() == 0);
-        uint64_t goaway = sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0);
-        CHECK(goaway >= net.stop_ms && goaway <= net.stop_ms + SECOND);
+        CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == stop);
         if (long_drain) {
             CHECK(g_requests == 1 && g_request_body == sizeof(body));
             CHECK(sent_at(CWIST_HTTP2_FRAME_HEADERS, 1) == start + 80 * SECOND);
         } else {
             CHECK(g_requests == 0);
-            CHECK(now_ms() == goaway + GRACE_MS + 20 * SECOND);
+            CHECK(now_ms() == stop + GRACE_MS + 20 * SECOND);
         }
-        atomic_store(&g_cwist_running, 1);
+        cwist_shutdown_reset();
     }
     g_cwist_drain_timeout_sec = drain;
 }
@@ -912,7 +1003,7 @@ static void test_shutdown_before_the_preface(void) {
     net_reset();
     uint64_t start = now_ms();
     client_sends(start, client_preface, 10);
-    atomic_store(&g_cwist_running, 0);
+    cwist_shutdown_request();
     net.park_off = true; /* the park set is closed during a shutdown */
     CHECK(net_serve() == -1);
     CHECK(now_ms() == start + GRACE_MS);
@@ -929,16 +1020,78 @@ static void test_shutdown_before_the_preface(void) {
     CHECK(sent_at(CWIST_HTTP2_FRAME_GOAWAY, 0) == start + SECOND);
 
     /* The pool ends a parked session. */
-    atomic_store(&g_cwist_running, 1);
+    cwist_shutdown_reset();
     net_reset();
     client_sends(now_ms(), client_preface, 10);
     CHECK(cwist_http2_serve_connection(&net.conn, NULL, net_handler).error.err_i16 == 0);
     CHECK(net.parked && net.conn.proto_state != NULL);
-    atomic_store(&g_cwist_running, 0);
+    cwist_shutdown_request();
     net.conn.proto_state_free(net.conn.proto_state);
     net.conn.proto_state = NULL;
     CHECK(net.sent_count == 0);
-    atomic_store(&g_cwist_running, 1);
+    cwist_shutdown_reset();
+}
+
+/* A shutdown treats a client in the middle of its input alike, whether its
+ * session is parked or on a thread: it keeps the grace window. */
+static void test_shutdown_of_a_parked_session(void) {
+    enum { IDLE, HEADER_BLOCK, FRAME, PREFACE, CASES };
+    unsigned char frame[64];
+    size_t len = frame_put(frame, CWIST_HTTP2_FRAME_HEADERS,
+                           CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 1, get_block,
+                           sizeof(get_block));
+    for (int what = IDLE; what < CASES; what++) {
+        for (int rest = 0; rest < 2; rest++) {
+            static sent_frame parked[32];
+            size_t parked_count = 0;
+            uint64_t end[2];
+            for (int on_thread = 0; on_thread < 2; on_thread++) {
+                net_reset();
+                g_requests = 0;
+                uint64_t start = now_ms(), stop = start + 10 * SECOND, later = stop + SECOND;
+                net.park_off = on_thread;
+                net.stop_ms = stop;
+                if (what != PREFACE) client_starts(start);
+                if (what == HEADER_BLOCK) {
+                    client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_STREAM, 1,
+                                 get_block, 2);
+                    if (rest)
+                        client_frame(later, CWIST_HTTP2_FRAME_CONTINUATION,
+                                     CWIST_HTTP2_FLAG_END_HEADERS, 1, get_block + 2,
+                                     sizeof(get_block) - 2);
+                } else if (what == FRAME) {
+                    client_sends(start, frame, 12);
+                    if (rest) client_sends(later, frame + 12, len - 12);
+                } else if (what == PREFACE) {
+                    client_sends(start, client_preface, 10);
+                    if (rest)
+                        client_sends(later, client_preface + 10,
+                                     CWIST_HTTP2_CONNECTION_PREFACE_LEN - 10);
+                }
+                net_serve();
+                cwist_shutdown_reset();
+                end[on_thread] = now_ms() - stop;
+                /* No request was announced, so none may be served. */
+                CHECK(g_requests == 0);
+                for (size_t i = 0; i < net.sent_count; i++) net.sent[i].at_ms -= start;
+                CHECK(net.sent_count <= 32);
+                if (!on_thread) {
+                    parked_count = net.sent_count;
+                    memcpy(parked, net.sent, parked_count * sizeof(parked[0]));
+                } else {
+                    CHECK(net.sent_count == parked_count);
+                    for (size_t i = 0; i < parked_count; i++) {
+                        const sent_frame *x = &parked[i], *y = &net.sent[i];
+                        CHECK(x->at_ms == y->at_ms && x->type == y->type && x->flags == y->flags);
+                        CHECK(x->stream_id == y->stream_id && x->len == y->len);
+                    }
+                }
+            }
+            /* An idle session is told and closed at once when it is parked. */
+            CHECK(end[0] == (what == IDLE ? 0 : end[1]));
+            CHECK(end[1] == GRACE_MS + (what == PREFACE && rest ? SECOND : 0));
+        }
+    }
 }
 
 /* --- Handler jobs of a connection that closes --- */
@@ -1068,12 +1221,15 @@ static const struct {
     {"frame_deadline", test_unfinished_frame_has_a_deadline},
     {"slow_uploads", test_slow_uploads_complete},
     {"request_deadlines", test_parked_requests_keep_their_deadlines},
+    {"handoffs", test_handoffs_do_not_move_a_deadline},
+    {"park_lists", test_park_lists_hold_similar_waits},
     {"responses_go_on", test_unfinished_frame_does_not_hold_back_responses},
     {"fast_upload", test_fast_upload_is_not_parked_per_frame},
     {"quiet_upload", test_quiet_upload_gets_no_pings},
     {"yield", test_unfinished_frame_yields_without_parking},
     {"frame_shutdown", test_shutdown_during_a_frame},
     {"preface_shutdown", test_shutdown_before_the_preface},
+    {"parked_shutdown", test_shutdown_of_a_parked_session},
 };
 
 /* With an argument, run only the test of that name. */
