@@ -6,7 +6,7 @@
 
 use crate::event_loop::EventLoop;
 use crate::http::{ParsedRequest, Request, Response};
-use crate::support::{catch_leak, check, cstr, take_sstring, CBuf, CStrArray};
+use crate::support::{catch_leak, check, cstr, take_sstring, timeout_ms, CBuf, CStrArray};
 use crate::{App, Error};
 use cwist_sys as sys;
 use std::ffi::{c_void, CStr, CString};
@@ -542,8 +542,9 @@ impl GraphqlWs {
     ///
     /// `initial` holds bytes already read past the upgrade request.
     /// `init_timeout` is how long the client has to send `connection_init`
-    /// before the connection is closed with 4408: `None` is the default
-    /// (5 seconds), a zero duration disables the timer.
+    /// before the connection is closed with 4408. `None` selects the
+    /// 5 s default, zero disables the timer and positive durations round
+    /// up to whole milliseconds.
     pub fn attach(
         self: &Arc<Self>,
         conn: impl Into<OwnedFd>,
@@ -588,7 +589,7 @@ impl GraphqlWs {
                         reactor.0,
                         initial_ptr,
                         initial.len(),
-                        u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+                        timeout_ms(timeout, u64::MAX),
                     ),
                 }
             }

@@ -389,9 +389,10 @@ impl crate::App {
 ///
 /// The client is the socket peer; forwarded headers are ignored. A
 /// rejected request gets 429 with `Retry-After`. When Redis cannot be
-/// reached within `timeout` (at most 60 s), requests are rejected if
-/// `fail_closed` is set and let through otherwise. `key_prefix` defaults
-/// to `"cwist:rl:"`.
+/// reached within `timeout`, requests are rejected if `fail_closed` is set
+/// and let through otherwise. Positive timeouts round up to whole
+/// milliseconds (at most 60 s) and zero selects the 50 ms default.
+/// `key_prefix` defaults to `"cwist:rl:"`.
 ///
 /// CWIST keeps the configuration, including the pool, for the rest of the
 /// process, which is why the pool is `'static` (for example
@@ -411,7 +412,7 @@ pub fn rate_limit_ip_redis(
         pool: pool.as_ptr(),
         requests_per_minute: i32::try_from(requests_per_minute).unwrap_or(i32::MAX),
         key_prefix: crate::support::opt_ptr(&prefix),
-        timeout_ms: u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX),
+        timeout_ms: crate::support::timeout_ms(timeout, u32::MAX),
         fail_closed,
     };
     // SAFETY: the configuration is read for the call (CWIST copies the
