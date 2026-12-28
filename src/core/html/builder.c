@@ -347,8 +347,10 @@ static bool html_has_tag(const cwist_html_element_t *el) {
  *        nothing, '<' when it starts with a tag.
  */
 static char html_first_char(const cwist_html_element_t *el, int depth) {
-    if (el->inner_text && el->inner_text->data && *el->inner_text->data)
-        return *el->inner_text->data;
+    if (el->inner_text && el->inner_text->data) {
+        char first = *el->inner_text->data;
+        if (first != '\0') return first;
+    }
     if (depth > CWIST_HTML_MAX_DEPTH || !el->children) return 0;
     for (int i = 0; i < el->child_count; i++) {
         if (html_has_tag(el->children[i])) return '<';
