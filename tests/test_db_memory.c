@@ -2,8 +2,10 @@
 /* cwist_db_open_memory / cwist_db_serialize: blob-backed databases. */
 #include <cwist/core/db/sql.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cjson/cJSON.h>
 #include <assert.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -26,6 +28,72 @@ static void assert_names(cwist_db *db, const char *expected_csv) {
     assert(strcmp(csv, expected_csv) == 0);
     cwist_free(csv);
     cJSON_Delete(result);
+}
+
+typedef struct {
+    void *blob;
+    size_t blob_len;
+} db_serialize_thread_arg;
+
+static void *serialize_db_worker(void *raw) {
+    db_serialize_thread_arg *arg = (db_serialize_thread_arg *)raw;
+    cwist_db *src = NULL;
+    assert(cwist_db_open(&src, ":memory:").error.err_i16 == 0);
+    assert(
+        cwist_db_exec(src, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);").error.err_i16 ==
+        0);
+    assert(cwist_db_exec(src, "INSERT INTO t (name) VALUES ('worker');").error.err_i16 == 0);
+
+    size_t before = cwist_gc_scope_pending_count();
+    assert(cwist_db_serialize(src, &arg->blob, &arg->blob_len).error.err_i16 == 0);
+    assert(arg->blob != NULL && arg->blob_len > 0);
+    assert(cwist_gc_scope_pending_count() == before);
+
+    cwist_db_close(src);
+    return NULL;
+}
+
+static void test_db_serialize_full_gc_disown(void) {
+    /* Enables global full-GC mode for the rest of this process; must run last. */
+    cwist_full_gc(true);
+    assert(cwist_full_gc_enabled());
+
+    cwist_db *src = NULL;
+    assert(cwist_db_open(&src, ":memory:").error.err_i16 == 0);
+    assert(
+        cwist_db_exec(src, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);").error.err_i16 ==
+        0);
+    assert(cwist_db_exec(src, "INSERT INTO t (name) VALUES ('alpha'), ('beta');").error.err_i16 ==
+           0);
+
+    size_t pending_before = cwist_gc_scope_pending_count();
+    void *blob = NULL;
+    size_t blob_len = 0;
+    assert(cwist_db_serialize(src, &blob, &blob_len).error.err_i16 == 0);
+    assert(blob != NULL && blob_len > 0);
+    assert(cwist_gc_scope_pending_count() == pending_before);
+    cwist_db_close(src);
+
+    /* Explicit scope flush must not reap the caller-owned image. */
+    cwist_gc_scope_flush(); /* cwist-ack: cwist_gc_scope_flush */
+    cwist_db *dst = NULL;
+    assert(cwist_db_open_memory(&dst, blob, blob_len, 1).error.err_i16 == 0);
+    assert_names(dst, "alpha,beta");
+    cwist_db_close(dst);
+    cwist_free(blob);
+
+    /* Cross-thread handoff: worker exits cleanly before main consumes the image. */
+    db_serialize_thread_arg arg = {.blob = NULL, .blob_len = 0};
+    pthread_t worker;
+    assert(pthread_create(&worker, NULL, serialize_db_worker, &arg) == 0);
+    assert(pthread_join(worker, NULL) == 0);
+
+    cwist_db *cross = NULL;
+    assert(cwist_db_open_memory(&cross, arg.blob, arg.blob_len, 1).error.err_i16 == 0);
+    assert_names(cross, "worker");
+    cwist_db_close(cross);
+    cwist_free(arg.blob);
+    cwist_full_gc(false);
 }
 
 int main(void) {
@@ -86,6 +154,7 @@ int main(void) {
 
     cwist_free(blob);
     cwist_free(blob2);
+    test_db_serialize_full_gc_disown();
     printf("test_db_memory: OK\n");
     return 0;
 }
