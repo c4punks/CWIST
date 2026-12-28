@@ -21,6 +21,9 @@
 #include <unistd.h>
 
 #define DEADLINE_MS 2500
+/* The largest flight is 16442 bytes and must fit in the client's send buffer,
+ * because nothing reads until the server starts. macOS defaults to 8192. */
+#define MIN_SNDBUF 32768
 static const unsigned char flight[] =
     "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
     /* Empty SETTINGS; END_HEADERS|END_STREAM HEADERS on streams 1 and 3.
@@ -230,6 +233,19 @@ static int run_case(const char *name, const unsigned char *payload, size_t len, 
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fd) != 0) {
         perror("socketpair");
         goto done;
+    }
+    int sndbuf = 0;
+    socklen_t sndbuf_len = sizeof(sndbuf);
+    if (getsockopt(fd[0], SOL_SOCKET, SO_SNDBUF, &sndbuf, &sndbuf_len) != 0) {
+        perror("getsockopt SO_SNDBUF");
+        goto done;
+    }
+    if (sndbuf < MIN_SNDBUF) {
+        sndbuf = MIN_SNDBUF;
+        if (setsockopt(fd[0], SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf)) != 0) {
+            perror("setsockopt SO_SNDBUF");
+            goto done;
+        }
     }
     for (int i = 0; i < 2; ++i) {
         int flags = fcntl(fd[i], F_GETFL, 0);
