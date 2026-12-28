@@ -2814,7 +2814,11 @@ cwist_error_t cwist_app_use_http3(cwist_app *app, bool enabled) {
     err = cwist_app_build_http3_context(app, app->cert_path, app->key_path, app->use_https3,
                                         enabled, &next);
     if (!cwist_error_is_ok(&err)) return err;
-    cwist_app_apply_pqc_to_http3_ctx(app, next);
+    if (cwist_app_apply_pqc_to_http3_ctx(app, next) != 0) {
+        cwist_http3_destroy_context(next);
+        err.error.err_i16 = CWIST_FAILURE;
+        return err;
+    }
     cwist_app_replace_http3_context(app, next);
     app->use_http3 = enabled;
     return err;
@@ -7077,7 +7081,11 @@ static cwist_error_t cwist_multiport_h3_context_create(cwist_app *app, cwist_htt
         if (app->h3_ctx) {
             cwist_multiport_h3_copy_tunables(*out, app->h3_ctx);
         }
-        cwist_app_apply_pqc_to_http3_ctx(app, *out);
+        if (cwist_app_apply_pqc_to_http3_ctx(app, *out) != 0) {
+            cwist_http3_destroy_context(*out);
+            *out = NULL;
+            err.error.err_i16 = CWIST_FAILURE;
+        }
     }
     return err;
 }
