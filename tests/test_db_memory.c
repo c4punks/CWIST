@@ -93,7 +93,7 @@ static void test_db_serialize_full_gc_disown(void) {
     assert_names(cross, "worker");
     cwist_db_close(cross);
     cwist_free(arg.blob);
-    cwist_full_gc(false);
+    /* cwist_full_gc(true) latches process-wide; this test runs last. */
 }
 
 int main(void) {
