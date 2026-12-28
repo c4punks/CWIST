@@ -552,6 +552,34 @@ static void test_alias_collision_and_pass1_var_budget(void) {
 
     cwist_sstring_destroy(out);
     cJSON_free(req_json);
+
+    /* Descendants inside @skip/@include disabled subtrees must not exhaust Pass-1 dup_budget
+     * when included siblings execute normally, while syntax errors inside still fail. */
+    assert(cJSON_ReplaceItemInObjectCaseSensitive(
+        req, "query",
+        cJSON_CreateString("{ __typename "
+                           "a: user @skip(if: true) { x: id(p: $big) y: id(p: $big) } "
+                           "b: user @include(if: false) { x: id(p: $big) y: id(p: $big) } }")));
+    req_json = cJSON_PrintUnformatted(req);
+    assert(req_json != NULL);
+    out = NULL;
+    assert(cwist_graphql_execute(schema, req_json, &out).error.err_i16 == 0);
+    assert(out != NULL && !strstr(out->data, "\"errors\""));
+    assert(strcmp(out->data, "{\"data\":{\"__typename\":\"Query\"}}") == 0);
+    cwist_sstring_destroy(out);
+    cJSON_free(req_json);
+
+    assert(cJSON_ReplaceItemInObjectCaseSensitive(
+        req, "query",
+        cJSON_CreateString("{ __typename user @skip(if: true) { bad: id(p: ) } }")));
+    req_json = cJSON_PrintUnformatted(req);
+    assert(req_json != NULL);
+    out = NULL;
+    assert(cwist_graphql_execute(schema, req_json, &out).error.err_i16 == 0);
+    assert(out != NULL && strstr(out->data, "Unsupported argument value format"));
+    cwist_sstring_destroy(out);
+    cJSON_free(req_json);
+
     cJSON_Delete(req);
     cwist_graphql_schema_destroy(schema);
     puts("GraphQL alias collision and Pass-1 variable budget: OK");

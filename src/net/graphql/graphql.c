@@ -1050,8 +1050,8 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
                 cJSON *selected = budget_ok ? cJSON_CreateObject() : NULL;
                 if (selected) {
                     p = parse_selection_set(p, schema_fields, op_type, variables, selected, errors,
-                                            source_val, depth + 1, total_fields, dup_budget,
-                                            validate_only);
+                                            source_val, depth + 1, total_fields,
+                                            included ? dup_budget : NULL, validate_only);
                 } else {
                     if (budget_ok)
                         gql_add_error(errors, "Internal memory error building selection");
