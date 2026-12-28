@@ -34,6 +34,12 @@ static void users_handler(cwist_http_request *req, cwist_http_response *res) {
     res->status_code = CWIST_HTTP_OK;
 }
 
+static void tag_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign(res->body, "tag");
+    res->status_code = CWIST_HTTP_OK;
+}
+
 static cJSON *fetch_spec(cwist_test_client *client, const char *path) {
     cwist_http_response *res = cwist_test_client_get(client, path);
     if (!res) return NULL;
@@ -172,12 +178,38 @@ int main(void) {
         FAIL_IF(!op, "shared path item has both operations");
         const cJSON *params = cJSON_GetObjectItemCaseSensitive(op, "parameters");
         FAIL_IF(cJSON_GetArraySize(params) != 2, "two path parameters");
+        const char *first = str_at(cJSON_GetArrayItem(params, 0), "name");
+        const char *second = str_at(cJSON_GetArrayItem(params, 1), "name");
+        FAIL_IF(!first || !second, "path parameters have names");
         char want[64];
-        snprintf(want, sizeof(want), "/orgs/{%s}/users/{%s}",
-                 str_at(cJSON_GetArrayItem(params, 0), "name"),
-                 str_at(cJSON_GetArrayItem(params, 1), "name"));
+        snprintf(want, sizeof(want), "/orgs/{%s}/users/{%s}", first, second);
         FAIL_IF(strcmp(want, shared->string) != 0, "parameter names match the path");
     }
+    cJSON_Delete(doc);
+
+    /* With the same method too, only the route the router matches is listed. */
+    cwist_app_get(same, "/tags/:id", users_handler);
+    cwist_app_get(same, "/tags/:tag", tag_handler);
+    cwist_openapi_annotate(same, "GET", "/tags/:id", "By id", NULL);
+    cwist_openapi_annotate(same, "GET", "/tags/:tag", "By tag", NULL);
+    /* A parameter that happens to be called "wildcard" is an ordinary one. */
+    cwist_app_get(same, "/notes/:wildcard", users_handler);
+    cwist_app_post(same, "/notes/:id", users_handler);
+    cwist_app_get(same, "/dirs/:id/*", users_handler);
+    cwist_app_post(same, "/dirs/:dir/*", users_handler);
+    cwist_http_response *tag = cwist_test_client_get(same_client, "/tags/x");
+    FAIL_IF(!tag || !tag->body || !tag->body->data || strcmp(tag->body->data, "tag") != 0,
+            "the later route is the one served");
+    cwist_http_response_destroy(tag);
+    doc = fetch_spec(same_client, "/spec.json");
+    FAIL_IF(!doc, "same-method spec");
+    paths = cJSON_GetObjectItemCaseSensitive(doc, "paths");
+    FAIL_IF(cJSON_GetArraySize(paths) != 7, "one more path item per template");
+    FAIL_IF(cJSON_GetObjectItemCaseSensitive(paths, "/tags/{id}"), "shadowed route not listed");
+    const cJSON *by_tag = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(paths, "/tags/{tag}"), "get");
+    FAIL_IF(!str_at(by_tag, "summary") || strcmp(str_at(by_tag, "summary"), "By tag") != 0,
+            "the served route is the one listed");
     cJSON_Delete(doc);
     cwist_test_client_destroy(same_client);
     cwist_app_destroy(same);

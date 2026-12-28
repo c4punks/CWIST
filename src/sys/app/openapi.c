@@ -170,13 +170,13 @@ static char *openapi_path(const char *route, cJSON *params, bool *invalid) {
 typedef struct {
     const openapi_doc *doc;
     cJSON *paths;
+    cJSON *wildcards; /* keys of the paths that come from a route ending in '*' */
     bool oom;
 } build_ctx;
 
-/* Length of the "{name}" parameter at @p p, or 0. {wildcard} does not count: it
- * spans several segments, so its route is not the same as one with a name. */
+/* Length of the "{name}" parameter at @p p, or 0. */
 static size_t template_param_len(const char *p) {
-    if (*p != '{' || strcmp(p, "{wildcard}") == 0) return 0;
+    if (*p != '{') return 0;
     size_t n = strcspn(p, "/");
     return n > 2 && p[n - 1] == '}' ? n : 0;
 }
@@ -196,11 +196,16 @@ static bool same_template(const char *a, const char *b) {
 
 /* OpenAPI 3.1 treats "/users/{id}" and "/users/{uid}" as one path, which may
  * appear only once. Find that path under any parameter names and give @p params
- * the names it uses. Returns NULL with *oom unset when there is none. */
-static cJSON *find_same_template(cJSON *paths, const char *path, cJSON *params, bool *oom) {
+ * the names it uses. A '*' spans several segments, so a route that ends in one
+ * only matches another such route. Returns NULL with *oom unset when there is
+ * none. */
+static cJSON *find_same_template(const build_ctx *b, const char *path, bool wildcard,
+                                 cJSON *params, bool *oom) {
     cJSON *item = NULL;
-    cJSON_ArrayForEach(item, paths) {
-        if (same_template(item->string, path)) break;
+    cJSON_ArrayForEach(item, b->paths) {
+        if (cJSON_HasObjectItem(b->wildcards, item->string) == wildcard &&
+            same_template(item->string, path))
+            break;
     }
     if (!item) return NULL;
 
@@ -238,13 +243,18 @@ static void add_operation(void *ctx, cwist_http_method_t method, const char *rou
         goto oom;
     }
     cJSON *item = cJSON_GetObjectItemCaseSensitive(b->paths, path);
+    size_t route_len = strlen(route);
+    bool wildcard = route_len > 0 && route[route_len - 1] == '*';
     bool rename_oom = false;
-    if (!item) item = find_same_template(b->paths, path, params, &rename_oom);
+    if (!item) item = find_same_template(b, path, wildcard, params, &rename_oom);
     if (rename_oom) {
         cwist_free(path);
         goto oom;
     }
-    if (!item) item = cJSON_AddObjectToObject(b->paths, path);
+    if (!item) {
+        item = cJSON_AddObjectToObject(b->paths, path);
+        if (wildcard && !cJSON_AddTrueToObject(b->wildcards, path)) item = NULL;
+    }
     cwist_free(path);
 
     char verb[16];
@@ -318,11 +328,18 @@ static void openapi_handler(void *ctx, cwist_http_request *req, cwist_http_respo
         goto oom;
     }
 
-    build_ctx b = {.doc = doc, .paths = cJSON_AddObjectToObject(root, "paths"), .oom = false};
-    if (!b.paths) goto oom;
+    build_ctx b = {.doc = doc,
+                   .paths = cJSON_AddObjectToObject(root, "paths"),
+                   .wildcards = cJSON_CreateObject(),
+                   .oom = false};
+    if (!b.paths || !b.wildcards) {
+        cJSON_Delete(b.wildcards);
+        goto oom;
+    }
     pthread_mutex_lock(&g_docs_mu);
     cwist_app_foreach_route(doc->app, add_operation, &b);
     pthread_mutex_unlock(&g_docs_mu);
+    cJSON_Delete(b.wildcards);
     if (b.oom) goto oom;
 
     char *json = cJSON_PrintUnformatted(root);
