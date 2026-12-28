@@ -1893,9 +1893,18 @@ static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, b
         return;
     }
 
-    if (res <= 0 || !pbuf) {
+    if (res <= 0) {
         cwist_reactor_rx_pbuf_return(reactor, bid);
         http_rx_recv_cb(conn_ptr, res);
+        return;
+    }
+
+    if (!pbuf) {
+        cwist_reactor_rx_pbuf_return(reactor, bid);
+        conn->rx_recv_inflight = false;
+        __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
+        close(conn->fd);
+        http_async_conn_release(conn);
         return;
     }
 
