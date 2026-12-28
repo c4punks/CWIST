@@ -14,6 +14,7 @@
 #include <assert.h>
 #include <arpa/inet.h>
 #include <errno.h>
+#include <locale.h>
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
@@ -1041,6 +1042,32 @@ static void test_r8_orm_regressions(void) {
     cwist_orm_close_socket(reader);
 }
 
+/* A number is one SQL value whatever the process locale is. */
+static void test_number_literal_locale(void) {
+    cwist_orm_t *orm = open_memdb();
+    assert(rc(cwist_orm_exec(orm, "CREATE TABLE loc(score REAL);")) == 0);
+    cJSON *row = cJSON_CreateObject();
+    assert(cJSON_AddNumberToObject(row, "score", 1.5) != NULL);
+    /* A decimal comma locale, when the system has one; the result must not
+     * depend on it either way. */
+    const char *names[] = {"de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "ru_RU.UTF-8"};
+    bool comma = false;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && !comma; i++)
+        comma = setlocale(LC_NUMERIC, names[i]) != NULL;
+    if (!comma) printf("  %s: no decimal comma locale, ran in the C locale only\n", __func__);
+    int inserted = rc(cwist_orm_insert(orm, "loc", row));
+    setlocale(LC_NUMERIC, "C");
+    assert(inserted == 0);
+    cJSON *rows = NULL;
+    assert(rc(cwist_orm_query(orm, "SELECT score FROM loc;", &rows)) == 0);
+    assert(cJSON_GetArraySize(rows) == 1);
+    cJSON *score = cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "score");
+    assert(cJSON_IsNumber(score) && score->valuedouble == 1.5);
+    cJSON_Delete(rows);
+    cJSON_Delete(row);
+    cwist_orm_close_socket(orm);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_json_print_failure_is_not_sql_null();
@@ -1063,6 +1090,7 @@ int main(void) {
     test_status_and_blob_validation();
     test_safe_sql_fragments();
     test_r8_orm_regressions();
+    test_number_literal_locale();
 #ifdef CWIST_TEST_WRAP
     test_db_open_allocation_failure();
 #endif
