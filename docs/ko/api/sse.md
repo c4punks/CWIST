@@ -6,8 +6,8 @@
 
 * **응답 모드**(`cwist_sse_response_*`): 일반 핸들러의 응답 본문에 프레임을 덧붙입니다.
   응답은 핸들러가 반환할 때 전송하므로 개수가 정해진 이벤트 배치에 알맞습니다.
-* **스트림 모드**(`cwist_sse_stream_*`): 헤더를 클라이언트 소켓에 바로 쓰고, 이벤트는 쓰는
-  즉시 보냅니다. 시간이 지나면서 생기는 이벤트에 알맞습니다.
+* **스트림 모드**(`cwist_sse_stream_*`): 응답이 끝날 때까지 기다리지 않고 헤더와 이벤트를
+  각각 보냅니다. 시간이 지나면서 생기는 이벤트에 알맞습니다.
 
 함수 대부분은 `cwist_error_t`를 반환합니다. 인자가 잘못되어(`NULL` 포인터나 `-1`보다 작은
 `retry_ms`) 거부되거나 프레임을 만들지 못한 호출은 `err_i16 == -1`을 반환합니다. 테스트는
@@ -91,11 +91,16 @@ cwist_error_t cwist_sse_response_comment(cwist_http_response *res, const char *c
 cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req);
 ```
 요청이 들어온 전송 계층에서 라이브 스트림을 엽니다. HTTP/1.x(평문 또는 HTTPS), HTTP/2,
-HTTP/3에서 동작합니다. `200 OK` 상태와 SSE 헤더를 바로 보내고 `req->upgraded`를 설정하므로
+HTTP/3에서 동작합니다. `200 OK` 상태와 SSE 헤더를 보내고 `req->upgraded`를 설정하므로
 서버는 자체 응답을 쓰지 않습니다. 스트림은 핸들러가 반환한 뒤에도 계속 쓸 수 있습니다. 핸들을
 보관해 두고 아무 스레드에서나 이벤트를 보낸 다음 `cwist_sse_stream_close()`로 해제하세요.
 `HEAD` 요청에는 헤더만 보내고, 이미 닫힌 스트림을 반환합니다. `req`가 `NULL`이거나,
 `req->upgraded`가 이미 설정되어 있거나, 스트림을 열 수 없으면 `NULL`을 반환합니다.
+
+헤더를 보내는 시점은 전송 계층마다 다릅니다. HTTP/1.x에서는 이 함수가 반환하기 전에 헤더를 씁니다.
+HTTP/2에서는 연결 스레드가 헤더를 보내며, 핸들러가 아직 실행 중일 때도 보냅니다. HTTP/3에서는
+핸들러가 반환하기 전에는 헤더도 이벤트도 보내지 않습니다. 따라서 핸들러는 반환해야 하고, 이후의
+이벤트는 다른 스레드에서 보내야 합니다.
 
 HTTP/2에서는 스트림이 열려 있어도 아무것도 오가지 않는 연결은 유지되지 않습니다. 애플리케이션이
 보내야 하는 하트비트는 `cwist_sse_stream_comment`에서 설명합니다.
@@ -169,7 +174,8 @@ static void handle_events(cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
-이벤트를 소켓으로 직접 스트리밍하는 핸들러입니다. 이벤트는 핸들러가 아직 실행 중일 때 전송합니다.
+스트림을 열고 직접 이벤트를 보내는 핸들러입니다. HTTP/1.x와 HTTP/2에서는 핸들러가 아직 실행 중일 때
+이벤트를 전송하고, HTTP/3에서는 핸들러가 반환한 뒤에 전송합니다.
 
 ```c
 static void handle_stream(cwist_http_request *req, cwist_http_response *res) {

@@ -7,9 +7,9 @@ Helpers for sending `text/event-stream` data. There are two ways to use them:
 * **Response mode** (`cwist_sse_response_*`): frames are appended to the
   response body of an ordinary handler. The response is sent when the handler
   returns, so this suits a fixed batch of events.
-* **Stream mode** (`cwist_sse_stream_*`): the headers are written to the client
-  socket immediately, and each event is sent as soon as it is written. This
-  suits events produced over time.
+* **Stream mode** (`cwist_sse_stream_*`): the headers and each event are sent
+  without waiting for the end of the response. This suits events produced over
+  time.
 
 Most functions return a `cwist_error_t`. A call that is rejected for a bad
 argument (a `NULL` pointer, or `retry_ms` below `-1`) or fails to build the
@@ -98,13 +98,18 @@ comments, so they are used as heartbeats to keep a connection open.
 cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req);
 ```
 Opens a live stream on the transport of the request: HTTP/1.x (cleartext or
-HTTPS), HTTP/2 or HTTP/3. It sends the `200 OK` status and the SSE headers
-immediately and sets `req->upgraded`, so the server writes no response of its
-own. The stream can outlive the handler: keep the handle, send events from any
-thread, and release it with `cwist_sse_stream_close()`. On a `HEAD` request only
-the headers are sent and the returned stream is already closed. Returns `NULL`
-if `req` is `NULL`, `req->upgraded` is already set, or the stream cannot be
-opened.
+HTTPS), HTTP/2 or HTTP/3. It sends the `200 OK` status and the SSE headers and
+sets `req->upgraded`, so the server writes no response of its own. The stream
+can outlive the handler: keep the handle, send events from any thread, and
+release it with `cwist_sse_stream_close()`. On a `HEAD` request only the headers
+are sent and the returned stream is already closed. Returns `NULL` if `req` is
+`NULL`, `req->upgraded` is already set, or the stream cannot be opened.
+
+When the headers are sent depends on the transport. On HTTP/1.x they are written
+before the call returns. On HTTP/2 the connection thread sends them, also while
+the handler is still running. On HTTP/3 neither the headers nor the events are
+sent before the handler returns, so the handler has to return and another thread
+has to send the later events.
 
 On HTTP/2 an open stream does not keep a quiet connection open. See
 `cwist_sse_stream_comment` for the heartbeats that the application has to send.
@@ -183,8 +188,9 @@ static void handle_events(cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
-A handler that streams events directly to the socket. Events are sent while
-the handler is still running:
+A handler that opens a stream and sends events itself. On HTTP/1.x and HTTP/2
+the events are sent while the handler is still running, on HTTP/3 after it
+returns:
 
 ```c
 static void handle_stream(cwist_http_request *req, cwist_http_response *res) {
