@@ -392,6 +392,10 @@ static lsquic_conn_ctx_t *h3c_on_new_conn(void *stream_if_ctx, lsquic_conn_t *co
     return (lsquic_conn_ctx_t *)client;
 }
 
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+static void h3c_dgc_free_out(cwist_http3_client *client);
+#endif
+
 /**
  * @brief lsquic stream-iface callback: connection is being destroyed.
  *
@@ -406,6 +410,7 @@ static void h3c_on_conn_closed(lsquic_conn_t *conn) {
 #ifdef CWIST_WEBTRANSPORT_CLIENT
         client->caps_known = 0;
         client->caps = 0;
+        h3c_dgc_free_out(client);
 #endif
     }
 }
@@ -1138,6 +1143,9 @@ static void h3c_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     /* lsquic's WebTransport layer may still read the stream context after
      * on_close (see wt_ctx_guard); never leave it pointing at freed memory. */
     lsquic_stream_set_ctx(stream, NULL);
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+    int clear_dgc = 0;
+#endif
     pthread_mutex_lock(&client->mtx);
     st->stream_closed = 1;
     st->response_ready = 1;
@@ -1145,11 +1153,17 @@ static void h3c_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
         client->active_stream = NULL;
     }
 #ifdef CWIST_WEBTRANSPORT_CLIENT
-    if (client->dgc == st) client->dgc = NULL;
+    if (client->dgc == st) {
+        client->dgc = NULL;
+        clear_dgc = 1;
+    }
 #endif
     pthread_cond_broadcast(&client->cond);
     int defer_free = st->request_waiting;
     pthread_mutex_unlock(&client->mtx);
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+    if (clear_dgc) h3c_dgc_free_out(client);
+#endif
     if (!defer_free) {
         h3c_stream_ctx_free(st);
     }
