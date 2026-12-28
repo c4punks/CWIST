@@ -1,6 +1,8 @@
 var async__internal_8h =
 [
     [ "cwist_http_carry", "d1/d6f/structcwist__http__carry.html", "d1/d6f/structcwist__http__carry" ],
+    [ "CWIST_HTTPS_PARK_LISTS", "d6/d73/async__internal_8h.html#a03521323e996c7c4776a35eaa9484772", null ],
+    [ "CWIST_HTTPS_PARK_STEP_BITS", "d6/d73/async__internal_8h.html#a786954861ccf9db2278eb5dbf7aee227", null ],
     [ "cwist_http_carry", "d6/d73/async__internal_8h.html#aa11076d2660471436c36b099dc7afd7f", null ],
     [ "cwist_app_http_handler_resume", "d6/d73/async__internal_8h.html#a70497c0210773e077d1294a17026427d", null ],
     [ "cwist_async_add_completion_hook", "d6/d73/async__internal_8h.html#ae48306b0aea18b5d153e98d945fa3b34", null ],
@@ -29,6 +31,7 @@ var async__internal_8h =
     [ "cwist_h3_async_queue_release", "d6/d73/async__internal_8h.html#a37ad9e2e4eddb4a237f5ce481ed2ebab", null ],
     [ "cwist_h3_pending_acquire", "d6/d73/async__internal_8h.html#a4db6b3f4c7f36b855cbe0c99fe622e88", null ],
     [ "cwist_h3_pending_release", "d6/d73/async__internal_8h.html#adca7e68f317a617762866eff17e82f5b", null ],
+    [ "cwist_http2_session_stop", "d6/d73/async__internal_8h.html#a406be8fb3559b50cb9acdb961f9cd0e8", null ],
     [ "cwist_http_async_close_orphan", "d6/d73/async__internal_8h.html#ab5d519d4fe569356efe9a73671d8f38d", null ],
     [ "cwist_http_async_finish_stream", "d6/d73/async__internal_8h.html#a65225d39f297752d32576dacf3bfcfab", null ],
     [ "cwist_http_coalesce_clear_broken", "d6/d73/async__internal_8h.html#ac8a2f8cd2f4880bfa09cd2b5e932986c", null ],
@@ -39,6 +42,7 @@ var async__internal_8h =
     [ "cwist_http_send_raw_async", "d6/d73/async__internal_8h.html#abb3d87ecbd5cee0852e12622994ee4e1", null ],
     [ "cwist_http_write_chunk", "d6/d73/async__internal_8h.html#aac7afd67b78f558b56a93458b836b754", null ],
     [ "cwist_http_write_raw", "d6/d73/async__internal_8h.html#af3514667216917594e87d46831f84d1f", null ],
+    [ "cwist_https_park_session", "d6/d73/async__internal_8h.html#a0a5d8224420004108d944802c2c37e0b", null ],
     [ "cwist_https_reactor_handoff", "d6/d73/async__internal_8h.html#a552e7adb2bd82248f1a90729b316926e", null ],
     [ "cwist_https_serve_cleartext", "d6/d73/async__internal_8h.html#aab3653051208035aa03830fdd02502e1", null ],
     [ "cwist_https_write_raw", "d6/d73/async__internal_8h.html#a4e59492fa528be80eb501a660c7d90fe", null ],

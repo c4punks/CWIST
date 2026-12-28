@@ -25,6 +25,7 @@ var dir_dd2d28fd72df0d33d2116010ecf4f11d =
     [ "http_header_internal.h", "de/da4/http__header__internal_8h.html", "de/da4/http__header__internal_8h" ],
     [ "http_live.h", "d3/d37/http__live_8h.html", "d3/d37/http__live_8h" ],
     [ "https.c", "d2/db2/https_8c.html", "d2/db2/https_8c" ],
+    [ "https_internal.h", "d7/dd9/https__internal_8h.html", "d7/dd9/https__internal_8h" ],
     [ "https_upgrade_hook.c", "dc/d23/https__upgrade__hook_8c.html", "dc/d23/https__upgrade__hook_8c" ],
     [ "multipart.c", "d3/d79/multipart_8c.html", "d3/d79/multipart_8c" ],
     [ "mux.c", "dd/d49/mux_8c.html", "dd/d49/mux_8c" ],
