@@ -1070,7 +1070,7 @@ Functions</h2></td></tr>
 <p>Registers the method like <a class="el" href="../../d6/dbb/grpc_8h.html#af51f3833fb7050dee111e10ea1ea47bd" title="Register a unary gRPC method on an app.">cwist_app_grpc_unary()</a>. <code>release</code>, when not NULL, is called exactly once with <code>user_ctx</code> when the registration ends:</p>
 <ul>
 <li><a class="el" href="../../d6/dbb/grpc_8h.html#a92bb8bd8fe43805f063314347924ab84" title="Remove a registered gRPC method.">cwist_app_grpc_unregister()</a> removes the method (when that call passes its own non-NULL release, that one runs instead of this one),</li>
-<li>the same service and method is registered again, by any of the four registration functions, with a different <code>user_ctx</code> (registering the same non-NULL pointer again keeps it and adopts the new call's hook, also when that is none),</li>
+<li>the same service and method is registered again, by any of the four registration functions, with a different <code>user_ctx</code> (registering the same non-NULL pointer again keeps it: a non-NULL <code>release</code> replaces the existing hook, while NULL preserves the existing hook and its ownership),</li>
 <li>the app is destroyed, or</li>
 <li>this call fails (-1): then it runs before the call returns, unless the method is already registered with this same pointer and a release hook, which keeps owning it.</li>
 </ul>
@@ -1083,7 +1083,7 @@ Functions</h2></td></tr>
     <tr><td class="paramname">method</td><td>Method name; copied. </td></tr>
     <tr><td class="paramname">handler</td><td>Unary handler. </td></tr>
     <tr><td class="paramname">user_ctx</td><td>Pointer passed to <code>handler</code>; may be NULL. </td></tr>
-    <tr><td class="paramname">release</td><td>Releases <code>user_ctx</code>; may be NULL (the caller keeps ownership, as with <a class="el" href="../../d6/dbb/grpc_8h.html#af51f3833fb7050dee111e10ea1ea47bd" title="Register a unary gRPC method on an app.">cwist_app_grpc_unary()</a>). </td></tr>
+    <tr><td class="paramname">release</td><td>Releases <code>user_ctx</code>; may be NULL (the caller keeps ownership for a new registration, or preserves an existing hook when re-registering the same <code>user_ctx</code>). </td></tr>
   </table>
   </dd>
 </dl>
@@ -1299,7 +1299,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00073">cwist_grpc_decoder::payload</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02030">cwist_grpc_call_destroy()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01724">cwist_grpc_call_start_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02058">cwist_grpc_call_destroy()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01752">cwist_grpc_call_start_ex()</a>.</p>
 
 </div>
 </div>
@@ -1391,7 +1391,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00077">cwist_grpc_decoder::max_message_size</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01724">cwist_grpc_call_start_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01752">cwist_grpc_call_start_ex()</a>.</p>
 
 </div>
 </div>
@@ -1462,7 +1462,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01724">cwist_grpc_call_start_ex()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01136">cwist_grpc_set_response()</a>, and <a class="el" href="../../d9/dba/grpc_8c_source.html#l01203">cwist_grpc_stream_send()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01752">cwist_grpc_call_start_ex()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01136">cwist_grpc_set_response()</a>, and <a class="el" href="../../d9/dba/grpc_8c_source.html#l01203">cwist_grpc_stream_send()</a>.</p>
 
 </div>
 </div>
@@ -1486,7 +1486,7 @@ Functions</h2></td></tr>
 <p>HTTP/2 stream hooks that route gRPC streaming calls through the incremental transport path. The hook context is the <a class="el" href="../../dc/da0/structcwist__app.html" title="Main Application Context.">cwist_app</a> pointer already passed as user_ctx to <a class="el" href="../../de/d65/http2_8h.html#a4adac7434d422ecc351ca2c5b2aa789d">cwist_http2_serve_connection_ex()</a>.</p>
 <dl class="section return"><dt>Returns</dt><dd>Static hooks structure wiring the incremental gRPC streaming engine into the HTTP/2 transport. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02997">2997</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l03006">3006</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -1527,7 +1527,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Header value, or NULL when absent or on NULL input. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00554">554</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00551">551</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -1595,7 +1595,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00568">568</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00565">565</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>

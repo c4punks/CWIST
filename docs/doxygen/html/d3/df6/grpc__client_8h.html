@@ -391,7 +391,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01913">1913</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01941">1941</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">cwist_grpc_channel_call_start()</a>.</p>
 
@@ -422,7 +422,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02014">2014</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02042">2042</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00756">cwist_grpc_channel_call_cancel()</a>.</p>
 
@@ -448,7 +448,7 @@ Functions</h2></td></tr>
 <p>Non-zero once Response-Headers arrived: the RPC is committed (gRFC A6).</p>
 <dl class="section return"><dt>Returns</dt><dd>Nonzero if committed; 0 for a NULL call or not yet committed. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01936">1936</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01964">1964</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 </div>
 </div>
@@ -476,7 +476,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02030">2030</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02058">2058</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/dba/grpc_8c_source.html#l01005">cwist_grpc_decoder_destroy()</a>.</p>
 
@@ -521,7 +521,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The final gRPC status code; CWIST_GRPC_INTERNAL for a NULL call. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01988">1988</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02016">2016</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>.</p>
 
@@ -573,7 +573,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01857">1857</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01885">1885</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00042">cwist_grpc_message::compressed</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00036">CWIST_GRPC_UNAVAILABLE</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00043">cwist_grpc_message::data</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00048">GRPC_CLIENT_DEFAULT_WINDOW</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00044">cwist_grpc_message::len</a>.</p>
 
@@ -601,7 +601,7 @@ Functions</h2></td></tr>
 <p>Non-zero when the RPC provably never reached server application logic (RST_STREAM REFUSED_STREAM, or GOAWAY with a last-stream-id below this stream): gRFC A6 transparent-retry case 3.</p>
 <dl class="section return"><dt>Returns</dt><dd>Nonzero if retryable; 0 otherwise (NULL, committed, or trailers seen). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01945">1945</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01973">1973</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">cwist_grpc_channel_call_start()</a>.</p>
 
@@ -644,7 +644,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Nonzero if the grpc-retry-pushback-ms trailer arrived; 0 otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01956">1956</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01984">1984</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">cwist_grpc_channel_call_start()</a>.</p>
 
@@ -709,9 +709,9 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>The started call, or NULL on invalid arguments, a busy/dead client, or a transport error while sending. </dd></dl>
 <dl class="section see"><dt>See also</dt><dd><a class="el" href="../../d4/d54/grpc__client_8c.html#a4a065a339c04b8e001af34ce80b3824a" title="Start a unary call, with a gRFC A6 retry-attempt marker.">cwist_grpc_call_start_ex</a> </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01706">1706</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01734">1734</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01724">cwist_grpc_call_start_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01752">cwist_grpc_call_start_ex()</a>.</p>
 
 </div>
 </div>
@@ -776,11 +776,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The started call, or NULL on invalid arguments, a busy/dead client, or a transport error while sending (state is cleaned up). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01724">1724</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01752">1752</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00544">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00795">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01005">cwist_grpc_decoder_destroy()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l00993">cwist_grpc_decoder_init()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l00969">cwist_grpc_encode_message()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00022">CWIST_GRPC_OK</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00065">H2_FLAG_END_HEADERS</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00054">H2_FRAME_HEADERS</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00055">H2_FRAME_RST_STREAM</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01706">cwist_grpc_call_start()</a>, and <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">cwist_grpc_channel_call_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01734">cwist_grpc_call_start()</a>, and <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">cwist_grpc_channel_call_start()</a>.</p>
 
 </div>
 </div>
@@ -810,7 +810,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The status code; CWIST_GRPC_INTERNAL for a NULL call. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01976">1976</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02004">2004</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>.</p>
 
@@ -844,7 +844,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00985">985</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02030">cwist_grpc_call_destroy()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00059">H2_FRAME_GOAWAY</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00102">SSL_CTX_free</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00179">SSL_free</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00186">SSL_shutdown</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02058">cwist_grpc_call_destroy()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00059">H2_FRAME_GOAWAY</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00102">SSL_CTX_free</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00179">SSL_free</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00186">SSL_shutdown</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01137">cwist_grpc_channel_close()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00853">cwist_grpc_client_connect()</a>.</p>
 
@@ -921,7 +921,7 @@ Functions</h2></td></tr>
 <p>Non-zero when the connection can no longer start calls (dead or GOAWAY).</p>
 <dl class="section return"><dt>Returns</dt><dd>Nonzero if the client is NULL, the transport died, or GOAWAY arrived. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01966">1966</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01994">1994</a> of file <a class="el" href="../../d4/d54/grpc__client_8c_source.html">grpc_client.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">cwist_grpc_channel_call_start()</a>, and <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01159">cwist_grpc_channel_get_state()</a>.</p>
 
