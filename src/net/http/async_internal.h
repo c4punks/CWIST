@@ -170,6 +170,48 @@ bool cwist_async_h3_end(void);
 struct cwist_https_connection;
 bool cwist_https_yield(struct cwist_https_connection *conn);
 
+/* The park set keeps its entries in FIFO lists by the length of their wait and
+ * looks only at the head of each list. The waits of one list differ by less
+ * than 1/16, so an entry is found at most 1/16 of its wait after its deadline
+ * (plus the 200 ms between two looks). */
+#define CWIST_HTTPS_PARK_STEP_BITS 4
+#define CWIST_HTTPS_PARK_LISTS 512
+
+/** @brief Index of the park list for a wait of @p wait_ms. */
+static inline int cwist_https_park_list(uint64_t wait_ms) {
+    int shift = 0;
+    while ((wait_ms >> shift) >> (CWIST_HTTPS_PARK_STEP_BITS + 1)) shift++;
+    uint64_t list = ((uint64_t)shift << CWIST_HTTPS_PARK_STEP_BITS) + (wait_ms >> shift);
+    return list < CWIST_HTTPS_PARK_LISTS ? (int)list : CWIST_HTTPS_PARK_LISTS - 1;
+}
+
+/**
+ * @brief Park the HTTP/2 session of @p conn: cwist_https_park() with a second
+ *        descriptor that resumes it.
+ *
+ * A session with an open stream or with unfinished input passes the wake
+ * descriptor of its async queue, so an event of the app resumes it like client
+ * bytes do. The session must keep the descriptor open while it is parked. When
+ * a graceful shutdown stops the pool, a session with a wake descriptor goes
+ * back to a pool thread instead of being closed at once.
+ * @param wait_ms Time until the session resumes with park_expired set, late by
+ *        what cwist_https_park_list() allows.
+ * @param wake_fd Second descriptor to watch, or -1.
+ */
+bool cwist_https_park_session(struct cwist_https_connection *conn, uint64_t wait_ms, int wake_fd);
+
+/**
+ * @brief Tell an HTTP/2 session that no thread serves that its connection will
+ *        be closed: send GOAWAY on a graceful shutdown and end its SSE streams
+ *        for the app. The caller still has to close the connection.
+ *
+ * It does not wait, but the close waits for the route handlers of the session.
+ * So a caller that closes several connections calls this for each one first,
+ * and their handlers end at the same time.
+ * @param proto_state conn->proto_state of the connection.
+ */
+void cwist_http2_session_stop(void *proto_state);
+
 /**
  * @brief Serve a cleartext HTTP/2 (h2c) connection on the HTTPS pool (#1584).
  *
