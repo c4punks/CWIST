@@ -2,12 +2,15 @@
 //! in the calling process. It has its own test binary because it sets
 //! `CWIST_WORKERS` before any other thread reads the environment.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::App;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn raw_get(port: u16, path: &str) -> String {
     let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
@@ -35,11 +38,7 @@ fn listen_with_environment_configuration_and_one_worker() {
     // SAFETY: only this test changes the drain timeout; no server runs yet.
     unsafe { cwist_sys::g_cwist_drain_timeout_sec = 0 };
 
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut app = App::new().expect("app");
@@ -48,15 +47,9 @@ fn listen_with_environment_configuration_and_one_worker() {
         // SAFETY: CWIST_WORKERS=1, so the call does not fork.
         let _ = tx.send(unsafe { app.listen_forking(port) });
     });
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut up = false;
-    while Instant::now() < deadline && !up {
-        up = raw_get(port, "/ping").contains("pong");
-        if !up {
-            thread::sleep(Duration::from_millis(25));
-        }
-    }
-    assert!(up, "server did not come up");
+    wait_until_up(&rx, || {
+        raw_get(port, "/ping").contains("pong").then_some(())
+    });
     cwist::shutdown();
     rx.recv_timeout(Duration::from_secs(15))
         .expect("listen did not return")

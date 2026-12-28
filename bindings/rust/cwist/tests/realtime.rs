@@ -6,6 +6,9 @@
 //! CWIST's server and shutdown state are process-wide, so tests that
 //! listen run one at a time under `SERIAL`.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::socket::RequestReader;
 use cwist::{
     graphql_publish, parse_subscription, App, AsyncSend, AsyncWebSocket, DataType, Error,
@@ -28,14 +31,6 @@ fn serial() -> MutexGuard<'static, ()> {
     // no server is running between tests.
     unsafe { cwist_sys::g_cwist_drain_timeout_sec = 0 };
     guard
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 const HANDSHAKE: &str = "Upgrade: websocket\r\nConnection: Upgrade\r\n\
@@ -135,7 +130,9 @@ where
         setup(&mut app);
         let _ = tx.send(app.listen(port));
     });
-    wait_until("the server", || raw_get(port, "/ping").contains("pong"));
+    wait_until_up(&rx, || {
+        raw_get(port, "/ping").contains("pong").then_some(())
+    });
     rx
 }
 
@@ -998,9 +995,7 @@ fn livemsg_over_websocket_replies_and_broadcasts() {
         drop(runner);
         let _ = tx.send(result);
     });
-    wait_until("the livemsg listener", || {
-        TcpStream::connect(("127.0.0.1", port)).is_ok()
-    });
+    wait_until_up(&rx, || TcpStream::connect(("127.0.0.1", port)).ok());
 
     let mut a = ws_connect(port, "/live");
     assert_eq!(read_frame(&mut a), (0x82, b"welcome".to_vec()));
@@ -1069,9 +1064,7 @@ fn livemsg_json_codec_validates_and_replies_as_text() {
         drop(runner);
         let _ = tx.send(result);
     });
-    wait_until("the livemsg listener", || {
-        TcpStream::connect(("127.0.0.1", port)).is_ok()
-    });
+    wait_until_up(&rx, || TcpStream::connect(("127.0.0.1", port)).ok());
 
     let mut s = ws_connect(port, "/");
     s.write_all(&masked(0x81, br#"{ "n" : 1 }"#)).unwrap();
