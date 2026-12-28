@@ -1355,9 +1355,12 @@ $(LIBTTAK_LIB):
 
 CJSON_HARDEN_CFLAGS = $(if $(filter Linux,$(UNAME_S)),-fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2,)
 
-$(CJSON_LIB):
+# Without ENABLE_LOCALES cJSON calls strtod() and sprintf() but assumes '.', so a
+# program that sets a decimal comma locale prints {"x":1,5} and cannot parse 0.25.
+# Depends on the Makefile so that an archive built with other flags is rebuilt.
+$(CJSON_LIB): Makefile
 	@echo "Building cJSON..."
-	$(CC) -O3 -fPIC $(CJSON_HARDEN_CFLAGS) -I$(CJSON_DIR) -c $(CJSON_DIR)/cJSON.c -o $(CJSON_DIR)/cJSON.o
+	$(CC) -O3 -fPIC $(CJSON_HARDEN_CFLAGS) -DENABLE_LOCALES -I$(CJSON_DIR) -c $(CJSON_DIR)/cJSON.c -o $(CJSON_DIR)/cJSON.o
 	$(AR) rcs $@ $(CJSON_DIR)/cJSON.o
 	@echo "cJSON Ready."
 
