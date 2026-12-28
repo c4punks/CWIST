@@ -234,6 +234,9 @@ static void test_quic_group_retry(cwist_app *app) {
     assert(app->h3_ctx == h3 && app->ssl_ctx->ctx == tcp && app->use_https3);
     assert(!strcmp(h3->tls_groups, valid));
     assert(!strcmp(app->cert_path, CERT) && !strcmp(app->key_path, KEY));
+    expect_error(cwist_app_use_http3(app, true));
+    assert(app->h3_ctx == h3 && !app->use_http3);
+    assert(!strcmp(h3->tls_groups, valid));
     check_settings(app, true);
 
     cwist_app_set_tls_groups(app, valid);
