@@ -942,6 +942,43 @@ static void test_block_nesting_validation(void) {
     cJSON_Delete(ctx);
 }
 
+static void test_include_does_not_leak_blocks(void) {
+    char template_dir[] = "/tmp/cwist-tmpl-inc-blk-XXXXXX";
+    char *dir = mkdtemp(template_dir);
+    assert(dir != NULL);
+
+    char base[PATH_MAX], page[PATH_MAX], card[PATH_MAX];
+    char widget_base[PATH_MAX], widget[PATH_MAX];
+    join_path(base, sizeof(base), dir, "base.html");
+    join_path(page, sizeof(page), dir, "page.html");
+    join_path(card, sizeof(card), dir, "card.html");
+    join_path(widget_base, sizeof(widget_base), dir, "widget_base.html");
+    join_path(widget, sizeof(widget), dir, "widget.html");
+
+    /* Case 1: included file defines a block with the same name as the caller's
+     * active override; must render card's own block without depth recursion. */
+    write_text(card, "[{% block content %}card{% endblock %}]");
+    write_text(base, "<{% block title %}base{% endblock %}>{% block content %}empty{% endblock %}"
+                     "{% include \"widget.html\" %}");
+    write_text(widget_base, "({% block title %}wb{% endblock %})");
+    write_text(widget, "{% extends \"widget_base.html\" %}{% block title %}widget{% endblock %}");
+    write_text(page, "{% extends \"base.html\" %}"
+                     "{% block title %}page{% endblock %}"
+                     "{% block content %}{% include \"card.html\" %}{% endblock %}");
+
+    cwist_template_error_t error;
+    cwist_sstring *out = cwist_template_render_file_ex(page, NULL, &error);
+    assert_rendered(out, "<page>[card](widget)");
+    assert(error.code == CWIST_TEMPLATE_ERROR_NONE);
+
+    assert(unlink(base) == 0);
+    assert(unlink(page) == 0);
+    assert(unlink(card) == 0);
+    assert(unlink(widget_base) == 0);
+    assert(unlink(widget) == 0);
+    assert(rmdir(dir) == 0);
+}
+
 int main(void) {
     test_loop_variable_shadows_context();
     test_default_on_containers();
@@ -1111,6 +1148,7 @@ int main(void) {
     test_raw_block();
     test_quoted_tag_delimiters();
     test_block_nesting_validation();
+    test_include_does_not_leak_blocks();
     puts("test_template: all passed");
     return 0;
 }
