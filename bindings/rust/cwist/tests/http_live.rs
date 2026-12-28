@@ -5,6 +5,9 @@
 //! CWIST's server and shutdown state are process-wide, so the tests that
 //! listen run one at a time under `SERIAL`.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::socket::{self, ReceiveError, RequestReader};
 use cwist::{App, AsyncResponse, ConnectionStats, Error, OwnedResponse, SseEvent, SseStream};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -23,14 +26,6 @@ fn serial() -> MutexGuard<'static, ()> {
     guard
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 fn serve<F>(port: u16, setup: F) -> mpsc::Receiver<Result<(), Error>>
 where
     F: FnOnce(&mut App) + Send + 'static,
@@ -43,14 +38,10 @@ where
         setup(&mut app);
         let _ = tx.send(app.listen(port));
     });
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if raw_get(port, "/ping").contains("pong") {
-            return rx;
-        }
-        thread::sleep(Duration::from_millis(25));
-    }
-    panic!("server did not come up");
+    wait_until_up(&rx, || {
+        raw_get(port, "/ping").contains("pong").then_some(())
+    });
+    rx
 }
 
 fn stop(rx: mpsc::Receiver<Result<(), Error>>) {

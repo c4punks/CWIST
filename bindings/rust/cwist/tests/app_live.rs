@@ -5,12 +5,15 @@
 //! CWIST's server and shutdown state are process-wide, so the tests run one
 //! at a time under `SERIAL`.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::{middleware, App, EndpointOpts, Error, Message, Method, WebSocket};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -20,14 +23,6 @@ fn serial() -> MutexGuard<'static, ()> {
     // no server is running between tests.
     unsafe { cwist_sys::g_cwist_drain_timeout_sec = 0 };
     guard
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn raw_get(port: u16, path: &str) -> String {
@@ -75,14 +70,10 @@ where
         setup(&mut app);
         let _ = tx.send(listen(app));
     });
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if raw_get(port, "/ping").contains("pong") {
-            return rx;
-        }
-        thread::sleep(Duration::from_millis(25));
-    }
-    panic!("server did not come up");
+    wait_until_up(&rx, || {
+        raw_get(port, "/ping").contains("pong").then_some(())
+    });
+    rx
 }
 
 fn stop(rx: mpsc::Receiver<Result<(), Error>>) {

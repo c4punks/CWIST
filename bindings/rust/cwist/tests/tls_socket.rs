@@ -4,6 +4,9 @@
 //! One test stops an `App` that used the HTTPS pool first: standalone TLS
 //! writes keep working in a process where such a server has shut down.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::socket::{self, TlsContext, TlsOptions, TlsProtocol};
 use cwist::{App, HttpClient, Method, OwnedResponse};
 use std::io::{Read, Write};
@@ -13,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn repo_file(path: &str) -> String {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -55,11 +58,7 @@ fn serial() -> MutexGuard<'static, ()> {
 fn tls_writes_work_after_an_app_has_stopped() {
     let _serial = serial();
     // An app that serves cleartext HTTP/2 runs the HTTPS pool; stop it.
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut app = App::new().unwrap();
@@ -68,20 +67,15 @@ fn tls_writes_work_after_an_app_has_stopped() {
             .unwrap();
         let _ = tx.send(app.listen(port));
     });
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
-            let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-            let _ = s.write_all(b"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-            let mut out = String::new();
-            let _ = s.read_to_string(&mut out);
-            if out.ends_with("pong") {
-                break;
-            }
-        }
-        assert!(Instant::now() < deadline, "the app did not start");
-        thread::sleep(Duration::from_millis(20));
-    }
+    wait_until_up(&rx, || {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
+        s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+        s.write_all(b"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .ok()?;
+        let mut out = String::new();
+        s.read_to_string(&mut out).ok()?;
+        out.ends_with("pong").then_some(())
+    });
     cwist::shutdown();
     rx.recv_timeout(Duration::from_secs(15))
         .expect("listen did not return")
