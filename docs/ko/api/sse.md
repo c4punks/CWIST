@@ -6,8 +6,8 @@
 
 * **응답 모드**(`cwist_sse_response_*`): 일반 핸들러의 응답 본문에 프레임을 덧붙입니다.
   응답은 핸들러가 반환할 때 전송하므로 개수가 정해진 이벤트 배치에 알맞습니다.
-* **스트림 모드**(`cwist_sse_stream_*`): 헤더를 클라이언트 소켓에 바로 쓰고, 이벤트는 쓰는
-  즉시 보냅니다. 시간이 지나면서 생기는 이벤트에 알맞습니다.
+* **스트림 모드**(`cwist_sse_stream_*`): 응답이 끝날 때까지 기다리지 않고 헤더와 이벤트를
+  각각 보냅니다. 시간이 지나면서 생기는 이벤트에 알맞습니다.
 
 함수 대부분은 `cwist_error_t`를 반환합니다. 인자가 잘못되어(`NULL` 포인터나 `-1`보다 작은
 `retry_ms`) 거부되거나 프레임을 만들지 못한 호출은 `err_i16 == -1`을 반환합니다. 테스트는
@@ -90,13 +90,20 @@ cwist_error_t cwist_sse_response_comment(cwist_http_response *res, const char *c
 ```c
 cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req);
 ```
-`200 OK` 상태 줄과 SSE 헤더를 `req->client_fd`에 쓰고 `req->upgraded`를 설정합니다.
-핸들러가 반환하면 서버는 `req->upgraded`를 보고 자체 응답을 쓰지 않으며 연결을 유지하지도
-않으므로, 모든 이벤트는 핸들러가 반환하기 전에 보내야 합니다. `req`가 `NULL`이거나,
-`req->client_fd`가 음수이거나, `req->upgraded`가 이미 설정되어 있거나, 요청이 HTTPS,
-HTTP/2 또는 HTTP/3로 들어왔거나, 쓰기에 실패하면 `NULL`을 반환합니다. 라이브 스트림은
-소켓에 직접 쓰므로 평문 HTTP/1.x 연결에서만 동작합니다. 다른 전송 계층에서는 아무것도 쓰지
-않으며, 핸들러는 그 대신 `cwist_sse_response_init()`으로 버퍼링된 응답을 보낼 수 있습니다.
+요청이 들어온 전송 계층에서 라이브 스트림을 엽니다. HTTP/1.x(평문 또는 HTTPS), HTTP/2,
+HTTP/3에서 동작합니다. `200 OK` 상태와 SSE 헤더를 보내고 `req->upgraded`를 설정하므로
+서버는 자체 응답을 쓰지 않습니다. 스트림은 핸들러가 반환한 뒤에도 계속 쓸 수 있습니다. 핸들을
+보관해 두고 아무 스레드에서나 이벤트를 보낸 다음 `cwist_sse_stream_close()`로 해제하세요.
+`HEAD` 요청에는 헤더만 보내고, 이미 닫힌 스트림을 반환합니다. `req`가 `NULL`이거나,
+`req->upgraded`가 이미 설정되어 있거나, 스트림을 열 수 없으면 `NULL`을 반환합니다.
+
+헤더를 보내는 시점은 전송 계층마다 다릅니다. HTTP/1.x에서는 이 함수가 반환하기 전에 헤더를 씁니다.
+HTTP/2에서는 연결 스레드가 헤더를 보내며, 핸들러가 아직 실행 중일 때도 보냅니다. HTTP/3에서는
+핸들러가 반환하기 전에는 헤더도 이벤트도 보내지 않습니다. 따라서 핸들러는 반환해야 하고, 이후의
+이벤트는 다른 스레드에서 보내야 합니다.
+
+HTTP/2에서는 스트림이 열려 있어도 아무것도 오가지 않는 연결은 유지되지 않습니다. 애플리케이션이
+보내야 하는 하트비트는 `cwist_sse_stream_comment`에서 설명합니다.
 
 ### `cwist_sse_stream_send`
 ```c
@@ -120,11 +127,26 @@ cwist_error_t cwist_sse_stream_comment(cwist_sse_stream_t *stream, const char *c
 ```
 스트림에 주석 줄을 보냅니다. 예를 들어 하트비트로 씁니다.
 
+HTTP/2에서 이벤트 간격이 `CWIST_HTTP2_IDLE_TIMEOUT_MS`보다 길어질 수 있으면 애플리케이션이
+직접 하트비트를 보내야 합니다. 이 시간 동안 연결에 진행이 없으면 SSE 스트림이 열려 있어도 서버가
+GOAWAY를 보냅니다. 타임아웃이 모두 기본값일 때 그 뒤로도 보내는 이벤트가 없으면
+`CWIST_HTTP2_GOAWAY_GRACE_MS`가 지난 시점에 스트림이 끊깁니다. 클라이언트는 END_STREAM을 받지
+못하고, 이후 이 스트림에 보내는 호출은 `err_i16 == -1`을 반환합니다.
+
+서버가 이벤트나 주석을 쓰면 이 시간을 처음부터 다시 잽니다. 설정한 타임아웃보다 여유 있게 짧은
+간격으로 이벤트나 주석을 보내세요. 기본값인 300초라면 240초마다 주석 하나를 보내는 것이 한
+예입니다. 타임아웃을 바꾸는 애플리케이션은 이 간격도 함께 바꿔야 합니다.
+
+`CWIST_HTTP2_STREAM_TIMEOUT_MS`는 다른 제한입니다. 헤더 블록이나 본문이 더 도착하지 않는 요청에
+적용되며, 하트비트를 보내도 늘어나지 않습니다. 세 설정은 모두
+[런타임 설정](../runtime-config.md) 페이지에서 설명합니다.
+
 ### `cwist_sse_stream_close`
 ```c
 void cwist_sse_stream_close(cwist_sse_stream_t *stream);
 ```
-스트림 핸들을 해제합니다. 클라이언트 소켓은 닫지 않습니다. `NULL`을 넘겨도 됩니다.
+스트림을 끝내고 핸들을 해제합니다. HTTP/1.x에서는 소켓이나 TLS 세션을 닫습니다. HTTP/2와
+HTTP/3에서는 해당 스트림만 끝냅니다. `NULL`을 넘겨도 됩니다.
 
 ## 편의 매크로
 
@@ -152,7 +174,8 @@ static void handle_events(cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
-이벤트를 소켓으로 직접 스트리밍하는 핸들러입니다. 이벤트는 핸들러가 아직 실행 중일 때 전송합니다.
+스트림을 열고 직접 이벤트를 보내는 핸들러입니다. HTTP/1.x와 HTTP/2에서는 핸들러가 아직 실행 중일 때
+이벤트를 전송하고, HTTP/3에서는 핸들러가 반환한 뒤에 전송합니다.
 
 ```c
 static void handle_stream(cwist_http_request *req, cwist_http_response *res) {
