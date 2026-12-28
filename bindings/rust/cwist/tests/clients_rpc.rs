@@ -6,6 +6,9 @@
 //! against the binding's own servers. CWIST's server and shutdown state
 //! are process-wide, so the tests run one at a time under `SERIAL`.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::grpc::{self, GrpcError, Status};
 use cwist::protobuf::{self, Field, Reader, Value, WireType, Writer};
 use cwist::{
@@ -29,14 +32,6 @@ fn serial() -> MutexGuard<'static, ()> {
     // no server is running between tests.
     unsafe { cwist_sys::g_cwist_drain_timeout_sec = 0 };
     guard
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// An `App` serving on its own thread; dropping it shuts the server down.
@@ -63,21 +58,16 @@ where
         setup(&mut app);
         let _ = tx.send(app.listen(port));
     });
-    let server = Server { done: rx };
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
-            let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-            let _ = s.write_all(b"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-            let mut out = String::new();
-            let _ = s.read_to_string(&mut out);
-            if out.ends_with("pong") {
-                return server;
-            }
-        }
-        assert!(Instant::now() < deadline, "server did not come up");
-        thread::sleep(Duration::from_millis(25));
-    }
+    wait_until_up(&rx, || {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
+        s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+        s.write_all(b"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .ok()?;
+        let mut out = String::new();
+        s.read_to_string(&mut out).ok()?;
+        out.ends_with("pong").then_some(())
+    });
+    Server { done: rx }
 }
 
 fn text(res: &OwnedResponse) -> String {
@@ -896,7 +886,15 @@ fn grpc_handlers_are_released_when_their_registration_ends() {
 #[test]
 fn app_http3_route_reaches_the_quic_connection() {
     let _s = serial();
-    let port = free_port();
+    // This app uses the same port for TCP and the dual-stack QUIC socket.
+    let port = (0..16)
+        .map(|_| free_port())
+        .find(|&port| match UdpSocket::bind(("::", port)) {
+            Ok(_) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => false,
+            Err(err) => panic!("UDP bind failed: {err}"),
+        })
+        .expect("no port available for both TCP and UDP");
     let datagrams = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
     let seen = Arc::clone(&datagrams);
     let _server = serve(port, move |app| {

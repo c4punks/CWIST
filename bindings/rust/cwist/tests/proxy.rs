@@ -4,20 +4,15 @@
 //! worker per core by default. This binary holds a single test that sets
 //! `CWIST_WORKERS=1` before anything else runs, so nothing forks.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::proxy::Proxy;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use std::time::Duration;
 
 /// A minimal HTTP/1.1 upstream: answers every request with its request
 /// line and `Host` header, then closes.
@@ -98,7 +93,12 @@ fn proxy_forwards_http_tcp_and_udp() {
 
     let up = upstream();
     let udp_up = udp_upstream();
-    let (forward, named, tcp, udp) = (free_port(), free_port(), free_port(), free_port());
+    let (forward, named, tcp) = (free_port(), free_port(), free_port());
+    let udp = UdpSocket::bind("0.0.0.0:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
 
     let mut proxy = Proxy::new().unwrap();
     // The configuration is process-wide: one Proxy at a time.
@@ -139,16 +139,9 @@ fn proxy_forwards_http_tcp_and_udp() {
     });
 
     // Port forward: any Host, the path unchanged.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let (status, body) = loop {
-        if let Some(answer) = get(forward, "/hello?x=1", "whatever") {
-            if answer.0 == 200 {
-                break answer;
-            }
-        }
-        assert!(Instant::now() < deadline, "proxy did not come up");
-        thread::sleep(Duration::from_millis(25));
-    };
+    let (status, body) = wait_until_up(&rx, || {
+        get(forward, "/hello?x=1", "whatever").filter(|(status, _)| *status == 200)
+    });
     assert_eq!(status, 200);
     assert!(body.starts_with("GET /hello?x=1 HTTP/1.1|"), "{body}");
 

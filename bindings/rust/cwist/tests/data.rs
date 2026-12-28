@@ -7,6 +7,9 @@
 //! `data_services.rs` and are skipped unless their environment variable
 //! is set.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::{
     middleware, App, Db, DbCrypt, DbPool, Error, Migration, MySql, Nats, Nuke, NukeError, Orm,
     OrmDialect, OrmValue, Postgres, RdbmsProvider, Redis, RedisPool, RedisReply, TestClient,
@@ -37,14 +40,6 @@ fn remove_db(path: &std::path::Path) {
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 #[test]
@@ -977,15 +972,11 @@ fn app_redis_pool_and_shared_rate_limit() {
     });
     // The fake server counts every EVAL as one request of the same
     // window, so exactly three requests pass, whichever they are.
-    let deadline = Instant::now() + Duration::from_secs(10);
     let mut statuses = Vec::new();
-    while statuses.len() < 5 {
+    wait_until_up(&rx, || {
         let response = raw_get(port, "/greeting");
         match status(&response) {
-            0 => {
-                assert!(Instant::now() < deadline, "server did not come up");
-                thread::sleep(Duration::from_millis(25));
-            }
+            0 => return None,
             200 => {
                 assert!(response.ends_with("hello"), "{response}");
                 statuses.push(200);
@@ -999,7 +990,8 @@ fn app_redis_pool_and_shared_rate_limit() {
             }
             other => panic!("unexpected status {other}: {response}"),
         }
-    }
+        (statuses.len() == 5).then_some(())
+    });
     assert_eq!(statuses, [200, 200, 200, 429, 429]);
     assert_eq!(state.evals.load(Ordering::SeqCst), 5);
     cwist::shutdown();
