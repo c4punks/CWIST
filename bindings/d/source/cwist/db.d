@@ -205,23 +205,8 @@ struct PooledDb
 {
     Db db;
     alias db this;
-    private cwist_db_pool_t* pool;
 
-    @disable this(this);
-
-    ~this() @trusted
-    {
-        release();
-    }
-
-    /// Returns the connection to the pool. Idempotent.
-    void release() @trusted
-    {
-        if (db.raw !is null && pool !is null)
-            cwist_db_pool_release(pool, db.raw);
-        db.raw = null;
-        pool = null;
-    }
+    mixin SqlLease!(db, cwist_db_pool_t, cwist_db, cwist_db_pool_release);
 }
 
 /**
@@ -283,6 +268,7 @@ struct DbPool
         if (l.db.raw is null)
             throw new CwistException("cannot acquire a pooled connection");
         l.db.borrowed = true;
+        l.slot = l.db.raw;
         l.pool = raw;
         return l;
     }
@@ -295,6 +281,7 @@ struct DbPool
             return false;
         lease.db.raw = c;
         lease.db.borrowed = true;
+        lease.slot = c;
         lease.pool = raw;
         return true;
     }
@@ -720,8 +707,8 @@ private mixin template SqlClient(alias isConnected, alias execFn, alias execPara
 }
 
 /**
- * The lease side of a server pool. The pool gets `slot` back, not the handle
- * in the public `view`, so closing the view does not lose the slot.
+ * A SQL pool lease keeps `slot` separate from the public `view` so it can
+ * return the connection even after the view has been closed.
  */
 private mixin template SqlLease(alias view, Pool, Conn, alias releaseFn)
 {
@@ -1677,6 +1664,33 @@ unittest
     assert(some);
     auto lone = OwnedRequest.parse("GET / HTTP/1.1\r\nHost: h\r\n\r\n");
     assert(requestDb(lone).isNull);
+}
+
+// A SQLite lease still returns its slot after the borrowed view is closed.
+unittest
+{
+    auto pool = DbPool.create(":memory:", 1);
+    auto lease = pool.acquire();
+    auto slot = lease.ptr;
+    // If a release loses the slot, keep pool destruction from waiting forever.
+    scope (failure)
+        cwist_db_pool_release(pool.ptr, slot);
+
+    lease.close();
+    assert(lease.isNull && pool.inUse == 1);
+    assert(throws({ lease.exec("SELECT 1"); }));
+    lease.release();
+    lease.release();
+    assert(pool.inUse == 0);
+
+    {
+        PooledDb next;
+        assert(pool.tryAcquire(100, next));
+        next.exec("SELECT 1");
+        next.db.close();
+        assert(next.isNull && pool.inUse == 1);
+    }
+    assert(pool.inUse == 0);
 }
 
 // `SqlLease` returns the slot once, whether the view was closed or not.
