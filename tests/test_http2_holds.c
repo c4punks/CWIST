@@ -319,7 +319,8 @@ static void net_stop(void) {
     cwist_shutdown_request();
 }
 
-/* The app does something on its own thread. It sets the time of the next one. */
+/* The app does something on its own thread. It sets the time of the next one.
+ * With a shutdown scheduled too, the earlier of the two comes first. */
 static void net_app_act(void) {
     net.app_ms = 0;
     net.app_act();
@@ -362,14 +363,16 @@ static int fake_poll(struct pollfd *fds, nfds_t n, int timeout_ms) {
         if (ready || now_ms() >= end) return ready;
         if (running) continue;
         uint64_t next = input_next_ms() < end ? input_next_ms() : end;
+        bool act = net.app_ms && net.app_ms <= next;
+        if (act) next = net.app_ms > now_ms() ? net.app_ms : now_ms();
         bool stop = net.stop_ms && net.stop_ms <= next;
         if (stop) next = net.stop_ms;
-        bool act = !stop && net.app_ms && net.app_ms <= next;
-        if (act) next = net.app_ms;
         net.held_ms += next - now_ms();
         atomic_store(&net.now_ms, next);
-        if (stop) net_stop();
-        if (act) net_app_act();
+        if (stop)
+            net_stop();
+        else if (act)
+            net_app_act();
     }
 }
 
@@ -467,12 +470,9 @@ static int net_serve(void) {
             uint64_t next = input_next_ms();
             expired = next > net.park_end_ms;
             if (expired) next = net.park_end_ms;
-            if (net.app_ms && net.app_ms <= next) {
-                atomic_store(&net.now_ms, net.app_ms);
-                net_app_act();
-                CHECK(park_woken());
-                expired = false;
-            } else if (net.stop_ms && net.stop_ms <= next) {
+            bool act = net.app_ms && net.app_ms <= next;
+            if (act) next = net.app_ms > now_ms() ? net.app_ms : now_ms();
+            if (net.stop_ms && net.stop_ms <= next) {
                 /* As https_park_stop(): only a session with a wake descriptor
                  * goes back to a thread. */
                 atomic_store(&net.now_ms, net.stop_ms);
@@ -485,6 +485,11 @@ static int net_serve(void) {
                 }
             } else {
                 atomic_store(&net.now_ms, next);
+                if (act) {
+                    net_app_act();
+                    CHECK(park_woken());
+                    expired = false;
+                }
             }
         }
         atomic_fetch_add(&net.now_ms, net.queue_ms);
