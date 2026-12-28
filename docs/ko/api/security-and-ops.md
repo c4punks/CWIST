@@ -218,7 +218,7 @@ void cwist_app_enable_openapi(cwist_app *app, const char *json_path,
 void cwist_openapi_annotate(cwist_app *app, const char *method, const char *path,
                             const char *summary, const char *tags);
 ```
-`cwist_app_enable_openapi()`는 `GET json_path`(기본 `"/openapi.json"`) 라우트를 등록해 실행 시점 라우트 테이블로부터 OpenAPI 3.1 문서를 생성합니다(`:id` 세그먼트를 `{id}` 경로 파라미터로 변환). 같은 `app`에 대한 두 번째 호출은 무시됩니다. `cwist_openapi_annotate()`는 OpenAPI 활성화 이후 특정 연산에 `summary`와 쉼표 구분 `tags`를 연결합니다.
+`cwist_app_enable_openapi()`는 `GET json_path`(기본 `"/openapi.json"`) 라우트를 등록해 실행 시점 라우트 테이블로부터 OpenAPI 3.1 문서를 생성합니다(`:id` 세그먼트를 `{id}` 경로 파라미터로 변환). `/users/:id`와 `/users/:uid`처럼 파라미터 이름만 다른 라우트는 하나의 path item과 그 파라미터 이름을 공유합니다. 같은 `app`에 대한 두 번째 호출은 무시됩니다. `cwist_openapi_annotate()`는 OpenAPI 활성화 이후 특정 연산에 `summary`와 쉼표 구분 `tags`를 연결합니다.
 
 ## 시퀀스 분할 및 인증 봉투
 
