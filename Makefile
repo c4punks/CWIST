@@ -20,6 +20,10 @@ CROSS_CMAKE_FLAGS = -DCMAKE_SYSTEM_NAME=Linux \
                     -DCMAKE_AR=$(shell command -v $(AR)) \
                     -DCMAKE_RANLIB=$(shell command -v $(RANLIB))
 endif
+# Position-independent like the CWIST objects (-fPIC in COMMON_WARNINGS), so
+# that libcwist.a and its archives can be linked into a shared library, such
+# as a Node.js or Python extension.
+VENDOR_CMAKE_FLAGS = -DCMAKE_POSITION_INDEPENDENT_CODE=ON $(CROSS_CMAKE_FLAGS)
 CC ?= gcc
 CXX ?= g++
 RANLIB ?= ranlib
@@ -1232,7 +1236,7 @@ $(USRSCTP_STAMP):
 		-DCMAKE_BUILD_TYPE=Release \
 		-DBUILD_SHARED_LIBS=OFF \
 		-Dsctp_build_programs=OFF \
-		-Dsctp_build_fuzzer=OFF $(CROSS_CMAKE_FLAGS)
+		-Dsctp_build_fuzzer=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(USRSCTP_BUILD_DIR) --target usrsctp
 	@rm -f $(USRSCTP_BUILD_DIR)/.usrsctp_built_*
 	@touch $@
@@ -1366,7 +1370,7 @@ $(CJSON_LIB): Makefile
 
 $(URIPARSER_LIB):
 	@echo "Configuring uriparser..."
-	cmake -S $(URIPARSER_DIR) -B $(URIPARSER_BUILD_DIR) -DCMAKE_C_COMPILER=$(CC) $(URIPARSER_CMAKE_FLAGS) $(CROSS_CMAKE_FLAGS)
+	cmake -S $(URIPARSER_DIR) -B $(URIPARSER_BUILD_DIR) -DCMAKE_C_COMPILER=$(CC) $(URIPARSER_CMAKE_FLAGS) $(VENDOR_CMAKE_FLAGS)
 	@echo "Building uriparser..."
 	cmake --build $(URIPARSER_BUILD_DIR) --target uriparser
 
@@ -1379,7 +1383,7 @@ $(BORINGSSL_STAMP):
 	cmake -S $(BORINGSSL_DIR) -B $(BORINGSSL_BUILD_DIR) \
 		-DCMAKE_C_COMPILER=$(CC) \
 		-DCMAKE_CXX_COMPILER=$(CXX) \
-		-DCMAKE_BUILD_TYPE=Release $(CROSS_CMAKE_FLAGS)
+		-DCMAKE_BUILD_TYPE=Release $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(BORINGSSL_BUILD_DIR) --target ssl crypto
 	@rm -f $(BORINGSSL_BUILD_DIR)/.boringssl_built*
 	@touch $@
@@ -1405,7 +1409,7 @@ $(MBEDTLS_STAMP):
 		-DCMAKE_C_FLAGS="$(MBEDTLS_CONFIG_DEFINES)" \
 		-DBUILD_SHARED_LIBS=OFF \
 		-DENABLE_TESTING=OFF \
-		-DENABLE_PROGRAMS=OFF $(CROSS_CMAKE_FLAGS)
+		-DENABLE_PROGRAMS=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(MBEDTLS_BUILD_DIR) --target mbedtls mbedx509 mbedcrypto
 	@rm -f $(MBEDTLS_BUILD_DIR)/.mbedtls_built_*
 	@touch $@
@@ -1462,7 +1466,7 @@ $(LSQUIC_STAMP): $(LSQUIC_SRC_STAMP) $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB
 		-DBORINGSSL_LIB_crypto=$(abspath $(BORINGSSL_CRYPTO_LIB)) \
 		-DBORINGSSL_INCLUDE=$(abspath $(BORINGSSL_DIR)/include) \
 		-DLSQUIC_WEBTRANSPORT=ON \
-		-DBUILD_SHARED_LIBS=OFF $(CROSS_CMAKE_FLAGS)
+		-DBUILD_SHARED_LIBS=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(LSQUIC_BUILD_DIR) --target lsquic
 	@rm -f $(LSQUIC_BUILD_DIR)/.lsquic_built_*
 	@touch $@
@@ -1475,7 +1479,7 @@ $(CNATS_LIB):
 		-DCMAKE_BUILD_TYPE=Release \
 		-DBUILD_SHARED_LIBS=OFF \
 		-DNATS_BUILD_WITH_TLS=OFF \
-		-DNATS_BUILD_STREAMING=OFF $(CROSS_CMAKE_FLAGS)
+		-DNATS_BUILD_STREAMING=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(CNATS_DIR)/build --target nats_static
 
 # --- Test Targets ---
