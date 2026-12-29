@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { isMainThread } = require('node:worker_threads');
 
 const native = loadNative();
 
@@ -27,6 +28,7 @@ const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 // CWIST writes these itself from the body and the connection.
 const FRAMING = new Set(['content-length', 'transfer-encoding', 'connection']);
 const EMPTY = Buffer.alloc(0);
+const STOP_SIGNALS = ['SIGTERM', 'SIGINT'];
 
 function headerName(name) {
   if (typeof name !== 'string' || !TOKEN.test(name)) {
@@ -349,7 +351,8 @@ class App {
    * once connections are accepted; rejects when the port cannot be bound.
    *
    * `drainTimeout` is how many seconds a stop waits for open requests.
-   * `signals: false` leaves SIGTERM and SIGINT to the application.
+   * SIGTERM and SIGINT stop the server like `close()`, unless `signals` is
+   * false.
    */
   listen(port, { drainTimeout, signals = true } = {}) {
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -365,8 +368,16 @@ class App {
     if (this.#state !== 'idle') return Promise.reject(new Error('the app is already listening'));
     const ready = deferred();
     const closed = deferred();
+    // Node replaces the signal handlers of CWIST when the application adds a
+    // listener, so stop the server from a listener too. Workers have no signal
+    // events: there, CWIST keeps its handlers.
+    const byListener = signals && isMainThread;
+    const byCwist = signals && !isMainThread;
+    const stop = () => void this.close();
+    const forget = () => STOP_SIGNALS.forEach((name) => process.removeListener(name, stop));
+    if (byListener) STOP_SIGNALS.forEach((name) => process.on(name, stop));
     try {
-      native.listen(this.#native, port, signals, drainTimeout ?? -1, (event, ...args) => {
+      native.listen(this.#native, port, byCwist, drainTimeout ?? -1, (event, ...args) => {
         if (event === 'request') {
           this.#dispatch(...args);
         } else if (event === 'listening') {
@@ -374,11 +385,13 @@ class App {
           ready.resolve(args[0]);
         } else {
           this.#state = 'idle';
+          forget();
           ready.reject(new Error(`cannot listen on port ${port}`)); // No-op after "listening".
           closed.resolve();
         }
       });
     } catch (error) {
+      forget();
       return Promise.reject(error);
     }
     this.#state = 'starting';

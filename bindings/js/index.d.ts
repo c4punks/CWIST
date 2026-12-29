@@ -63,8 +63,9 @@ export interface ListenOptions {
    */
   drainTimeout?: number;
   /**
-   * By default SIGTERM and SIGINT stop the server like `close()`, and the
-   * application does not see them. False leaves both to the application.
+   * By default SIGTERM and SIGINT stop the server like `close()`. Listeners
+   * of the application for them are called too. False leaves both signals to
+   * the application.
    */
   signals?: boolean;
 }

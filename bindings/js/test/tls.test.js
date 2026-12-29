@@ -375,6 +375,31 @@ test('process.exit() works while TLS requests are open', async () => {
   assert.deepEqual(await once(child, 'exit'), [7, null]);
 });
 
+test('SIGTERM stops the server and also reaches the listeners of the application', async () => {
+  const { error, stdout } = await run(`
+    const app = cwist.createApp().get('/', (req, res) => res.send('up'));
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const received = [];
+    (async () => {
+      await app.listen(0);
+      process.on('SIGTERM', () => received.push('during'));
+      process.kill(process.pid, 'SIGTERM');
+      await Promise.race([app.closed.then(() => received.push('closed')), wait(3000)]);
+      // The listener works on without a server, and next to the next one.
+      process.kill(process.pid, 'SIGTERM');
+      await wait(100);
+      await app.listen(0);
+      process.kill(process.pid, 'SIGTERM');
+      await Promise.race([app.closed.then(() => received.push('closed')), wait(3000)]);
+      console.log('RECEIVED', received.join(' '), process.listenerCount('SIGTERM'),
+        process.listenerCount('SIGINT'));
+      process.exit(0);
+    })();
+  `);
+  assert.equal(error, null);
+  assert.match(stdout, /RECEIVED during closed during during closed 1 0\n/);
+});
+
 test('signals: false leaves SIGTERM to the application', async () => {
   const child = spawn(process.execPath, script(`
     const app = cwist.createApp().get('/', (req, res) => res.send('up'));

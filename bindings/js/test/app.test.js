@@ -297,3 +297,25 @@ test('SIGTERM stops the server and lets the process end', async () => {
   assert.deepEqual([code, signal], [0, null]);
   assert.match(out, /CLOSED/);
 });
+
+test('SIGTERM stops a server in a worker thread', async () => {
+  const run = await new Promise((resolve) => {
+    execFile(process.execPath, script(`
+      const { Worker } = require('node:worker_threads');
+      const worker = new Worker(\`
+        const { parentPort, workerData } = require('node:worker_threads');
+        const app = require(workerData).createApp().get('/', (req, res) => res.send('up'));
+        app.listen(0).then((port) => parentPort.postMessage(port));
+        app.closed.then(() => parentPort.postMessage('CLOSED'));
+      \`, { eval: true, workerData: ${JSON.stringify(path.join(__dirname, '..'))} });
+      worker.on('message', async (message) => {
+        console.log(message === 'CLOSED' ? message : 'PORT');
+        if (message === 'CLOSED') return;
+        console.log(await (await fetch('http://127.0.0.1:' + message)).text());
+        process.kill(process.pid, 'SIGTERM');
+      });
+    `), { timeout: 30000 }, (error, stdout) => resolve({ error, stdout }));
+  });
+  assert.equal(run.error, null);
+  assert.match(run.stdout, /PORT\n(.*\n)*up\n(.*\n)*CLOSED/);
+});

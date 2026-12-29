@@ -24,6 +24,8 @@
 
 #include "cwist.h"
 
+#include <sched.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -832,7 +834,8 @@ static napi_value use_http2(napi_env env, napi_callback_info info) {
 
 /* listen(app, port, signals, drainTimeout, callback): callback(event, ...)
  * gets "listening" with the port, "request" for each request, and "close" with
- * the result, last. A negative drainTimeout keeps CWIST's own. */
+ * the result, last. signals keeps the signal handlers of CWIST installed while
+ * it runs. A negative drainTimeout keeps CWIST's own. */
 static napi_value start_listening(napi_env env, napi_callback_info info) {
     napi_value argv[5], name;
     if (!get_args(env, info, 5, argv)) return NULL;
@@ -861,6 +864,8 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     app->old_drain_timeout = g_cwist_drain_timeout_sec;
     if (drain_timeout >= 0) g_cwist_drain_timeout_sec = drain_timeout;
 
+    struct sigaction before;
+    sigaction(SIGTERM, NULL, &before);
     bool writers = app->tls && writers_open();
     bool started = writers == app->tls && pthread_create(&app->server, NULL, server_main, app) == 0;
     if (started && pthread_create(&app->watcher, NULL, watcher_main, app) != 0) {
@@ -885,11 +890,13 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
      * frees that function. */
     napi_add_env_cleanup_hook(env, on_env_cleanup, app);
     if (!signals) {
-        /* CWIST always installs its signal handlers, before it binds. Take them
-         * out before JavaScript goes on and may add its own. */
-        while (!atomic_load(&app->returned) &&
-               __atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST) < 0) {
-            sleep_ms();
+        /* CWIST always installs its signal handlers, as the first thing that
+         * cwist_app_listen_ex() does. Put those of Node back at once, and
+         * before JavaScript goes on and may change them. */
+        struct sigaction now = before;
+        while (!atomic_load(&app->returned) && now.sa_handler == before.sa_handler) {
+            sched_yield();
+            sigaction(SIGTERM, NULL, &now);
         }
         cwist_shutdown_restore_handlers();
     }

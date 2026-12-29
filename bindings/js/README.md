@@ -90,11 +90,14 @@ app.reloadTls('/etc/ssl/site/fullchain.pem', '/etc/ssl/site/key.pem');
   flag per process. A second `listen` rejects until the first server stopped.
   The server runs in one process; it does not fork workers.
 - The server listens on all interfaces.
-- While it runs, SIGTERM and SIGINT stop it gracefully, and handlers added with
-  `process.on` for these signals are not called. `app.closed` resolves when the
-  server has stopped, and the earlier handlers are back in place. With
+- While it runs, SIGTERM and SIGINT stop it like `close()`. Listeners that the
+  application adds with `process.on` for these signals are called too.
+  `app.closed` resolves when the server has stopped. With
   `listen(port, { signals: false })` both signals are left to the application,
   which can call `close()` itself.
+- In a worker thread Node has no signal events, so CWIST handles both signals
+  there. A listener that the main thread adds for them after `listen` replaces
+  that, and has to tell the worker to call `close()`.
 - `close()` waits for open requests, at most `drainTimeout` seconds, an option
   of `listen`. The default is `CWIST_DRAIN_TIMEOUT`, or 5. The connections of
   requests without an answer are closed then, and later answers are dropped.
