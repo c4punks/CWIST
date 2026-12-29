@@ -37,6 +37,8 @@
 /* Requests waiting for the JavaScript thread. Past this many, new requests
  * get 503 instead of growing the queue without bound. */
 #define MAX_QUEUED 65536u
+/* The same for the sum of their bodies. One alone may be larger. */
+#define MAX_QUEUED_BYTES ((size_t)256 * 1024 * 1024)
 
 /* Writer threads. CWIST has the same default limit for its TLS threads. */
 #define MAX_WRITERS 256u
@@ -62,6 +64,7 @@ typedef struct js_app {
     int old_drain_timeout; /* g_cwist_drain_timeout_sec before this run. */
     atomic_bool returned;
     atomic_uint queued;
+    atomic_size_t queued_bytes;
     atomic_size_t tls_open; /* Exchanges with by_writer that are not completed. */
     pthread_mutex_t lock;   /* Guards open and the links of its exchanges. */
     struct exchange *open;  /* Exchanges without an answer. */
@@ -477,11 +480,25 @@ static void answer_now(cwist_http_response *res, cwist_http_status_t status) {
     (void)cwist_http_response_set_body(res, reason, reason ? strlen(reason) : 0);
 }
 
+/* Count a request with a body of @p bytes as waiting for JavaScript. */
+static bool queue_enter(js_app *app, size_t bytes) {
+    unsigned requests = atomic_fetch_add(&app->queued, 1);
+    size_t before = atomic_fetch_add(&app->queued_bytes, bytes);
+    return requests < MAX_QUEUED && (before == 0 || before + bytes <= MAX_QUEUED_BYTES);
+}
+
+static void queue_leave(js_app *app, size_t bytes) {
+    atomic_fetch_sub(&app->queued, 1);
+    atomic_fetch_sub(&app->queued_bytes, bytes);
+}
+
 /* Hand a request to JavaScript handler @p r, on a CWIST thread. */
 static void forward(route *r, cwist_http_request *req, cwist_http_response *res) {
     js_app *app = r->app;
-    if (atomic_fetch_add(&app->queued, 1) >= MAX_QUEUED) {
-        atomic_fetch_sub(&app->queued, 1);
+    size_t bytes = 0;
+    (void)cwist_http_request_body(req, &bytes);
+    if (!queue_enter(app, bytes)) {
+        queue_leave(app, bytes);
         answer_now(res, CWIST_HTTP_SERVICE_UNAVAILABLE);
         return;
     }
@@ -494,7 +511,7 @@ static void forward(route *r, cwist_http_request *req, cwist_http_response *res)
     }
     cwist_async *async = ex ? cwist_async_defer(req, res) : NULL;
     if (!async) {
-        atomic_fetch_sub(&app->queued, 1);
+        queue_leave(app, bytes);
         if (ex) exchange_destroy(ex, CWIST_HTTP_INTERNAL_ERROR);
         answer_now(res, CWIST_HTTP_INTERNAL_ERROR);
         return;
@@ -504,7 +521,7 @@ static void forward(route *r, cwist_http_request *req, cwist_http_response *res)
     if (by_writer) atomic_fetch_add(&app->tls_open, 1);
     exchange_open(ex);
     if (napi_call_threadsafe_function(app->tsfn, ex, napi_tsfn_nonblocking) != napi_ok) {
-        atomic_fetch_sub(&app->queued, 1);
+        queue_leave(app, bytes);
         exchange_destroy(ex, CWIST_HTTP_SERVICE_UNAVAILABLE); /* Node is exiting. */
     }
 }
@@ -600,7 +617,7 @@ static napi_value pair_array(napi_env env, const span *pairs, size_t count,
 }
 
 static void deliver_request(napi_env env, napi_value callback, exchange *ex) {
-    atomic_fetch_sub(&ex->app->queued, 1);
+    queue_leave(ex->app, ex->body.len);
     napi_value argv[11];
     napi_create_string_latin1(env, "request", NAPI_AUTO_LENGTH, &argv[0]);
     if (napi_create_external(env, ex, exchange_finalize, NULL, &argv[1]) != napi_ok) {
@@ -865,6 +882,7 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     app->rc = -1;
     atomic_store(&app->returned, false);
     atomic_store(&app->queued, 0);
+    atomic_store(&app->queued_bytes, 0);
     cwist_shutdown_reset();
     __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
     app->old_drain_timeout = g_cwist_drain_timeout_sec;

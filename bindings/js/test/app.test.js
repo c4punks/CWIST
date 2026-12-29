@@ -309,6 +309,45 @@ test('a 405 of onStatus lists the allowed methods', async () => {
   assert.equal(none, 'ALLOW 404 null undefined');
 });
 
+test('large bodies do not pile up while JavaScript is busy', async () => {
+  const run = await new Promise((resolve) => {
+    execFile(process.execPath, script(`
+      const { Worker } = require('node:worker_threads');
+      const app = cwist.createApp().post('/', (req, res) => res.send(String(req.body.length)));
+      app.listen(0).then((port) => {
+        const refused = new Int32Array(new SharedArrayBuffer(4));
+        const worker = new Worker(\`
+          const http = require('node:http');
+          const { parentPort, workerData: { port, refused } } = require('node:worker_threads');
+          const body = Buffer.alloc(9 << 20);
+          const post = () => new Promise((resolve) => {
+            http.request({ port, method: 'POST', agent: false }, (res) => {
+              if (res.statusCode === 503) {
+                Atomics.store(refused, 0, 1);
+                Atomics.notify(refused, 0);
+              }
+              res.resume().on('end', () => resolve(res.statusCode));
+            }).on('error', (e) => resolve(e.code)).end(body);
+          });
+          Promise.all(Array.from({ length: 32 }, post)).then(async (first) =>
+            parentPort.postMessage({ first, then: await post() }));
+        \`, { eval: true, workerData: { port, refused } });
+        worker.on('message', async ({ first, then }) => {
+          const count = (status) => first.filter((s) => s === status).length;
+          console.log('STATUS', count(200), count(503), first.length, then, new Set(first));
+          await app.close();
+        });
+        // Block the JavaScript thread of the server until a request is refused.
+        console.log('BLOCKED', Atomics.wait(refused, 0, 0, 15000));
+      });
+    `), { timeout: 60000 }, (error, stdout) => resolve({ error, stdout }));
+  });
+  assert.equal(run.error, null);
+  assert.match(run.stdout, /BLOCKED (ok|not-equal)/);
+  const [ok, refused, all, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
+  assert.ok(ok > 0 && refused > 0 && ok + refused === all && then === 200, run.stdout);
+});
+
 test('SIGTERM stops the server and lets the process end', async () => {
   const child = spawn(process.execPath, script(`
     const app = cwist.createApp().get('/', (req, res) => res.send('up'));

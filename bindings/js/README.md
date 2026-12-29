@@ -107,5 +107,5 @@ app.reloadTls('/etc/ssl/site/fullchain.pem', '/etc/ssl/site/key.pem');
   once CWIST's own drain is over, and `close()` waits for it, at most
   `drainTimeout` more. CWIST cuts off a response that is only partly written
   when the stop begins.
-- At most 65536 requests wait for the JavaScript thread; more are answered with
-  503.
+- At most 65536 requests, with at most 256 MiB of bodies, wait for the
+  JavaScript thread; more are answered with 503.
