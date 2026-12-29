@@ -24,7 +24,7 @@
 
 #include "cwist.h"
 
-#include <sched.h>
+#include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -536,6 +536,45 @@ static void on_status(void *user_ctx, cwist_http_request *req, cwist_http_respon
     forward((route *)user_ctx, req, res);
 }
 
+/* --- Signals -------------------------------------------------------------- */
+
+/* The addon handles SIGTERM and SIGINT itself, not CWIST, so that the listeners
+ * of the application run too. The handler asks the server to stop at once, also
+ * while JavaScript is busy, and then calls the one it replaced. That is always
+ * the one Node installs with the first listener: index.js adds a listener before
+ * it calls listen(), so a later one does not make Node replace this handler. */
+static const int STOP_SIGNALS[] = {SIGTERM, SIGINT};
+static struct sigaction g_replaced[2];
+
+static void on_signal(int sig) {
+    int saved_errno = errno;
+    cwist_shutdown_request();
+    void (*next)(int) = g_replaced[sig == SIGINT].sa_handler;
+    if (next != SIG_DFL && next != SIG_IGN) next(sig);
+    errno = saved_errno;
+}
+
+static void signals_take(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    sa.sa_handler = on_signal;
+    for (size_t i = 0; i < 2; i++) {
+        sigaction(STOP_SIGNALS[i], NULL, &g_replaced[i]); /* First: on_signal() reads it. */
+        sigaction(STOP_SIGNALS[i], &sa, NULL);
+    }
+}
+
+/* Leaves a signal alone that has another handler by now, or was never taken. */
+static void signals_give_back(void) {
+    for (size_t i = 0; i < 2; i++) {
+        struct sigaction now;
+        sigaction(STOP_SIGNALS[i], NULL, &now);
+        if (now.sa_handler == on_signal) sigaction(STOP_SIGNALS[i], &g_replaced[i], NULL);
+    }
+}
+
 /* --- Server threads ------------------------------------------------------- */
 
 static void *server_main(void *arg) {
@@ -571,6 +610,7 @@ static void *watcher_main(void *arg) {
 /* Both threads are done: forget the run. JavaScript thread. */
 static void server_finish(js_app *app) {
     pthread_join(app->watcher, NULL);
+    signals_give_back();
     cwist_shutdown_reset();
     g_cwist_drain_timeout_sec = app->old_drain_timeout;
     app->serving = false;
@@ -857,8 +897,8 @@ static napi_value use_http2(napi_env env, napi_callback_info info) {
 
 /* listen(app, port, signals, drainTimeout, callback): callback(event, ...)
  * gets "listening" with the port, "request" for each request, and "close" with
- * the result, last. signals keeps the signal handlers of CWIST installed while
- * it runs. A negative drainTimeout keeps CWIST's own. */
+ * the result, last. With signals, SIGTERM and SIGINT stop the server. A negative
+ * drainTimeout keeps CWIST's own. */
 static napi_value start_listening(napi_env env, napi_callback_info info) {
     napi_value argv[5], name;
     if (!get_args(env, info, 5, argv)) return NULL;
@@ -888,8 +928,7 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     app->old_drain_timeout = g_cwist_drain_timeout_sec;
     if (drain_timeout >= 0) g_cwist_drain_timeout_sec = drain_timeout;
 
-    struct sigaction before;
-    sigaction(SIGTERM, NULL, &before);
+    g_cwist_handle_signals = 0; /* See on_signal(). */
     bool writers = app->tls && writers_open();
     bool started = writers == app->tls && pthread_create(&app->server, NULL, server_main, app) == 0;
     if (started && pthread_create(&app->watcher, NULL, watcher_main, app) != 0) {
@@ -913,17 +952,7 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     /* Registered after the thread-safe function, so it runs before Node
      * frees that function. */
     napi_add_env_cleanup_hook(env, on_env_cleanup, app);
-    if (!signals) {
-        /* CWIST always installs its signal handlers, as the first thing that
-         * cwist_app_listen_ex() does. Put those of Node back at once, and
-         * before JavaScript goes on and may change them. */
-        struct sigaction now = before;
-        while (!atomic_load(&app->returned) && now.sa_handler == before.sa_handler) {
-            sched_yield();
-            sigaction(SIGTERM, NULL, &now);
-        }
-        cwist_shutdown_restore_handlers();
-    }
+    if (signals) signals_take();
     return NULL;
 }
 

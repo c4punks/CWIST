@@ -62,7 +62,8 @@ function script(code) {
 
 function run(code) {
   return new Promise((resolve) => {
-    execFile(process.execPath, script(code), { timeout: 60000 }, (error, stdout) =>
+    const options = { timeout: 60000, killSignal: 'SIGKILL' };
+    execFile(process.execPath, script(code), options, (error, stdout) =>
       resolve({ error, stdout }));
   });
 }

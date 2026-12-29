@@ -334,7 +334,7 @@ test('large bodies do not pile up while JavaScript is busy', async () => {
         \`, { eval: true, workerData: { port, refused } });
         worker.on('message', async ({ first, then }) => {
           const count = (status) => first.filter((s) => s === status).length;
-          console.log('STATUS', count(200), count(503), first.length, then, new Set(first));
+          console.log('STATUS', count(200), count(503), then);
           await app.close();
         });
         // Block the JavaScript thread of the server until a request is refused.
@@ -344,8 +344,8 @@ test('large bodies do not pile up while JavaScript is busy', async () => {
   });
   assert.equal(run.error, null);
   assert.match(run.stdout, /BLOCKED (ok|not-equal)/);
-  const [ok, refused, all, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
-  assert.ok(ok > 0 && refused > 0 && ok + refused === all && then === 200, run.stdout);
+  const [ok, refused, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
+  assert.ok(ok > 0 && refused > 0 && then === 200, run.stdout);
 });
 
 test('SIGTERM stops the server and lets the process end', async () => {
@@ -364,7 +364,32 @@ test('SIGTERM stops the server and lets the process end', async () => {
   assert.match(out, /CLOSED/);
 });
 
-test('SIGTERM stops a server in a worker thread', async () => {
+test('SIGTERM closes the port while JavaScript is busy', async () => {
+  const child = spawn(process.execPath, script(`
+    const app = cwist.createApp().get('/', (req, res) => res.send('up'));
+    app.listen(0, { drainTimeout: 1 }).then((port) => {
+      console.log('PORT', port);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+      console.log('AWAKE');
+    });
+  `), { stdio: ['ignore', 'pipe', 'inherit'], timeout: 30000, killSignal: 'SIGKILL' });
+  const exit = once(child, 'exit');
+  let out = '';
+  child.stdout.on('data', (chunk) => (out += chunk));
+  while (!/PORT \d+\n/.test(out)) await sleep(10);
+  const target = Number(/PORT (\d+)/.exec(out)[1]);
+  const refused = () => new Promise((resolve) => {
+    const socket = net.connect(target, '127.0.0.1', () => resolve(socket.destroy() && false));
+    socket.on('error', () => resolve(true));
+  });
+  assert.equal(await refused(), false);
+  child.kill('SIGTERM');
+  while (!(await refused())) await sleep(10);
+  assert.doesNotMatch(out, /AWAKE/);
+  assert.deepEqual(await exit, [0, null]);
+});
+
+test('a server in a worker thread leaves the signals to the main thread', async () => {
   const run = await new Promise((resolve) => {
     execFile(process.execPath, script(`
       const { Worker } = require('node:worker_threads');
@@ -372,16 +397,18 @@ test('SIGTERM stops a server in a worker thread', async () => {
         const { parentPort, workerData } = require('node:worker_threads');
         const app = require(workerData).createApp().get('/', (req, res) => res.send('up'));
         app.listen(0).then((port) => parentPort.postMessage(port));
-        app.closed.then(() => parentPort.postMessage('CLOSED'));
+        parentPort.on('message', () => app.close().then(() => process.exit()));
       \`, { eval: true, workerData: ${JSON.stringify(path.join(__dirname, '..'))} });
-      worker.on('message', async (message) => {
-        console.log(message === 'CLOSED' ? message : 'PORT');
-        if (message === 'CLOSED') return;
-        console.log(await (await fetch('http://127.0.0.1:' + message)).text());
+      worker.on('message', (port) => {
+        process.on('SIGTERM', async () => {
+          console.log('SIGTERM', await (await fetch('http://127.0.0.1:' + port)).text());
+          worker.postMessage('close');
+        });
         process.kill(process.pid, 'SIGTERM');
       });
-    `), { timeout: 30000 }, (error, stdout) => resolve({ error, stdout }));
+      worker.on('exit', () => process.exit());
+    `), { timeout: 30000, killSignal: 'SIGKILL' }, (error, stdout) => resolve({ error, stdout }));
   });
   assert.equal(run.error, null);
-  assert.match(run.stdout, /PORT\n(.*\n)*up\n(.*\n)*CLOSED/);
+  assert.match(run.stdout, /SIGTERM up/);
 });

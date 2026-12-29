@@ -362,7 +362,7 @@ class App {
    *
    * `drainTimeout` is how many seconds a stop waits for open requests.
    * SIGTERM and SIGINT stop the server like `close()`, unless `signals` is
-   * false.
+   * false or the server runs in a worker thread.
    */
   listen(port, { drainTimeout, signals = true } = {}) {
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -378,16 +378,15 @@ class App {
     if (this.#state !== 'idle') return Promise.reject(new Error('the app is already listening'));
     const ready = deferred();
     const closed = deferred();
-    // Node replaces the signal handlers of CWIST when the application adds a
-    // listener, so stop the server from a listener too. Workers have no signal
-    // events: there, CWIST keeps its handlers.
-    const byListener = signals && isMainThread;
-    const byCwist = signals && !isMainThread;
+    // The addon stops the server on a signal and passes it on to Node. Node
+    // installs its handler with the first listener, which would replace that of
+    // the addon, so add one before. In a worker, signals belong to the main thread.
+    const handle = signals && isMainThread;
     const stop = () => void this.close();
     const forget = () => STOP_SIGNALS.forEach((name) => process.removeListener(name, stop));
-    if (byListener) STOP_SIGNALS.forEach((name) => process.on(name, stop));
+    if (handle) STOP_SIGNALS.forEach((name) => process.on(name, stop));
     try {
-      native.listen(this.#native, port, byCwist, drainTimeout ?? -1, (event, ...args) => {
+      native.listen(this.#native, port, handle, drainTimeout ?? -1, (event, ...args) => {
         if (event === 'request') {
           this.#dispatch(...args);
         } else if (event === 'listening') {

@@ -29,10 +29,10 @@ app.listen(8080).then((port) => console.log(`listening on port ${port}`));
 
 - Node.js 22 or newer on Linux or macOS, and what `node-gyp` needs to build
   an addon (Python 3, make, a C compiler).
-- CWIST 4.7 or newer, but below 5, installed with `make install` and found by
-  `pkg-config`. Its bundled libraries must be position-independent, which they
-  are when the Makefile sets `CMAKE_POSITION_INDEPENDENT_CODE`. Otherwise the
-  linker stops with "recompile with -fPIC".
+- CWIST 4 from the same checkout or newer, installed with `make install` and
+  found by `pkg-config`. Its bundled libraries must be position-independent,
+  which they are when the Makefile sets `CMAKE_POSITION_INDEPENDENT_CODE`.
+  Otherwise the linker stops with "recompile with -fPIC".
 
 ```sh
 make && make install PREFIX=$HOME/.local
@@ -95,9 +95,9 @@ app.reloadTls('/etc/ssl/site/fullchain.pem', '/etc/ssl/site/key.pem');
   `app.closed` resolves when the server has stopped. With
   `listen(port, { signals: false })` both signals are left to the application,
   which can call `close()` itself.
-- In a worker thread Node has no signal events, so CWIST handles both signals
-  there. A listener that the main thread adds for them after `listen` replaces
-  that, and has to tell the worker to call `close()`.
+- A server in a worker thread leaves both signals to the main thread, the only one
+  that gets them from Node. Add a listener there that tells the worker to call
+  `close()`; without one, the signal ends the process.
 - `close()` waits for open requests, at most `drainTimeout` seconds, an option
   of `listen`. The default is `CWIST_DRAIN_TIMEOUT`, or 5. The connections of
   requests without an answer are closed then, and later answers are dropped.

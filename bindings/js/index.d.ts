@@ -65,7 +65,8 @@ export interface ListenOptions {
   /**
    * By default SIGTERM and SIGINT stop the server like `close()`. Listeners
    * of the application for them are called too. False leaves both signals to
-   * the application.
+   * the application. A server in a worker thread always leaves them to the main
+   * thread.
    */
   signals?: boolean;
 }
