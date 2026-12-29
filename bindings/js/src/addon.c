@@ -371,12 +371,12 @@ static bool writers_push(exchange *ex, cwist_http_response *res, cwist_http_stat
  * timeout, and stop the writers. */
 static void writers_close(js_app *app) {
     struct timespec start, now;
-    cwist_shutdown_reset(); /* Allows writes again. */
     clock_gettime(CLOCK_MONOTONIC, &start);
     while (atomic_load(&app->tls_open) > 0) {
         clock_gettime(CLOCK_MONOTONIC, &now);
         time_t passed = now.tv_sec - start.tv_sec - (now.tv_nsec < start.tv_nsec);
         if (passed >= __atomic_load_n(&g_cwist_drain_timeout_sec, __ATOMIC_SEQ_CST)) break;
+        if (!atomic_load(&g_cwist_running)) cwist_shutdown_reset(); /* Allows writes again. */
         sleep_ms();
     }
     pthread_mutex_lock(&g_writers.lock);
