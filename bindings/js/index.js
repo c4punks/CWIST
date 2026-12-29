@@ -263,7 +263,7 @@ class App {
   /**
    * Sets the handler for a status CWIST answers itself: 404 for an unknown
    * path, 405 for a known path with another method. The response starts with
-   * that status.
+   * that status, and for 405 with the Allow header.
    */
   onStatus(status, handler) {
     if (status !== 404 && status !== 405) {
@@ -415,10 +415,11 @@ class App {
     return this.#closed;
   }
 
-  #dispatch(handle, id, method, pathname, query, version, headers, params, body) {
+  #dispatch(handle, id, method, pathname, query, version, headers, params, body, allow) {
     const { handler, status } = this.#handlers[id];
     const req = new Request(method, pathname, query, version, headers, params, body);
     const res = new Response(handle).status(status);
+    if (allow) res.set('Allow', allow);
     const failed = (error) => {
       if (!this.#onError || res.sent) return fail(handle, res, error);
       res.status(500);

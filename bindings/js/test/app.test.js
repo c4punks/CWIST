@@ -282,6 +282,33 @@ test('process.exit() works while requests are open', async () => {
   assert.deepEqual([code, signal], [7, null]);
 });
 
+test('a 405 of onStatus lists the allowed methods', async () => {
+  const run = await new Promise((resolve) => {
+    execFile(process.execPath, script(`
+      const app = cwist.createApp();
+      const handler = (req, res) => res.send('ok');
+      app.get('/items', handler).put('/items', handler).put('/other', handler);
+      app.onStatus(405, (req, res) => {
+        if (req.path === '/other') res.set('Allow', 'NONE');
+        res.json({ allow: res.get('Allow') });
+      });
+      app.onStatus(404, (req, res) => res.json({ allow: String(res.get('Allow')) }));
+      app.listen(0).then(async (port) => {
+        for (const path of ['/items', '/other', '/none']) {
+          const res = await fetch('http://127.0.0.1:' + port + path, { method: 'POST' });
+          console.log('ALLOW', res.status, res.headers.get('allow'), (await res.json()).allow);
+        }
+        await app.close();
+      });
+    `), { timeout: 30000 }, (error, stdout) => resolve({ error, stdout }));
+  });
+  assert.equal(run.error, null);
+  const [items, other, none] = run.stdout.match(/ALLOW .*/g);
+  assert.match(items, /^ALLOW 405 (?=.*GET)(?=.*PUT)(.+) \1$/);
+  assert.equal(other, 'ALLOW 405 NONE NONE');
+  assert.equal(none, 'ALLOW 404 null undefined');
+});
+
 test('SIGTERM stops the server and lets the process end', async () => {
   const child = spawn(process.execPath, script(`
     const app = cwist.createApp().get('/', (req, res) => res.send('up'));

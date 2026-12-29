@@ -92,6 +92,7 @@ typedef struct exchange {
     char *block;
     const char *method; /* Static string. */
     span path, query, version, body;
+    span allow; /* Value of the Allow header CWIST set for a 405, or empty. */
     span *pairs; /* header name, value, ...; then parameter name, value, ... */
     size_t header_pairs, param_pairs;
 } exchange;
@@ -191,14 +192,17 @@ static span cstring(const char *s) {
     return (span){s, s ? strlen(s) : 0};
 }
 
-/* Copy @p req; NULL when out of memory. Runs on a CWIST thread. */
-static exchange *exchange_create(route *r, const cwist_http_request *req) {
+/* Copy @p req and the Allow header of @p res; NULL when out of memory. Runs on
+ * a CWIST thread. */
+static exchange *exchange_create(route *r, const cwist_http_request *req,
+                                 const cwist_http_response *res) {
     span path, query, version, body;
+    span allow = cstring(cwist_http_header_get(res->headers, "Allow"));
     path.data = cwist_http_request_path(req, &path.len);
     query.data = cwist_http_request_query(req, &query.len);
     version.data = cwist_http_request_version(req, &version.len);
     body.data = cwist_http_request_body(req, &body.len);
-    size_t bytes = path.len + query.len + version.len + body.len;
+    size_t bytes = path.len + query.len + version.len + body.len + allow.len;
 
     header_count headers = {0, 0};
     cwist_http_request_foreach_header(req, count_header, &headers);
@@ -233,6 +237,7 @@ static exchange *exchange_create(route *r, const cwist_http_request *req) {
     ex->query = pack(&p, query);
     ex->version = pack(&p, version);
     ex->body = pack(&p, body);
+    ex->allow = pack(&p, allow);
     cwist_http_request_foreach_header(req, pack_header, &p);
     for (size_t i = 0; map && i < map->size; i++) {
         for (const cwist_query_bucket *b = map->buckets[i]; b; b = b->next) {
@@ -480,7 +485,7 @@ static void forward(route *r, cwist_http_request *req, cwist_http_response *res)
         answer_now(res, CWIST_HTTP_SERVICE_UNAVAILABLE);
         return;
     }
-    exchange *ex = exchange_create(r, req);
+    exchange *ex = exchange_create(r, req, res);
     /* Read before the defer: from then on the request belongs to CWIST. */
     bool by_writer = req->https_conn && !req->h2_queue;
     if (ex) {
@@ -596,7 +601,7 @@ static napi_value pair_array(napi_env env, const span *pairs, size_t count,
 
 static void deliver_request(napi_env env, napi_value callback, exchange *ex) {
     atomic_fetch_sub(&ex->app->queued, 1);
-    napi_value argv[10];
+    napi_value argv[11];
     napi_create_string_latin1(env, "request", NAPI_AUTO_LENGTH, &argv[0]);
     if (napi_create_external(env, ex, exchange_finalize, NULL, &argv[1]) != napi_ok) {
         exchange_destroy(ex, CWIST_HTTP_INTERNAL_ERROR);
@@ -610,12 +615,13 @@ static void deliver_request(napi_env env, napi_value callback, exchange *ex) {
     argv[7] = pair_array(env, ex->pairs, ex->header_pairs, latin1);
     argv[8] = pair_array(env, ex->pairs + ex->header_pairs * 2, ex->param_pairs, utf8);
     napi_create_buffer_copy(env, ex->body.len, ex->body.data, NULL, &argv[9]);
+    argv[10] = latin1(env, ex->allow);
     free(ex->block);
     ex->block = NULL;
     ex->pairs = NULL;
     napi_value undefined;
     napi_get_undefined(env, &undefined);
-    napi_call_function(env, undefined, callback, 10, argv, NULL);
+    napi_call_function(env, undefined, callback, 11, argv, NULL);
 }
 
 static void deliver_event(napi_env env, napi_value callback, const char *name, int value) {

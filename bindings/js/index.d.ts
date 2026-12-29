@@ -91,7 +91,8 @@ export class App {
   onError(handler: ErrorHandler): this;
   /**
    * Sets the handler for a status CWIST answers itself: 404 for an unknown
-   * path, 405 for a known path with another method.
+   * path, 405 for a known path with another method. The response starts with
+   * that status, and for 405 with the `Allow` header.
    */
   onStatus(status: 404 | 405, handler: Handler): this;
   /**
