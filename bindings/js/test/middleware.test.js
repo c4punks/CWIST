@@ -13,6 +13,7 @@ const app = createApp();
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cwist-js-'));
 let port;
 let handled = 0;
+let broken;
 
 function request(target, method = 'GET') {
   return new Promise((resolve, reject) => {
@@ -39,6 +40,7 @@ before(async () => {
     if (req.query.has('error')) return next(new Error('from next'));
     if (req.query.has('throw')) throw new Error('from middleware');
     if (req.query.has('twice')) next();
+    if (req.query.has('late')) setTimeout(next, 20);
     next();
   });
   app.onError((error, req, res) => {
@@ -57,7 +59,8 @@ before(async () => {
   app.get('/fails', async () => {
     throw new Error('from handler');
   });
-  app.get('/broken', () => {
+  app.get('/broken', (req, res) => {
+    broken = res;
     throw new Error('broken handler');
   });
   app.static('/files', dir);
@@ -99,7 +102,17 @@ test('an error handler that throws still answers 500', async (t) => {
   const logged = t.mock.method(console, 'error', () => {});
   const res = await request('/broken');
   assert.deepEqual([res.status, res.body], [500, 'Internal Server Error']);
+  assert.equal(res.headers['x-order'], undefined);
   assert.equal(logged.mock.callCount(), 1);
+  assert.deepEqual([broken.sent, broken.statusCode], [true, 500]);
+  assert.throws(() => broken.send('again'), /already sent/);
+});
+
+test('a second next() after the answer is only logged', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  assert.equal((await request('/ok?late')).body, 'ok');
+  await sleep(100);
+  assert.match(String(logged.mock.calls[0]?.arguments[0]), /next\(\) was called twice/);
 });
 
 test('onStatus answers unknown paths, after the middleware', async () => {

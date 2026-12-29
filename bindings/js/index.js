@@ -97,8 +97,20 @@ class Request {
   }
 }
 
+/** Sends a plain 500 instead of `res`, unless that was sent. */
+let sendFailure;
+
 /** The answer to one request. It may be sent after the handler returned. */
 class Response {
+  static {
+    sendFailure = (res) => {
+      if (res.#sent) return;
+      res.#status = 500;
+      res.#headers.clear();
+      Response.prototype.send.call(res, 'Internal Server Error');
+    };
+  }
+
   #handle;
   #status = 200;
   #headers = new Map(); // lower-case name -> [name, value, name, value, ...]
@@ -183,11 +195,9 @@ class Response {
 }
 
 /** Answers 500 for a handler that failed. The error goes to stderr, not to the client. */
-function fail(handle, res, error) {
+function fail(res, error) {
   console.error(error);
-  if (res.sent) return;
-  const body = Buffer.from('Internal Server Error');
-  native.respond(handle, 500, ['Content-Type', 'text/plain; charset=utf-8'], body);
+  sendFailure(res);
 }
 
 /** Calls `fn` and sends what it throws, or its rejected promise, to `failed`. */
@@ -421,16 +431,17 @@ class App {
     const res = new Response(handle).status(status);
     if (allow) res.set('Allow', allow);
     const failed = (error) => {
-      if (!this.#onError || res.sent) return fail(handle, res, error);
+      if (!this.#onError || res.sent) return fail(res, error);
       res.status(500);
-      guard(() => this.#onError(error, req, res), (again) => fail(handle, res, again));
+      guard(() => this.#onError(error, req, res), (again) => fail(res, again));
     };
     const step = (index) => {
       const middleware = this.#middleware[index];
       if (!middleware) return guard(() => handler(req, res), failed);
       let called = false;
       const next = (error) => {
-        if (called) throw new Error('next() was called twice');
+        // Not thrown: next() may run in a callback, where nothing catches it.
+        if (called) return failed(new Error('next() was called twice'));
         called = true;
         if (error !== undefined) failed(error);
         else step(index + 1);
