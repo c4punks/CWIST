@@ -46,8 +46,13 @@ export class Response {
   json(value: unknown): this;
 }
 
-/** A handler that throws, or whose promise rejects, answers 500. */
+/** A handler that throws, or whose promise rejects, answers 500 (see `App.onError`). */
 export type Handler = (req: Request, res: Response) => unknown;
+
+/** `next()` runs the next middleware or the handler; `next(error)` fails the request. */
+export type Middleware = (req: Request, res: Response, next: (error?: unknown) => void) => unknown;
+
+export type ErrorHandler = (error: unknown, req: Request, res: Response) => unknown;
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
 
@@ -60,6 +65,26 @@ export class App {
   put(path: string, handler: Handler): this;
   delete(path: string, handler: Handler): this;
   patch(path: string, handler: Handler): this;
+  /**
+   * Adds a middleware. All of them run in the order they were added, before
+   * the handler of every route and of `onStatus`.
+   */
+  use(middleware: Middleware): this;
+  /**
+   * Sets the handler for what a middleware or handler throws or rejects with.
+   * The response starts with status 500.
+   */
+  onError(handler: ErrorHandler): this;
+  /**
+   * Sets the handler for a status CWIST answers itself: 404 for an unknown
+   * path, 405 for a known path with another method.
+   */
+  onStatus(status: 404 | 405, handler: Handler): this;
+  /**
+   * Serves the files of `directory` below `prefix`. CWIST does it without
+   * calling JavaScript, so middleware does not run for them.
+   */
+  static(prefix: string, directory: string, options?: { cacheControl?: string }): this;
   /**
    * Starts the server on `port` (0 picks a free one). Resolves with the port
    * once connections are accepted; rejects when the port cannot be bound.
