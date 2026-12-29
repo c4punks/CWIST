@@ -30,6 +30,7 @@ int g_cwist_udp_fd = -1;
  * also exits early once no C1M connection is left, so an idle server no
  * longer sits out the full timeout on every shutdown. */
 int g_cwist_drain_timeout_sec = 5;
+int g_cwist_handle_signals = 1;
 
 /**
  * @brief Constructor that initializes the drain timeout from the environment.
@@ -178,10 +179,12 @@ static pthread_mutex_t g_handler_lock = PTHREAD_MUTEX_INITIALIZER;
  * pre-existing handlers are saved on the first install after a restore so
  * cwist_shutdown_restore_handlers() can put them back; a second install
  * without a restore does not overwrite the saved handlers. The previous
- * handlers are only recorded when both sigaction() calls succeed. No-op on
- * WASI hosts, which own the instance lifecycle.
+ * handlers are only recorded when both sigaction() calls succeed. No-op while
+ * g_cwist_handle_signals is 0, and on WASI hosts, which own the instance
+ * lifecycle.
  */
 void cwist_shutdown_install_handlers(void) {
+    if (!g_cwist_handle_signals) return;
     struct sigaction sa, old_term, old_int;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
