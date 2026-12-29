@@ -103,3 +103,39 @@ jobs:
           fi
           (cd example/d-hello && dub build --compiler=ldc2)
           bash scripts/ci/hello_smoke.sh example/d-hello/d-hello "CWIST D"
+
+      - name: Root dub.json (DUB registry consumer smoke)
+        shell: bash
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/cwist/lib/pkgconfig"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export PKG_CONFIG_PATH="$PKG_CONFIG_PATH:/opt/homebrew/opt/curl/lib/pkgconfig"
+          fi
+          smoke="$RUNNER_TEMP/dub-registry-smoke"
+          rm -rf "$smoke"
+          mkdir -p "$smoke/source"
+          cat > "$smoke/dub.json" <<EOF
+          {
+            "name": "cwist-dub-smoke",
+            "targetType": "executable",
+            "dependencies": {
+              "cwist": { "path": "$GITHUB_WORKSPACE" }
+            }
+          }
+          EOF
+          cat > "$smoke/source/app.d" <<'EOF'
+          import cwist;
+          import std.algorithm : canFind;
+
+          void main()
+          {
+              auto app = App.create();
+              app.get("/ping", (Request req, Response res) {
+                  res.send(200, "text/plain", "pong-from-dub");
+              });
+              auto raw = app.dispatch("GET /ping HTTP/1.1\r\nHost: localhost\r\n\r\n");
+              assert(raw.canFind("200 OK"), raw);
+              assert(raw.canFind("pong-from-dub"), raw);
+          }
+          EOF
+          (cd "$smoke" && dub run --compiler=ldc2)

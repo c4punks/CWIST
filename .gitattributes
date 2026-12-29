@@ -1,0 +1,3 @@
+# Exclude pre-generated Doxygen HTML from GitHub source/tag archives so
+# DUB registry downloads (code.dlang.org) stay lightweight (~5 MB vs ~80 MB).
+docs/doxygen/ export-ignore
