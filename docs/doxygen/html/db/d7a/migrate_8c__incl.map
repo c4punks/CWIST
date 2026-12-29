@@ -1,15 +1,17 @@
 <map id="src/core/db/migrate.c" name="src/core/db/migrate.c">
-<area shape="rect" id="Node000001" title="Schema migration helpers for applying and rolling back ordered SQL revisions." alt="" coords="356,5,515,31"/>
+<area shape="rect" id="Node000001" title="Schema migration helpers for applying and rolling back ordered SQL revisions." alt="" coords="405,5,564,31"/>
 <area shape="rect" id="Node000002" href="$d1/d2a/migrate_8h.html" title="Schema migration system with version history and rollback." alt="" coords="5,79,180,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="381,33,162,78,161,73,380,28"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="422,33,170,79,169,74,421,28"/>
 <area shape="rect" id="Node000004" href="$d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="205,79,378,104"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="413,33,328,75,326,70,411,28"/>
-<area shape="rect" id="Node000009" title=" " alt="" coords="402,79,469,104"/>
-<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="438,31,438,65,433,65,433,31"/>
-<area shape="rect" id="Node000010" title=" " alt="" coords="493,79,564,104"/>
-<area shape="poly" id="edge10_Node000001_Node000010" title=" " alt="" coords="452,29,504,68,501,72,449,33"/>
-<area shape="rect" id="Node000011" title=" " alt="" coords="588,79,659,104"/>
-<area shape="poly" id="edge11_Node000001_Node000011" title=" " alt="" coords="466,28,581,71,579,76,465,33"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="455,33,336,76,335,71,453,28"/>
+<area shape="rect" id="Node000009" title=" " alt="" coords="403,79,473,104"/>
+<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="479,32,455,69,451,66,475,30"/>
+<area shape="rect" id="Node000010" title=" " alt="" coords="498,79,565,104"/>
+<area shape="poly" id="edge10_Node000001_Node000010" title=" " alt="" coords="495,30,518,66,514,69,490,32"/>
+<area shape="rect" id="Node000011" title=" " alt="" coords="589,79,660,104"/>
+<area shape="poly" id="edge11_Node000001_Node000011" title=" " alt="" coords="508,28,591,70,589,75,506,33"/>
+<area shape="rect" id="Node000012" title=" " alt="" coords="684,79,755,104"/>
+<area shape="poly" id="edge12_Node000001_Node000012" title=" " alt="" coords="523,28,671,73,670,78,522,33"/>
 <area shape="rect" id="Node000003" title=" " alt="" coords="53,152,132,177"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="95,104,95,138,90,138,90,104"/>
 <area shape="rect" id="Node000005" title=" " alt="" coords="241,225,315,251"/>

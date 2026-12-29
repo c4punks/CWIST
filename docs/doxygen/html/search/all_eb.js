@@ -1,7 +1,5 @@
 var searchData=
 [
-  ['캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md679',1,'']]],
-  ['캐싱_20복원하기_1',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
-  ['캐싱_3a_20이미_20구현됨_2',['1.4 시간 캐싱: 이미 구현됨',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md790',1,'']]],
-  ['캐싱_3a_20현재_20동작_3',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]]
+  ['차수_209_20쌍_0',['3. 역사적 표: Gusuryak의 차수 9 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1250',1,'']]],
+  ['차수_3a_20macneish_20곱_1',['2.3 합성수 차수: MacNeish 곱',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1248',1,'']]]
 ];

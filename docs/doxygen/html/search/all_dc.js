@@ -1,12 +1,7 @@
 var searchData=
 [
-  ['지금_20런타임이_20실제로_20하는_20일_0',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md726',1,'']]],
-  ['지역_20변수에_20쓰는_20의사_20raii_1',['4. 핸들 성격의 지역 변수에 쓰는 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md736',1,'']]],
-  ['지연_20시간의_20의미_2',['수용 기준과 지연 시간의 의미',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md891',1,'']]],
-  ['지연_20시간_20히스토그램_3',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]],
-  ['지원_4',['3. HTTPS 지원',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md817',1,'']]],
-  ['지원_20범위_5',['릴리스 노트의 플랫폼 지원 범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md693',1,'']]],
-  ['지원_20종료_6',['WASI preview1 (지원 종료)',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md598',1,'']]],
-  ['지원_20타깃과_20검증_7',['지원 타깃과 검증',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md715',1,'']]],
-  ['지은_20이유_8',['이름을 이렇게 지은 이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md842',1,'']]]
+  ['전송_0',['소켓 전송',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md892',1,'']]],
+  ['전에_1',['프로덕션용으로 바꾸기 전에',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1119',1,'']]],
+  ['전역_20설정_2',['전역 설정',['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md937',1,'']]],
+  ['전역_20스위치_3',['1. cwist_full_gc(bool): 전역 스위치',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1149',1,'']]]
 ];

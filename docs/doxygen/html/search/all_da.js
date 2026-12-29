@@ -1,4 +1,6 @@
 var searchData=
 [
-  ['줄이기_3a_20이미_20구현됨_20나머지는_20보류_0',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md788',1,'']]]
+  ['저수준_20업그레이드_20및_20리액터_20연결_0',['저수준 업그레이드 및 리액터 연결',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md738',1,'']]],
+  ['저수준_20sql_1',['저수준 SQL',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md902',1,'']]],
+  ['저장소_2',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md675',1,'']]]
 ];

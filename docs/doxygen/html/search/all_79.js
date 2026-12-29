@@ -1,8 +1,9 @@
 var searchData=
 [
-  ['배경_0',['배경',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md602',1,'배경'],['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md669',1,'배경'],['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md676',1,'배경'],['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html#autotoc_md687',1,'배경']]],
-  ['배치와_20io_5furing_5fenter_20줄이기_3a_20이미_20구현됨_20나머지는_20보류_1',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md788',1,'']]],
-  ['배치_20드레인의_20협력적_20큐잉_20이슈_2025_2',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]],
-  ['배포하기_3',['Wasmtime으로 WASI 0.2 예제 배포하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html',1,'']]],
-  ['배포_20검증_4',['배포 검증',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md709',1,'']]]
+  ['미들웨어_0',['미들웨어',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md872',1,'내장 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md878',1,'세션 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md876',1,'속도 제한 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md882',1,'압축 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md874',1,'액세스 로그 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md879',1,'CORS 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md881',1,'JWT 인증 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md883',1,'OpenTelemetry 트레이싱 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md880',1,'Prometheus 메트릭 미들웨어'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md873',1,'Request ID 미들웨어']]],
+  ['미들웨어_20만들기_1',['커스텀 미들웨어 만들기',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md884',1,'']]],
+  ['미들웨어_20텔레메트리_20및_20헬스_20프로브_2',['보안, 미들웨어, 텔레메트리 및 헬스 프로브',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md633',1,'']]],
+  ['미들웨어_20api_3',['미들웨어 API',['../d5/d3e/md_docs_2ko_2api_2middleware.html',1,'']]],
+  ['미들웨어_20cors_20로깅_4',['4. 미들웨어 (CORS, 로깅)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1442',1,'']]],
+  ['미러_5',['NukeDB 영속 미러',['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md718',1,'']]]
 ];

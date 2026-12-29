@@ -1,15 +1,12 @@
 var searchData=
 [
-  ['실시간_20양방향_20통신_0',['8. WebSocket 연동 (실시간 양방향 통신)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1031',1,'']]],
-  ['실제로_20하는_20일_1',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md726',1,'']]],
-  ['실패_20해석_2',['실패 해석',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md861',1,'']]],
-  ['실행하기_3',['다시 실행하기',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md696',1,'']]],
-  ['실행할_20때_4',['리액터를 직접 실행할 때',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md642',1,'']]],
-  ['실행_5',['실행',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html#autotoc_md711',1,'로컬 실행'],['../d3/d83/md_docs_2ko_2http3-migration.html#autotoc_md750',1,'테스트 실행'],['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md780',1,'2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)']]],
-  ['실행_20가능한_20예제_6',['4. 실행 가능한 예제',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md810',1,'']]],
-  ['실행_20가능한_20예제_3a_20service_20worker_20앱_7',['실행 가능한 예제: Service Worker 앱',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md621',1,'']]],
-  ['실행_20내용_8',['실행 내용',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md768',1,'']]],
-  ['실행_20방법_9',['실행 방법',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md775',1,'']]],
-  ['실험적인_20포크를_20둘_20수_20있습니다_10',['dev에는 실험적인 포크를 둘 수 있습니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md759',1,'']]],
-  ['실험적_11',['라이브 메시지 런타임(실험적)',['../d2/daa/md_docs_2ko_2api_2livemsg.html',1,'']]]
+  ['세션과_20쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md1036',1,'']]],
+  ['세션_1',['세션',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md793',1,'']]],
+  ['세션_20매니저_2',['세션 매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md616',1,'']]],
+  ['세션_20미들웨어_3',['세션 미들웨어',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md878',1,'']]],
+  ['세션_20침습형_20참조_20카운트_4',['공유 세션 (침습형 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md618',1,'']]],
+  ['세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_5',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
+  ['세션_20프로토콜_20설계하기_6',['2. 세션 프로토콜 설계하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md1295',1,'']]],
+  ['세션_20핸들러_20설정하기_7',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md1294',1,'']]],
+  ['세_20글자_20확장_8',['3. 세 글자 확장',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1301',1,'']]]
 ];

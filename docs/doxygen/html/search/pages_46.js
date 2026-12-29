@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['사전_20빌드_20릴리스_20에셋_0',['사전 빌드 릴리스 에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'']]]
+  ['블로그_20만들기_0',['CWIST로 CRUD 블로그 만들기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html',1,'']]]
 ];

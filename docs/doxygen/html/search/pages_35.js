@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['모델에서_20동작하는_20cwist_0',['WASM 컴포넌트 모델에서 동작하는 CWIST',['../dd/d41/md_docs_2ko_2api_2wasm-component.html',1,'']]]
+  ['멀티파트_20api_0',['검증, 템플릿, JSON 복구 및 멀티파트 API',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html',1,'']]]
 ];

@@ -1,5 +1,7 @@
 <map id="src/net/http/session_internal.h" name="src/net/http/session_internal.h">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,5,155,45"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="43,93,117,119"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="83,46,83,79,77,79,77,46"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="23,5,172,45"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="5,93,88,119"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="87,47,64,83,59,80,83,44"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="112,93,187,119"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="112,44,136,80,132,83,108,47"/>
 </map>

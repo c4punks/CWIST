@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['주의_20사항_0',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md742',1,'']]],
-  ['주장의_20범위_1',['성능 주장의 범위',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md746',1,'']]]
+  ['재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]],
+  ['재시작_20백업_20복원_1',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1118',1,'']]]
 ];

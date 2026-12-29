@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['옮기지_20않는_20이유_0',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md728',1,'']]]
+  ['언어_0',['문서 언어',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1182',1,'']]]
 ];

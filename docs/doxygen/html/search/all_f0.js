@@ -1,8 +1,5 @@
 var searchData=
 [
-  ['쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md619',1,'']]],
-  ['쿠키_20쓰기_1',['쿠키 쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md453',1,'']]],
-  ['쿠키_20읽기_2',['쿠키 읽기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md450',1,'']]],
-  ['쿠키_20저장소_3',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md447',1,'']]],
-  ['쿠키_20api_4',['쿠키 API',['../db/d04/md_docs_2ko_2api_2cookie.html',1,'']]]
+  ['첫_20번호_20매기기_0',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1304',1,'']]],
+  ['첫_20서버_20띄우기_1',['1. Hello World: 첫 서버 띄우기',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1439',1,'']]]
 ];

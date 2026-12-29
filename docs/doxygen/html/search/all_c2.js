@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md782',1,'']]],
-  ['유한체_20소수_20거듭제곱_1',['2.1 유한체(소수 거듭제곱)',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md830',1,'']]]
+  ['완료_3a_20스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_0',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md1025',1,'']]],
+  ['완료_3a_20preview3_20shim_202026_2009_2023_1',['평가 완료: preview3-shim (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md1024',1,'']]]
 ];

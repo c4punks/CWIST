@@ -1,9 +1,5 @@
 var searchData=
 [
-  ['코드가_20만들지_20않는_20것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md833',1,'']]],
-  ['코드네임_20순서_20규격_1',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
-  ['코드에서_20쓰는_20구성법_2',['2. 코드에서 쓰는 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md829',1,'']]],
-  ['코드_3',['반환 코드',['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md563',1,'']]],
-  ['코어_4',['서버 코어',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md498',1,'']]],
-  ['코어_20api_5',['HTTP 코어 API',['../db/ddd/md_docs_2ko_2api_2http.html',1,'']]]
+  ['처리_0',['처리',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md600',1,'에러 처리'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md660',1,'에러 처리'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md1237',1,'7. 에러 처리'],['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md796',1,'Keep-alive 처리']]],
+  ['처리_20방법_1',['권장 처리 방법',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1145',1,'']]]
 ];

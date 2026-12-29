@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['카운트_0',['공유 세션 (침습형 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md410',1,'']]],
-  ['카피_20뷰_3a_20cwist_20wasm_20typedarray_20h_1',['제로 카피 뷰: cwist/wasm/typedarray.h',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md616',1,'']]]
+  ['집합_0',['컬럼 타입 보존 결과 집합',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md916',1,'']]]
 ];

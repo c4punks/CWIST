@@ -1,7 +1,8 @@
 var searchData=
 [
-  ['버려도_20되는_20wrk_20체크아웃에서_20빌드하기_0',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md799',1,'']]],
-  ['버스트_20기아_20상태_2025_20후속_1',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]],
-  ['버전의_20첫_20번호_20매기기_2',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md888',1,'']]],
-  ['버전_20변경은_20반드시_20알립니다_3',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md758',1,'']]]
+  ['바꾸기_20전에_0',['프로덕션용으로 바꾸기 전에',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1119',1,'']]],
+  ['바꾸지_20않는다_1',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
+  ['바뀐_20점_2',['바뀐 점',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1193',1,'']]],
+  ['바인딩_3',['선언적 요청 바인딩',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md999',1,'']]],
+  ['바인딩_20함수_4',['바인딩 함수',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md1002',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['환경_0',['환경',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md778',1,'환경'],['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md857',1,'환경']]]
+  ['학습_20블록을_20단순히_20옮기지_20않는_20이유_0',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1144',1,'']]]
 ];

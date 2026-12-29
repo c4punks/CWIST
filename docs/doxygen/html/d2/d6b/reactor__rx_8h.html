@@ -106,6 +106,7 @@ $(document).ready(function(){initNavTree('d2/d6b/reactor__rx_8h.html','../../');
 
 <div class="header">
   <div class="summary">
+<a href="#define-members">Macros</a> &#124;
 <a href="#typedef-members">Typedefs</a> &#124;
 <a href="#func-members">Functions</a>  </div>
   <div class="headertitle"><div class="title">reactor_rx.h File Reference</div></div>
@@ -151,12 +152,19 @@ This graph shows which files directly or indirectly include this file:</div>
 </div>
 <p><a href="../../d2/d6b/reactor__rx_8h_source.html">Go to the source code of this file.</a></p>
 <table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="define-members" name="define-members"></a>
+Macros</h2></td></tr>
+<tr class="memitem:a5cdad75711aaee041fa430ec50ed2724" id="r_a5cdad75711aaee041fa430ec50ed2724"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a5cdad75711aaee041fa430ec50ed2724">CWIST_RX_PBUF_SIZE</a>&#160;&#160;&#160;4096u</td></tr>
+<tr class="separator:a5cdad75711aaee041fa430ec50ed2724"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
 <tr class="memitem:a0c26071378cf20ecee6f869f349efd68" id="r_a0c26071378cf20ecee6f869f349efd68"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a0c26071378cf20ecee6f869f349efd68">cwist_reactor_destroy_hook_fn</a>) (<a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor)</td></tr>
 <tr class="separator:a0c26071378cf20ecee6f869f349efd68"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af3ed9c839bed9b08ab1e23ea53ebf340" id="r_af3ed9c839bed9b08ab1e23ea53ebf340"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#af3ed9c839bed9b08ab1e23ea53ebf340">cwist_rx_cb_t</a>) (void *conn, int res)</td></tr>
 <tr class="separator:af3ed9c839bed9b08ab1e23ea53ebf340"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af3e9a64b102263d533ba43146f78975f" id="r_af3e9a64b102263d533ba43146f78975f"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#af3e9a64b102263d533ba43146f78975f">cwist_rx_pbuf_cb_t</a>) (void *conn, int res, char *buf, uint16_t bid, bool has_buf)</td></tr>
+<tr class="separator:af3e9a64b102263d533ba43146f78975f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa0ff369796ed2d081cf5a74ec126549d" id="r_aa0ff369796ed2d081cf5a74ec126549d"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#aa0ff369796ed2d081cf5a74ec126549d">cwist_accept_cb_t</a>) (void *ctx, int fd)</td></tr>
 <tr class="separator:aa0ff369796ed2d081cf5a74ec126549d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
@@ -165,6 +173,23 @@ Functions</h2></td></tr>
 <tr class="memitem:a747d21361d76d8509dab293c8f79db5c" id="r_a747d21361d76d8509dab293c8f79db5c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a747d21361d76d8509dab293c8f79db5c">cwist_reactor_internal_set_destroy_hook</a> (<a class="el" href="../../d2/d6b/reactor__rx_8h.html#a0c26071378cf20ecee6f869f349efd68">cwist_reactor_destroy_hook_fn</a> hook)</td></tr>
 <tr class="separator:a747d21361d76d8509dab293c8f79db5c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
+<h2 class="groupheader">Macro Definition Documentation</h2>
+<a id="a5cdad75711aaee041fa430ec50ed2724" name="a5cdad75711aaee041fa430ec50ed2724"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5cdad75711aaee041fa430ec50ed2724">&#9670;&#160;</a></span>CWIST_RX_PBUF_SIZE</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_RX_PBUF_SIZE&#160;&#160;&#160;4096u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00190">190</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+
+</div>
+</div>
 <h2 class="groupheader">Typedef Documentation</h2>
 <a id="aa0ff369796ed2d081cf5a74ec126549d" name="aa0ff369796ed2d081cf5a74ec126549d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa0ff369796ed2d081cf5a74ec126549d">&#9670;&#160;</a></span>cwist_accept_cb_t</h2>
@@ -178,7 +203,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00169">169</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00232">232</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>
@@ -210,7 +235,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00148">148</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00185">185</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+
+</div>
+</div>
+<a id="af3e9a64b102263d533ba43146f78975f" name="af3e9a64b102263d533ba43146f78975f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af3e9a64b102263d533ba43146f78975f">&#9670;&#160;</a></span>cwist_rx_pbuf_cb_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef void(* cwist_rx_pbuf_cb_t) (void *conn, int res, char *buf, uint16_t bid, bool has_buf)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00195">195</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>

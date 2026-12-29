@@ -7,6 +7,8 @@ var grpc__client_8c =
     [ "GRPC_CLIENT_MAX_CONTINUATIONS", "d4/d54/grpc__client_8c.html#aa57cfa43fa632f293b4281d71251c869", null ],
     [ "GRPC_CLIENT_MAX_HEADER_BLOCK", "d4/d54/grpc__client_8c.html#a56e84851b712aa03ed380e75d24be700", null ],
     [ "GRPC_CLIENT_MAX_INBOUND_FRAME", "d4/d54/grpc__client_8c.html#a8899361a0975afa5a70c11fb4785da14", null ],
+    [ "GRPC_CLIENT_MAX_QUEUED_BYTES", "d4/d54/grpc__client_8c.html#a923df8da11129a7d55204668d4beae7d", null ],
+    [ "GRPC_CLIENT_MAX_QUEUED_MSGS", "d4/d54/grpc__client_8c.html#a6a706d45f70ea95471ac28790a68b1ed", null ],
     [ "H2_FLAG_ACK", "d4/d54/grpc__client_8c.html#a2e0132bb80fa44e2fa88ada51cf1ee77", null ],
     [ "H2_FLAG_END_HEADERS", "d4/d54/grpc__client_8c.html#aa5e782679e665ec8241b1a797538b242", null ],
     [ "H2_FLAG_END_STREAM", "d4/d54/grpc__client_8c.html#a625409b73ae559c1b0fc369e96aa31ee", null ],

@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['영향_0',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md618',1,'']]]
+  ['양방향_20통신_0',['8. WebSocket 연동 (실시간 양방향 통신)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1447',1,'']]],
+  ['양자_20내성_20하이브리드_20키_20교환_1',['7. PQC TLS (양자 내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1445',1,'']]]
 ];

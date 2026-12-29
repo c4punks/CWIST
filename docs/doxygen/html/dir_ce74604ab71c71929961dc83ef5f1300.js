@@ -9,6 +9,7 @@ var dir_ce74604ab71c71929961dc83ef5f1300 =
     [ "endpoint_opts.h", "de/d66/endpoint__opts_8h.html", "de/d66/endpoint__opts_8h" ],
     [ "logger.h", "d1/d8c/logger_8h.html", "d1/d8c/logger_8h" ],
     [ "middleware.h", "d3/d30/sys_2app_2middleware_8h.html", "d3/d30/sys_2app_2middleware_8h" ],
+    [ "otel.h", "d6/d4f/otel_8h.html", "d6/d4f/otel_8h" ],
     [ "shutdown.h", "da/d39/shutdown_8h.html", "da/d39/shutdown_8h" ],
     [ "test_client.h", "db/de3/test__client_8h.html", "db/de3/test__client_8h" ],
     [ "waf.h", "d0/d2a/waf_8h.html", "d0/d2a/waf_8h" ]

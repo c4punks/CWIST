@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['jwt_5falg_5ft_0',['jwt_alg_t',['../d8/d80/jwt_8c.html#a889db178d8714ab67bc994f1d8faad33',1,'jwt.c']]]
+  ['h2_5fsse_5fop_5ft_0',['h2_sse_op_t',['../d2/db0/http2_8c.html#af9b02266424bb43304e011906bb3a907',1,'http2.c']]]
 ];

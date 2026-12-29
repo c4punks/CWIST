@@ -1,8 +1,8 @@
 var searchData=
 [
-  ['않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
-  ['않는_20것_1',['않는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md622',1,'아직 다루지 않는 것'],['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md673',1,'이 수정으로 해결되지 않는 것'],['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md833',1,'2.4 코드가 만들지 않는 것']]],
-  ['않는_20변수_2',['사용하지 않는 변수',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md436',1,'']]],
-  ['않는_20이유_3',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md728',1,'']]],
-  ['않은_20일과_20남은_20과제_4',['하지 않은 일과 남은 과제',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md783',1,'']]]
+  ['순서와_20유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1198',1,'']]],
+  ['순서_1',['순서',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1060',1,'해제 순서'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md1062',1,'핸드오프 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md1122',1,'핸드오프 순서']]],
+  ['순서_20규격_2',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['순서_20기본_3',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1300',1,'']]],
+  ['순열_4',['2. 직교 라틴방진 순열',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1254',1,'']]]
 ];

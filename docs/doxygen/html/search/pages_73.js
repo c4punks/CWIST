@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['프래그먼트_20에셋_0',['HTML 컴포넌트, 스코프 CSS, 프래그먼트, 에셋',['../d1/df9/md_docs_2ko_2api_2html.html',1,'']]],
-  ['프레이밍_1',['HTTP/1.1 파이프라인 공정성과 프레이밍',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html',1,'']]],
-  ['프레임워크와_20앱_20api_2',['프레임워크와 앱 API',['../da/dc3/md_docs_2ko_2api_2app.html',1,'']]]
+  ['타깃_0',['WASI 타깃',['../d0/d3c/md_docs_2ko_2api_2wasi.html',1,'']]],
+  ['타임_20빌드_20옵션_1',['컴파일 타임 빌드 옵션',['../dc/d17/md_docs_2ko_2build-options.html',1,'']]]
 ];

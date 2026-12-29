@@ -108,25 +108,37 @@ $(document).ready(function(){initNavTree('d7/d15/md_docs_2API.html','../../'); i
   <div class="headertitle"><div class="title">CWIST API Documentation</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md50"></a> Welcome to the CWIST Library Reference. Start with the module index below, or jump to the <a class="el" href="../../d1/d7e/md_docs_2api-quickref.html">flat quick reference</a> when you only need a function signature.</p>
-<h1><a class="anchor" id="autotoc_md51"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md69"></a> Welcome to the CWIST Library Reference. Start with the module index below, or jump to the <a class="el" href="../../d1/d7e/md_docs_2api-quickref.html">flat quick reference</a> when you only need a function signature.</p>
+<h1><a class="anchor" id="autotoc_md70"></a>
 Modules</h1>
 <ul>
 <li><b><a class="el" href="../../de/d19/md_docs_2api_2app.html">Framework &amp; App</a></b>: High-level application abstraction and routing.</li>
 <li><b><a class="el" href="../../d2/d9e/md_docs_2api_2http.html">HTTP Core</a></b>: Low-level HTTP structures and parsing.</li>
 <li><b><a class="el" href="../../d4/d45/md_docs_2api_2https.html">HTTPS</a></b>: Secure SSL/TLS transport layer.</li>
-<li><b><a class="el" href="../../d5/d11/md_docs_2api_2sql.html">Database</a></b>: SQLite3 database wrapper.</li>
+<li><b><a class="el" href="../../d8/dbc/md_docs_2api_2http3-client.html">HTTP/3 &amp; HTTP Client</a></b>: HTTP/3 server and client (<code>lsquic</code>), QUIC datagrams, WebTransport, and synchronous HTTP/1.1 and HTTP/2 client.</li>
+<li><b><a class="el" href="../../d5/d11/md_docs_2api_2sql.html">Database</a></b>: SQLite3 database wrapper and schema migrations.</li>
+<li><b><a class="el" href="../../df/db7/md_docs_2api_2db-drivers.html">Database Drivers &amp; Pools</a></b>: SQLite, PostgreSQL, and MySQL/MariaDB drivers and pools, migrations, NukeDB, encrypted blobs, and database sync.</li>
+<li><b><a class="el" href="../../da/df8/md_docs_2api_2orm.html">ORM</a></b>: Socket-backed ORM layer over Unix domain sockets.</li>
 <li><b><a class="el" href="../../dc/d49/md_docs_2api_2query.html">Query &amp; URI</a></b>: Query string parsing and URI utilities.</li>
 <li><b><a class="el" href="../../db/d14/md_docs_2api_2sstring.html">SString</a></b>: Safe dynamic string manipulation.</li>
 <li><b><a class="el" href="../../d8/deb/md_docs_2api_2json.html">JSON</a></b>: JSON building and healing helpers.</li>
+<li><b><a class="el" href="../../de/dfb/md_docs_2api_2validation-and-templates.html">Validation &amp; Templates</a></b>: Request struct binding, HTML template engine, Zod validation, JSON recovery, and multipart parsing.</li>
 <li><b><a class="el" href="../../d8/d83/md_docs_2api_2html.html">HTML Components</a></b>: Reusable HTML render units, component-scoped CSS, and page/fragment responses.</li>
-<li><b><a class="el" href="../../da/dbc/md_docs_2api_2middleware.html">Middleware</a></b>: Middleware pipeline and built-ins.</li>
+<li><b><a class="el" href="../../da/dbc/md_docs_2api_2middleware.html">Middleware</a></b>: Middleware pipeline, built-in middlewares, and OpenTelemetry tracing.</li>
+<li><b><a class="el" href="../../da/d54/md_docs_2api_2security-and-ops.html">Security &amp; Ops</a></b>: JWT authentication, WAF-lite, CSRF protection, <code>.env</code> configuration, BDR cache, OpenAPI 3.1, sequenced envelopes, and arena allocator.</li>
+<li><b><a class="el" href="../../d5/d9b/md_docs_2api_2graphql.html">GraphQL</a></b>: GraphQL queries, mutations, and <code>graphql-transport-ws</code> subscriptions.</li>
+<li><b><a class="el" href="../../da/dc5/md_docs_2api_2grpc.html">gRPC &amp; Protobuf</a></b>: gRPC server, HTTP/2 client, load-balancing channels, and Protobuf wire helpers.</li>
 <li><b><a class="el" href="../../db/dc5/md_docs_2api_2websocket.html">WebSocket</a></b>: WebSocket upgrade and framing.</li>
+<li><b><a class="el" href="../../d7/dd0/md_docs_2api_2realtime-messaging.html">Realtime Messaging &amp; Proxy</a></b>: Redis RESP2 client and pool, NATS client, WebRTC DataChannel server, and reverse proxy.</li>
+<li><b><a class="el" href="../../db/d42/md_docs_2api_2jobs-and-io.html">Jobs, Async I/O &amp; lwIP</a></b>: Durable Redis/NATS job queues, scheduler, async I/O queue, <code>io_uring</code> SQPOLL, and lwIP TCP adapter.</li>
 <li><b><a class="el" href="../../db/dbb/md_docs_2api_2livemsg.html">Live Messages</a></b>: Experimental message runtime over WebSocket and WebRTC DataChannel.</li>
 <li><b><a class="el" href="../../d0/d89/md_docs_2api_2sse.html">Server-Sent Events</a></b>: Event-stream responses and live streams.</li>
 <li><b><a class="el" href="../../dc/d80/md_docs_2api_2cookie.html">Cookies</a></b>: Cookie header parsing and Set-Cookie construction.</li>
+<li><b><a class="el" href="../../d5/d0e/md_docs_2api_2wasm.html">WebAssembly</a></b>: CWIST on WebAssembly via the WASI component pipeline.</li>
+<li><b><a class="el" href="../../d8/d77/md_docs_2api_2wasm-component.html">WASM Component Model</a></b>: WIT contract and WASI 0.2/0.3 component architecture for browsers, Node, and edge runtimes.</li>
+<li><b><a class="el" href="../../d6/d26/md_docs_2api_2wasi.html">WASI Targets</a></b>: <code>wasm32-wasip2</code> socket targets and <code>wasm32-wasi</code> preview1 notes.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md52"></a>
+<h1><a class="anchor" id="autotoc_md71"></a>
 See also</h1>
 <ul>
 <li><a class="el" href="../../index.html#md_README">docs/README.md</a> - documentation map (tutorials, guides, references).</li>

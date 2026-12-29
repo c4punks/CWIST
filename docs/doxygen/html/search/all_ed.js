@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['컨텍스트_20스위치_20열_20해석하기_0',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md893',1,'']]]
+  ['채널_0',['gRPC 클라이언트 채널',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md751',1,'']]],
+  ['채널_20함수_1',['채널 함수',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md753',1,'']]]
 ];

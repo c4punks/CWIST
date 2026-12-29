@@ -17,6 +17,9 @@ var durable__queue_8h =
     [ "cwist_job_queue_dead_count", "dd/d3c/durable__queue_8h.html#aae18dff28136530d9473f498fe438f7c", null ],
     [ "cwist_job_queue_destroy", "dd/d3c/durable__queue_8h.html#a122c21ac81ba47f8b662b4786b68d4ea", null ],
     [ "cwist_job_queue_enqueue", "dd/d3c/durable__queue_8h.html#a392dee74f5dd41f35495a81d45089df4", null ],
+    [ "cwist_job_queue_enqueue_delayed", "dd/d3c/durable__queue_8h.html#a79bc9cf6cff58db40ecabcbdbe048ff1", null ],
+    [ "cwist_job_queue_extend_lease", "dd/d3c/durable__queue_8h.html#ad7fa8b87bb71e1a22f726348bc051270", null ],
     [ "cwist_job_queue_nack", "dd/d3c/durable__queue_8h.html#a6e465b5ce123b9510377bfc398e5da42", null ],
+    [ "cwist_job_queue_replay_dead", "dd/d3c/durable__queue_8h.html#ae34cfce5dca01da633e424f6ec8130aa", null ],
     [ "cwist_job_type", "dd/d3c/durable__queue_8h.html#a843186092bd3f991311f860adba30810", null ]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['한도_0',['C1M 파일 한도',['../db/dc4/md_docs_2ko_2c1m-file-limits.html',1,'']]]
+  ['템플릿_20json_20복구_20및_20멀티파트_20api_0',['검증, 템플릿, JSON 복구 및 멀티파트 API',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html',1,'']]]
 ];

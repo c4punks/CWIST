@@ -1,7 +1,9 @@
 var searchData=
 [
-  ['안전성_0',['동시성과 스레드 안전성',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md441',1,'']]],
-  ['안전하게_20운영하기_1',['3. 안전하게 운영하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md881',1,'']]],
-  ['안전_20수칙_2',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md698',1,'']]],
-  ['안정성_20게이트_20v4_20lts부터_3',['5. API 안정성 게이트(v4 LTS부터)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md887',1,'']]]
+  ['수용_20기준과_20지연_20시간의_20의미_0',['수용 기준과 지연 시간의 의미',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1307',1,'']]],
+  ['수정으로_20해결되지_20않는_20것_1',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1089',1,'']]],
+  ['수정은_20patches_20에_20둡니다_2',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1173',1,'']]],
+  ['수정_3',['수정',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1087',1,'']]],
+  ['수칙_4',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1114',1,'']]],
+  ['수_20있습니다_5',['dev에는 실험적인 포크를 둘 수 있습니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1175',1,'']]]
 ];

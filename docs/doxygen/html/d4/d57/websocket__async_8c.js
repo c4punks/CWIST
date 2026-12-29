@@ -10,8 +10,16 @@ var websocket__async_8c =
     [ "WS_ASYNC_READ_BUDGET", "d4/d57/websocket__async_8c.html#a3f59c500363c8a1b4b13a6232741ae43", null ],
     [ "WS_ASYNC_READ_CHUNK", "d4/d57/websocket__async_8c.html#a5cf032d4c28bb50870c5883e674c052e", null ],
     [ "WS_ASYNC_SWEEP_SLICE_MS", "d4/d57/websocket__async_8c.html#aa28675a91478dc851ce867eb04a5eda1", null ],
+    [ "WS_TLS_NB_WANT_READ", "d4/d57/websocket__async_8c.html#a5087f68b91eef82b9533857de39f80e5", null ],
+    [ "WS_TLS_NB_WANT_WRITE", "d4/d57/websocket__async_8c.html#aa477b6dfdcad3ad5674bd0e2a26b5056", null ],
     [ "ws_async_park_node", "d4/d57/websocket__async_8c.html#a0b4951dfba578f6e4fd07502f75549b1", null ],
     [ "ws_async_sweep_t", "d4/d57/websocket__async_8c.html#a25620353edaccff62b19c338b85c4311", null ],
+    [ "ws_attach_arm_t", "d4/d57/websocket__async_8c.html#ab8d35d285deec11e1b2d51b1b00505a6", [
+      [ "WS_ATTACH_ARM_READ", "d4/d57/websocket__async_8c.html#ab8d35d285deec11e1b2d51b1b00505a6a5adcbf20842751915f30f39a2a020a00", null ],
+      [ "WS_ATTACH_ARM_READ_OUT", "d4/d57/websocket__async_8c.html#ab8d35d285deec11e1b2d51b1b00505a6aaab1e98dc87d18f9d255630f72eb788f", null ],
+      [ "WS_ATTACH_ARM_POST", "d4/d57/websocket__async_8c.html#ab8d35d285deec11e1b2d51b1b00505a6accb27b9a3a929c578fac421ea3e8a053", null ],
+      [ "WS_ATTACH_ARM_NONE", "d4/d57/websocket__async_8c.html#ab8d35d285deec11e1b2d51b1b00505a6a40309545dc786f8e3397cbdb1b1f5be2", null ]
+    ] ],
     [ "cwist_reactor_is_single_slot", "d4/d57/websocket__async_8c.html#aef2e17becc9d214cb102652e008181dc", null ],
     [ "cwist_websocket_async_attach", "d4/d57/websocket__async_8c.html#a73e36956d0653cb9ca562cadaaa53851", null ],
     [ "cwist_websocket_async_attach_ex", "d4/d57/websocket__async_8c.html#a640996b854bf04f108f28eaad63f7133", null ],

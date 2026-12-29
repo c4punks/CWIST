@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['범위와_20안전_20수칙_0',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md698',1,'']]],
-  ['범위와_20원인_1',['범위와 원인',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html#autotoc_md803',1,'']]],
-  ['범위_2',['범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md693',1,'릴리스 노트의 플랫폼 지원 범위'],['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md754',1,'릴리스 범위'],['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md744',1,'범위'],['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md746',1,'성능 주장의 범위'],['../d3/d83/md_docs_2ko_2http3-migration.html#autotoc_md751',1,'테스트 범위']]]
+  ['반드시_20알립니다_0',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1174',1,'']]],
+  ['반복법으로_20크기_20값_20다듬기_1',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1256',1,'']]],
+  ['반영_20완료_3a_20스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_2',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md1025',1,'']]],
+  ['반환_20코드_3',['반환 코드',['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md715',1,'반환 코드'],['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md719',1,'반환 코드'],['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md966',1,'반환 코드']]]
 ];

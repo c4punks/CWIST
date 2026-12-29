@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['밖에_20export한_20inline_20헬퍼_0',['그 밖에 export한 inline 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md395',1,'']]]
+  ['무중단_20재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]]
 ];

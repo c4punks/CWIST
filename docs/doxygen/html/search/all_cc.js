@@ -1,7 +1,6 @@
 var searchData=
 [
-  ['자격_20경계_0',['1. 파싱을 거친 단일 자격 경계',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md678',1,'']]],
-  ['자동_20리소스_20회수_1',['Full GC: CWIST의 자동 리소스 회수',['../d1/dde/md_docs_2ko_2GC.html',1,'']]],
-  ['자료_2',['6. 참고 자료',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md812',1,'']]],
-  ['자원_20측정_3',['자원 측정',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md892',1,'']]]
+  ['위의_20c1m_0',['결과 (2026-10-18, dev): TLS 위의 C1M',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md1187',1,'']]],
+  ['위의_20http_1',['raw lwIP 위의 HTTP',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md1134',1,'']]],
+  ['위치_2',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1101',1,'']]]
 ];

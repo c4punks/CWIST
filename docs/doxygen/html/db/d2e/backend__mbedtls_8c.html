@@ -140,6 +140,7 @@ $(document).ready(function(){initNavTree('db/d2e/backend__mbedtls_8c.html','../.
 <code>#include &lt;stdio.h&gt;</code><br />
 <code>#include &lt;stdlib.h&gt;</code><br />
 <code>#include &lt;string.h&gt;</code><br />
+<code>#include &lt;time.h&gt;</code><br />
 <code>#include &lt;pthread.h&gt;</code><br />
 <code>#include &lt;unistd.h&gt;</code><br />
 </div><div class="textblock"><div class="dynheader">
@@ -147,63 +148,65 @@ Include dependency graph for backend_mbedtls.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d2/db1/backend__mbedtls_8c__incl.png" border="0" usemap="#asrc_2security_2tls_2backend__mbedtls_8c" alt=""/></div>
 <map name="asrc_2security_2tls_2backend__mbedtls_8c" id="asrc_2security_2tls_2backend__mbedtls_8c">
-<area shape="rect" title="mbedTLS implementation of the CWIST TLS backend seam." alt="" coords="1581,5,1756,45"/>
+<area shape="rect" title="mbedTLS implementation of the CWIST TLS backend seam." alt="" coords="1660,5,1835,45"/>
 <area shape="rect" href="../../df/d6d/ssl_8h.html" title="mbedTLS TLS backend: OpenSSL&#45;shaped seam over the CWIST TLS subset." alt="" coords="302,93,409,119"/>
-<area shape="poly" title=" " alt="" coords="1581,31,1376,37,1090,48,761,67,428,96,422,97,422,91,427,91,761,62,1090,43,1376,31,1581,26"/>
+<area shape="poly" title=" " alt="" coords="1660,31,1443,36,1138,47,786,66,428,96,422,97,422,91,427,91,785,61,1137,41,1443,30,1660,25"/>
 <area shape="rect" title=" " alt="" coords="239,167,309,192"/>
-<area shape="poly" title=" " alt="" coords="1581,31,1262,37,843,49,471,69,348,81,310,88,292,95,282,107,277,122,274,153,269,153,272,121,278,105,288,91,309,83,347,76,471,63,843,44,1262,31,1581,25"/>
+<area shape="poly" title=" " alt="" coords="1660,30,1324,36,879,48,665,56,483,67,352,80,311,88,292,95,282,107,277,122,274,153,269,153,272,121,278,105,288,91,310,83,351,75,483,62,665,51,879,42,1324,31,1660,25"/>
 <area shape="rect" href="../../d5/d67/evp_8h.html" title="mbedTLS TLS backend: EVP subset (HMAC digest tags, AES&#45;256&#45;CBC)." alt="" coords="249,240,361,265"/>
-<area shape="poly" title=" " alt="" coords="1581,29,1270,29,859,37,658,45,482,57,347,74,301,84,271,96,245,115,227,137,221,162,228,191,246,214,269,231,266,235,242,217,224,193,215,162,222,135,241,111,269,91,299,79,346,69,481,52,658,40,859,31,1270,24,1581,23"/>
+<area shape="poly" title=" " alt="" coords="1660,31,1321,39,872,52,469,72,335,83,293,89,271,96,245,115,227,137,221,162,228,191,246,214,269,231,266,235,242,217,224,193,215,162,222,135,241,111,269,91,292,84,334,78,469,66,871,47,1321,33,1660,26"/>
 <area shape="rect" href="../../d0/dc6/hmac_8h.html" title="mbedTLS TLS backend: HMAC subset (HMAC&#45;SHA256, one&#45;shot + streaming)." alt="" coords="436,167,560,192"/>
-<area shape="poly" title=" " alt="" coords="1581,31,1307,39,960,52,655,71,554,83,524,89,509,95,501,107,496,122,496,152,490,152,491,121,496,105,506,91,522,84,553,78,654,66,960,47,1307,34,1581,26"/>
+<area shape="poly" title=" " alt="" coords="1660,31,1369,38,996,51,666,70,558,82,525,89,509,95,501,107,496,122,496,152,490,152,491,121,496,105,506,91,523,84,557,77,666,65,996,45,1369,33,1660,26"/>
 <area shape="rect" href="../../d6/d40/err_8h.html" title="mbedTLS TLS backend: error queue subset." alt="" coords="5,167,111,192"/>
-<area shape="poly" title=" " alt="" coords="1581,29,1244,31,790,39,567,47,370,59,219,75,166,85,132,96,114,108,98,123,73,156,69,153,94,120,111,103,130,91,165,80,218,70,370,54,566,42,790,34,1244,25,1581,24"/>
+<area shape="poly" title=" " alt="" coords="1660,29,1307,30,828,37,592,45,384,57,224,74,168,84,132,96,114,108,98,123,73,156,69,153,94,120,111,103,130,91,167,79,223,69,383,52,592,40,828,32,1307,24,1660,24"/>
 <area shape="rect" href="../../d5/d66/rand_8h.html" title="mbedTLS TLS backend: RAND_bytes over mbedTLS CTR&#45;DRBG." alt="" coords="534,93,651,119"/>
-<area shape="poly" title=" " alt="" coords="1581,32,1188,52,930,71,665,96,665,91,930,65,1188,47,1581,27"/>
+<area shape="poly" title=" " alt="" coords="1660,32,1236,51,954,69,665,96,665,91,954,64,1236,45,1660,26"/>
 <area shape="rect" href="../../da/da0/crypto_8h.html" title="mbedTLS TLS backend: OPENSSL_cleanse / CRYPTO_memcmp." alt="" coords="95,240,224,265"/>
-<area shape="poly" title=" " alt="" coords="1581,31,1251,38,814,51,425,71,295,83,254,89,234,96,206,123,186,159,173,195,166,227,160,225,168,193,181,156,201,120,231,91,253,84,294,77,424,65,814,46,1250,33,1581,26"/>
+<area shape="poly" title=" " alt="" coords="1660,31,1313,37,851,50,437,70,299,82,256,89,234,96,206,123,186,159,173,195,165,227,160,225,168,193,181,156,201,120,231,91,254,83,298,77,437,64,851,45,1313,32,1660,25"/>
 <area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="585,167,758,192"/>
-<area shape="poly" title=" " alt="" coords="1581,31,1310,38,967,51,666,70,568,82,538,89,524,95,517,106,517,115,522,124,532,133,563,149,601,161,599,166,561,154,529,138,517,128,511,117,512,104,520,91,536,84,567,77,666,65,967,46,1310,33,1581,26"/>
+<area shape="poly" title=" " alt="" coords="1660,31,1372,37,1003,50,678,69,571,82,539,88,524,95,517,106,516,115,522,124,531,133,563,149,601,161,599,166,561,154,528,137,517,128,511,117,512,104,520,91,537,83,570,76,678,64,1003,45,1372,32,1660,25"/>
 <area shape="rect" title=" " alt="" coords="675,93,785,119"/>
-<area shape="poly" title=" " alt="" coords="1581,33,1242,54,1023,72,799,96,798,91,1023,67,1242,49,1581,28"/>
+<area shape="poly" title=" " alt="" coords="1660,33,1289,52,1047,71,799,96,798,91,1047,65,1289,47,1660,27"/>
 <area shape="rect" title=" " alt="" coords="809,93,963,119"/>
-<area shape="poly" title=" " alt="" coords="1581,37,1316,61,977,96,977,91,1315,56,1581,32"/>
+<area shape="poly" title=" " alt="" coords="1660,36,1362,60,977,96,977,91,1361,54,1660,30"/>
 <area shape="rect" title=" " alt="" coords="987,93,1139,119"/>
-<area shape="poly" title=" " alt="" coords="1582,41,1153,96,1153,90,1581,35"/>
+<area shape="poly" title=" " alt="" coords="1660,39,1153,96,1153,90,1660,33"/>
 <area shape="rect" title=" " alt="" coords="1163,93,1331,119"/>
-<area shape="poly" title=" " alt="" coords="1581,46,1323,93,1322,88,1580,40"/>
+<area shape="poly" title=" " alt="" coords="1660,43,1334,94,1333,89,1659,38"/>
 <area shape="rect" title=" " alt="" coords="1355,93,1494,119"/>
-<area shape="poly" title=" " alt="" coords="1611,48,1474,92,1473,86,1609,43"/>
+<area shape="poly" title=" " alt="" coords="1671,48,1486,93,1484,88,1669,43"/>
 <area shape="rect" title=" " alt="" coords="1518,93,1662,119"/>
-<area shape="poly" title=" " alt="" coords="1652,47,1613,85,1610,82,1648,44"/>
+<area shape="poly" title=" " alt="" coords="1711,48,1627,89,1624,85,1708,43"/>
 <area shape="rect" title=" " alt="" coords="1687,93,1808,119"/>
-<area shape="poly" title=" " alt="" coords="1690,44,1728,82,1724,85,1686,47"/>
+<area shape="poly" title=" " alt="" coords="1750,46,1750,79,1745,79,1745,46"/>
 <area shape="rect" title=" " alt="" coords="1833,93,1945,119"/>
-<area shape="poly" title=" " alt="" coords="1722,43,1844,86,1842,91,1720,48"/>
+<area shape="poly" title=" " alt="" coords="1782,43,1857,84,1854,89,1780,48"/>
 <area shape="rect" title=" " alt="" coords="1969,93,2099,119"/>
-<area shape="poly" title=" " alt="" coords="1757,43,1968,88,1967,93,1756,48"/>
+<area shape="poly" title=" " alt="" coords="1817,43,1980,87,1978,92,1815,48"/>
 <area shape="rect" title=" " alt="" coords="2123,93,2270,119"/>
-<area shape="poly" title=" " alt="" coords="1757,37,2110,89,2109,94,1756,42"/>
+<area shape="poly" title=" " alt="" coords="1835,39,2118,88,2117,94,1835,45"/>
 <area shape="rect" title=" " alt="" coords="2294,93,2401,119"/>
-<area shape="poly" title=" " alt="" coords="1756,32,1989,55,2281,91,2280,96,1989,60,1756,37"/>
+<area shape="poly" title=" " alt="" coords="1835,34,2035,57,2281,91,2280,96,2034,63,1835,39"/>
 <area shape="rect" title=" " alt="" coords="2425,93,2571,119"/>
-<area shape="poly" title=" " alt="" coords="1757,31,2043,54,2411,91,2411,96,2043,60,1756,36"/>
+<area shape="poly" title=" " alt="" coords="1835,32,2090,56,2411,91,2411,96,2089,61,1835,37"/>
 <area shape="rect" title=" " alt="" coords="2595,93,2790,119"/>
-<area shape="poly" title=" " alt="" coords="1757,30,2113,54,2582,91,2581,96,2112,59,1756,35"/>
+<area shape="poly" title=" " alt="" coords="1835,30,2160,55,2582,91,2581,96,2159,60,1835,36"/>
 <area shape="rect" title=" " alt="" coords="2815,93,2885,119"/>
-<area shape="poly" title=" " alt="" coords="1756,24,1944,27,2201,36,2497,57,2650,72,2801,91,2801,96,2650,77,2497,62,2201,42,1943,32,1756,29"/>
+<area shape="poly" title=" " alt="" coords="1835,25,2010,28,2248,39,2521,58,2662,73,2801,91,2801,96,2662,78,2521,64,2248,44,2010,34,1835,30"/>
 <area shape="rect" title=" " alt="" coords="2910,93,3009,119"/>
-<area shape="poly" title=" " alt="" coords="1756,25,1958,29,2238,40,2563,59,2897,91,2896,96,2563,65,2238,45,1957,35,1756,30"/>
+<area shape="poly" title=" " alt="" coords="1835,25,2025,30,2286,41,2587,61,2896,91,2896,96,2587,66,2286,47,2024,36,1835,31"/>
 <area shape="rect" title=" " alt="" coords="3033,93,3099,119"/>
-<area shape="poly" title=" " alt="" coords="1756,26,2382,47,2744,66,2898,78,3020,91,3019,96,2898,83,2744,71,2382,52,1756,31"/>
+<area shape="poly" title=" " alt="" coords="1835,26,2424,48,2762,67,2906,78,3019,91,3019,96,2905,84,2761,72,2424,53,1835,32"/>
 <area shape="rect" title=" " alt="" coords="3124,93,3195,119"/>
-<area shape="poly" title=" " alt="" coords="1756,26,2425,47,2815,66,2981,78,3111,91,3110,96,2980,83,2814,71,2425,52,1756,31"/>
+<area shape="poly" title=" " alt="" coords="1835,26,2467,48,2832,67,2988,78,3111,91,3110,96,2988,83,2832,72,2467,53,1835,32"/>
 <area shape="rect" title=" " alt="" coords="3219,93,3289,119"/>
-<area shape="poly" title=" " alt="" coords="1757,26,2057,32,2470,45,2889,64,3066,76,3205,91,3205,96,3066,82,2888,69,2470,50,2057,38,1756,31"/>
-<area shape="rect" title=" " alt="" coords="3313,93,3397,119"/>
-<area shape="poly" title=" " alt="" coords="1756,26,2514,46,2962,65,3152,77,3300,91,3299,96,3151,82,2961,70,2514,51,1756,31"/>
-<area shape="rect" title=" " alt="" coords="3422,93,3497,119"/>
-<area shape="poly" title=" " alt="" coords="1757,25,2093,31,2565,43,3045,63,3249,76,3408,91,3408,96,3249,81,3045,68,2565,49,2093,36,1756,31"/>
+<area shape="poly" title=" " alt="" coords="1835,26,2512,46,2906,65,3074,77,3205,91,3205,96,3073,82,2906,70,2511,51,1835,31"/>
+<area shape="rect" title=" " alt="" coords="3314,93,3378,119"/>
+<area shape="poly" title=" " alt="" coords="1835,25,2139,31,2556,44,2980,63,3160,76,3301,91,3300,96,3160,81,2980,68,2556,49,2139,37,1835,31"/>
+<area shape="rect" title=" " alt="" coords="3403,93,3487,119"/>
+<area shape="poly" title=" " alt="" coords="1835,26,2597,46,3048,65,3240,77,3389,91,3389,96,3239,83,3048,71,2597,51,1835,31"/>
+<area shape="rect" title=" " alt="" coords="3511,93,3586,119"/>
+<area shape="poly" title=" " alt="" coords="1835,25,2174,31,2649,43,3133,63,3338,76,3498,91,3498,96,3338,81,3132,68,2649,48,2174,36,1835,30"/>
 <area shape="rect" title=" " alt="" coords="361,313,435,339"/>
 <area shape="poly" title=" " alt="" coords="360,119,396,299,390,300,355,120"/>
 <area shape="poly" title=" " alt="" coords="344,121,299,160,296,156,341,117"/>
@@ -229,10 +232,16 @@ Include dependency graph for backend_mbedtls.c:</div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="define-members" name="define-members"></a>
 Macros</h2></td></tr>
+<tr class="memitem:a3024ccd4a9af5109d24e6c57565d74a1" id="r_a3024ccd4a9af5109d24e6c57565d74a1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a3024ccd4a9af5109d24e6c57565d74a1">_POSIX_C_SOURCE</a>&#160;&#160;&#160;200809L</td></tr>
+<tr class="separator:a3024ccd4a9af5109d24e6c57565d74a1"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4a01f8eee8693cc900a7b38943a9eb7e" id="r_a4a01f8eee8693cc900a7b38943a9eb7e"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a4a01f8eee8693cc900a7b38943a9eb7e">OPENSSL_NPN_NO_OVERLAP</a>&#160;&#160;&#160;2</td></tr>
 <tr class="separator:a4a01f8eee8693cc900a7b38943a9eb7e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3977fff6dd863193deae9663e4542687" id="r_a3977fff6dd863193deae9663e4542687"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a3977fff6dd863193deae9663e4542687">SSL_VERIFY_FAIL_IF_NO_PEER_CERT</a>&#160;&#160;&#160;0x02</td></tr>
+<tr class="separator:a3977fff6dd863193deae9663e4542687"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a42c08837c96fd86d590a900beb6fc63a" id="r_a42c08837c96fd86d590a900beb6fc63a"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a42c08837c96fd86d590a900beb6fc63a">CWIST_MTLS_EX_DATA_MAX</a>&#160;&#160;&#160;8</td></tr>
 <tr class="separator:a42c08837c96fd86d590a900beb6fc63a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a71dddf2c3605b83ea2e2fe4c39ff41a9" id="r_a71dddf2c3605b83ea2e2fe4c39ff41a9"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a71dddf2c3605b83ea2e2fe4c39ff41a9">CWIST_MTLS_STEK_RING_SIZE</a>&#160;&#160;&#160;3</td></tr>
+<tr class="separator:a71dddf2c3605b83ea2e2fe4c39ff41a9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -326,6 +335,8 @@ Functions</h2></td></tr>
 <tr class="separator:ac34da40225447ce4ac9e882606344406"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a16147ec0ffa141f826a74d69555d62b6" id="r_a16147ec0ffa141f826a74d69555d62b6"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a16147ec0ffa141f826a74d69555d62b6">cwist_mtls_SSL_CTX_set_tlsext_ticket_key_cb</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx, int(*cb)(<a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl, unsigned char *key_name, unsigned char *iv, <a class="el" href="../../d5/d67/evp_8h.html#a4077af3220543cdb3f343521deed6df8">EVP_CIPHER_CTX</a> *ectx, <a class="el" href="../../d0/dc6/hmac_8h.html#a5dbcb7c6d70bcf5910cee6344930ecfd">HMAC_CTX</a> *hctx, int enc))</td></tr>
 <tr class="separator:a16147ec0ffa141f826a74d69555d62b6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aeb5c98e0cc5b455b2ec0ed47965cf2ca" id="r_aeb5c98e0cc5b455b2ec0ed47965cf2ca"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#aeb5c98e0cc5b455b2ec0ed47965cf2ca">cwist_mtls_ticket_rotate_key</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx, const unsigned char name[16], const unsigned char aes_key[32])</td></tr>
+<tr class="separator:aeb5c98e0cc5b455b2ec0ed47965cf2ca"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a98fe4c30fb1b76c7f518f5a6a6eacf4c" id="r_a98fe4c30fb1b76c7f518f5a6a6eacf4c"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a98fe4c30fb1b76c7f518f5a6a6eacf4c">cwist_mtls_SSL_CTX_get_ex_new_index</a> (long argl, void *argp, void *new_func, void *dup_func, void *free_func)</td></tr>
 <tr class="separator:a98fe4c30fb1b76c7f518f5a6a6eacf4c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a50d08bebdf59f48e699b5399ead4451b" id="r_a50d08bebdf59f48e699b5399ead4451b"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a50d08bebdf59f48e699b5399ead4451b">cwist_mtls_SSL_CTX_set_ex_data</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx, int idx, void *data)</td></tr>
@@ -336,6 +347,12 @@ Functions</h2></td></tr>
 <tr class="separator:a3ee4af283379f9f15418da45be7a79da"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a920423e7445908388c512a663dbaf973" id="r_a920423e7445908388c512a663dbaf973"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a920423e7445908388c512a663dbaf973">cwist_mtls_SSL_CTX_set_default_verify_paths</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx)</td></tr>
 <tr class="separator:a920423e7445908388c512a663dbaf973"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a54efb1fd1d3420a02f56fd5cad99453d" id="r_a54efb1fd1d3420a02f56fd5cad99453d"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a54efb1fd1d3420a02f56fd5cad99453d">cwist_mtls_SSL_CTX_load_verify_locations</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx, const char *ca_file, const char *ca_path)</td></tr>
+<tr class="separator:a54efb1fd1d3420a02f56fd5cad99453d"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ad268d759d571524aa618bde2131c62f8" id="r_ad268d759d571524aa618bde2131c62f8"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#ad268d759d571524aa618bde2131c62f8">cwist_mtls_SSL_CTX_set_tlsext_servername_callback</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx, int(*cb)(<a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl, int *out_alert, void *arg))</td></tr>
+<tr class="separator:ad268d759d571524aa618bde2131c62f8"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0715570cd80058e34796b74371d06a8a" id="r_a0715570cd80058e34796b74371d06a8a"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a0715570cd80058e34796b74371d06a8a">cwist_mtls_SSL_CTX_set_tlsext_servername_arg</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx, void *arg)</td></tr>
+<tr class="separator:a0715570cd80058e34796b74371d06a8a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a730998c09bb85bb51c93143bf34edbf2" id="r_a730998c09bb85bb51c93143bf34edbf2"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a730998c09bb85bb51c93143bf34edbf2">cwist_mtls_SSL_CTX_set1_groups_list</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx, const char *groups)</td></tr>
 <tr class="separator:a730998c09bb85bb51c93143bf34edbf2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abcfa3852a8166878b9e218ede5654c6c" id="r_abcfa3852a8166878b9e218ede5654c6c"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#abcfa3852a8166878b9e218ede5654c6c">cwist_mtls_SSL_new</a> (<a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx)</td></tr>
@@ -360,6 +377,10 @@ Functions</h2></td></tr>
 <tr class="separator:aa59350689a919b278cad91bd4c29f697"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a7b02a7a805804a419ca90dd13b831fab" id="r_a7b02a7a805804a419ca90dd13b831fab"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a7b02a7a805804a419ca90dd13b831fab">cwist_mtls_SSL_get_SSL_CTX</a> (const <a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl)</td></tr>
 <tr class="separator:a7b02a7a805804a419ca90dd13b831fab"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab95f10380e611912bcf8caf5a4f47c7a" id="r_ab95f10380e611912bcf8caf5a4f47c7a"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#ab95f10380e611912bcf8caf5a4f47c7a">cwist_mtls_SSL_set_SSL_CTX</a> (<a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl, <a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *ctx)</td></tr>
+<tr class="separator:ab95f10380e611912bcf8caf5a4f47c7a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab2332238ccc8b1c50fae13caec31733b" id="r_ab2332238ccc8b1c50fae13caec31733b"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#ab2332238ccc8b1c50fae13caec31733b">cwist_mtls_SSL_get_servername</a> (const <a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl, int type)</td></tr>
+<tr class="separator:ab2332238ccc8b1c50fae13caec31733b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ae1d0952c06a2f91407168790f9b75ccc" id="r_ae1d0952c06a2f91407168790f9b75ccc"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#ae1d0952c06a2f91407168790f9b75ccc">cwist_mtls_SSL_session_reused</a> (const <a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl)</td></tr>
 <tr class="separator:ae1d0952c06a2f91407168790f9b75ccc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a91c16e226fc43c741b7322597c5c07c6" id="r_a91c16e226fc43c741b7322597c5c07c6"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d2e/backend__mbedtls_8c.html#a91c16e226fc43c741b7322597c5c07c6">cwist_mtls_SSL_version</a> (const <a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl)</td></tr>
@@ -380,11 +401,27 @@ Functions</h2></td></tr>
 <li>TLS 1.2 + 1.3, server and client, ALPN, session cache and pre-fork shared session tickets are fully supported.</li>
 <li>Session-ticket keys are armed deterministically from the CWIST shared ticket key (carried in SSL_CTX ex_data by <a class="el" href="../../d2/db2/https_8c.html" title="OpenSSL-backed HTTPS accept, receive, send, and server-loop helpers.">https.c</a>), so tickets resume across forked workers and certificate hot reloads, as with BoringSSL. TLS 1.3 NewSessionTicket issuance is suppressed, though: mbedTLS writes it after the handshake wrap-up, which races clients that close right after their Finished (ECONNRESET on the trailing write fails the whole handshake). TLS 1.2 session-ID/ticket resumption via the server cache keeps working.</li>
 <li><a class="el" href="../../df/d6d/ssl_8h.html#a3f1647b9826b5570edf141dd72905cd1">SSL_session_reused()</a> always reports 0: mbedTLS exposes no public per-connection resumption flag, so the <a class="el" href="../../d7/d67/net_2http_2https_8h.html#aac284e860fb09118fe315d5901651654" title="TLS handshakes completed via session resumption/ticket.">cwist_https_tls_handshakes_resumed_total()</a> counter stays 0.</li>
-<li>AIA chain autoload (<a class="el" href="../../d3/d65/tls__chain_8c.html">tls_chain.c</a>), ECH and the hybrid PQC group list are BoringSSL-only; see <a class="el" href="../../d3/d65/tls__chain_8c.html">tls_chain.c</a> / <a class="el" href="../../d6/db1/ech_8c.html" title="ech.c interface.">ech.c</a> / <a class="el" href="../../d6/d18/pqc__layer_8c.html" title="Post-Quantum Cryptography (PQC) TLS layer facade.">pqc_layer.c</a>. </li>
+<li>AIA chain autoload (<a class="el" href="../../d3/d65/tls__chain_8c.html">tls_chain.c</a>), ECH and the hybrid PQC group list are BoringSSL-only; see <a class="el" href="../../d3/d65/tls__chain_8c.html">tls_chain.c</a> / <a class="el" href="../../d6/db1/ech_8c.html" title="Encrypted Client Hello (ECH) configuration for CWIST HTTPS apps.">ech.c</a> / <a class="el" href="../../d6/d18/pqc__layer_8c.html" title="Post-Quantum Cryptography (PQC) TLS layer facade.">pqc_layer.c</a>. </li>
 </ul>
 
 <p class="definition">Definition in file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 </div><h2 class="groupheader">Macro Definition Documentation</h2>
+<a id="a3024ccd4a9af5109d24e6c57565d74a1" name="a3024ccd4a9af5109d24e6c57565d74a1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3024ccd4a9af5109d24e6c57565d74a1">&#9670;&#160;</a></span>_POSIX_C_SOURCE</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define _POSIX_C_SOURCE&#160;&#160;&#160;200809L</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00029">29</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+</div>
+</div>
 <a id="a42c08837c96fd86d590a900beb6fc63a" name="a42c08837c96fd86d590a900beb6fc63a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a42c08837c96fd86d590a900beb6fc63a">&#9670;&#160;</a></span>CWIST_MTLS_EX_DATA_MAX</h2>
 
@@ -397,7 +434,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00378">378</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00386">386</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+</div>
+</div>
+<a id="a71dddf2c3605b83ea2e2fe4c39ff41a9" name="a71dddf2c3605b83ea2e2fe4c39ff41a9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a71dddf2c3605b83ea2e2fe4c39ff41a9">&#9670;&#160;</a></span>CWIST_MTLS_STEK_RING_SIZE</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_MTLS_STEK_RING_SIZE&#160;&#160;&#160;3</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00387">387</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -413,7 +466,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00061">61</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00065">65</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+</div>
+</div>
+<a id="a3977fff6dd863193deae9663e4542687" name="a3977fff6dd863193deae9663e4542687"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3977fff6dd863193deae9663e4542687">&#9670;&#160;</a></span>SSL_VERIFY_FAIL_IF_NO_PEER_CERT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define SSL_VERIFY_FAIL_IF_NO_PEER_CERT&#160;&#160;&#160;0x02</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00069">69</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -450,7 +519,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00154">154</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00162">162</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -470,7 +539,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00088">88</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00096">96</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -506,7 +575,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00079">79</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00087">87</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -526,7 +595,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00073">73</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00081">81</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -546,7 +615,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00249">249</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00257">257</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -566,7 +635,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00264">264</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00272">272</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -588,7 +657,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00257">257</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00265">265</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>.</p>
 
@@ -626,9 +695,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00326">326</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00334">334</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00312">cwist_mtls_EVP_EncryptFinal_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00320">cwist_mtls_EVP_EncryptFinal_ex()</a>.</p>
 
 </div>
 </div>
@@ -676,7 +745,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00295">295</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00303">303</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -724,9 +793,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00321">321</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00329">329</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00301">cwist_mtls_EVP_EncryptUpdate()</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00309">cwist_mtls_EVP_EncryptUpdate()</a>.</p>
 
 </div>
 </div>
@@ -762,9 +831,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00312">312</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00320">320</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00326">cwist_mtls_EVP_DecryptFinal_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00334">cwist_mtls_EVP_DecryptFinal_ex()</a>.</p>
 
 </div>
 </div>
@@ -812,7 +881,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00289">289</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00297">297</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -860,9 +929,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00301">301</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00309">309</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00321">cwist_mtls_EVP_DecryptUpdate()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00329">cwist_mtls_EVP_DecryptUpdate()</a>.</p>
 
 </div>
 </div>
@@ -882,7 +951,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00170">170</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00178">178</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -942,7 +1011,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00174">174</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00182">182</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -962,7 +1031,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00203">203</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00211">211</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -984,7 +1053,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00196">196</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00204">204</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>.</p>
 
@@ -1022,7 +1091,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00233">233</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00241">241</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1070,7 +1139,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00209">209</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00217">217</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1106,7 +1175,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00227">227</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00235">235</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1136,7 +1205,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00150">150</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00158">158</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1166,7 +1235,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00132">132</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00140">140</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1186,9 +1255,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00441">441</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00625">625</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00378">CWIST_MTLS_EX_DATA_MAX</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00386">CWIST_MTLS_EX_DATA_MAX</a>.</p>
 
 </div>
 </div>
@@ -1208,7 +1277,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01170">1170</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01534">1534</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1228,7 +1297,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01175">1175</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01539">1539</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1248,7 +1317,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00742">742</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00936">936</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1268,9 +1337,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00522">522</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00716">716</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01125">cwist_mtls_SSL_free()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01486">cwist_mtls_SSL_free()</a>, and <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01688">cwist_mtls_SSL_set_SSL_CTX()</a>.</p>
 
 </div>
 </div>
@@ -1300,9 +1369,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00991">991</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01202">1202</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00378">CWIST_MTLS_EX_DATA_MAX</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00386">CWIST_MTLS_EX_DATA_MAX</a>.</p>
 
 </div>
 </div>
@@ -1350,9 +1419,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00974">974</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01185">1185</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00378">CWIST_MTLS_EX_DATA_MAX</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00386">CWIST_MTLS_EX_DATA_MAX</a>.</p>
 
 </div>
 </div>
@@ -1372,9 +1441,47 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00737">737</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00931">931</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00048">TLS1_2_VERSION</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00049">TLS1_3_VERSION</a>.</p>
+
+</div>
+</div>
+<a id="a54efb1fd1d3420a02f56fd5cad99453d" name="a54efb1fd1d3420a02f56fd5cad99453d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a54efb1fd1d3420a02f56fd5cad99453d">&#9670;&#160;</a></span>cwist_mtls_SSL_CTX_load_verify_locations()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_mtls_SSL_CTX_load_verify_locations </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *&#160;</td>
+          <td class="paramname"><em>ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>ca_file</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>ca_path</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01249">1249</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>.</p>
 
 </div>
 </div>
@@ -1394,7 +1501,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00446">446</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00630">630</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>.</p>
 
@@ -1426,7 +1533,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00763">763</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00957">957</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1456,7 +1563,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01020">1020</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01311">1311</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1492,7 +1599,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00837">837</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01031">1031</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1528,9 +1635,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00795">795</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00989">989</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00084">SSL_TLSEXT_ERR_OK</a>.</p>
+<p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00086">SSL_TLSEXT_ERR_OK</a>.</p>
 
 </div>
 </div>
@@ -1560,7 +1667,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00656">656</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00850">850</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1590,7 +1697,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00660">660</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00854">854</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1610,7 +1717,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01005">1005</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01228">1228</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1646,9 +1753,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00985">985</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01196">1196</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00378">CWIST_MTLS_EX_DATA_MAX</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00386">CWIST_MTLS_EX_DATA_MAX</a>.</p>
 
 </div>
 </div>
@@ -1678,7 +1785,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00529">529</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00723">723</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00068">SSL_OP_NO_TLSv1_2</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00048">TLS1_2_VERSION</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00049">TLS1_3_VERSION</a>.</p>
 
@@ -1710,7 +1817,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00569">569</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00763">763</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00071">SSL_MODE_AUTO_RETRY</a>.</p>
 
@@ -1742,7 +1849,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00550">550</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00744">744</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00065">SSL_OP_NO_TICKET</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00068">SSL_OP_NO_TLSv1_2</a>.</p>
 
@@ -1774,7 +1881,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00757">757</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00951">951</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00074">SSL_SESS_CACHE_SERVER</a>.</p>
 
@@ -1812,7 +1919,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00774">774</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00968">968</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1842,7 +1949,67 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00783">783</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00977">977</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+</div>
+</div>
+<a id="a0715570cd80058e34796b74371d06a8a" name="a0715570cd80058e34796b74371d06a8a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0715570cd80058e34796b74371d06a8a">&#9670;&#160;</a></span>cwist_mtls_SSL_CTX_set_tlsext_servername_arg()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_mtls_SSL_CTX_set_tlsext_servername_arg </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *&#160;</td>
+          <td class="paramname"><em>ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>arg</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01303">1303</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+</div>
+</div>
+<a id="ad268d759d571524aa618bde2131c62f8" name="ad268d759d571524aa618bde2131c62f8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad268d759d571524aa618bde2131c62f8">&#9670;&#160;</a></span>cwist_mtls_SSL_CTX_set_tlsext_servername_callback()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_mtls_SSL_CTX_set_tlsext_servername_callback </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *&#160;</td>
+          <td class="paramname"><em>ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int(*)(<a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *ssl, int *out_alert, void *arg)&#160;</td>
+          <td class="paramname"><em>cb</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01293">1293</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -1872,9 +2039,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00895">895</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01081">1081</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>, <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00378">CWIST_MTLS_EX_DATA_MAX</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00065">SSL_OP_NO_TICKET</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>, <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00386">CWIST_MTLS_EX_DATA_MAX</a>, <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00387">CWIST_MTLS_STEK_RING_SIZE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00071">ring</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00065">SSL_OP_NO_TICKET</a>.</p>
 
 </div>
 </div>
@@ -1910,9 +2077,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00996">996</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01207">1207</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00081">SSL_VERIFY_PEER</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00069">SSL_VERIFY_FAIL_IF_NO_PEER_CERT</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00081">SSL_VERIFY_PEER</a>.</p>
 
 </div>
 </div>
@@ -1942,11 +2109,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00664">664</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00858">858</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00732">cwist_mtls_SSL_CTX_use_certificate_file()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00926">cwist_mtls_SSL_CTX_use_certificate_file()</a>.</p>
 
 </div>
 </div>
@@ -1982,9 +2149,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00732">732</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00926">926</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00664">cwist_mtls_SSL_CTX_use_certificate_chain_file()</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00858">cwist_mtls_SSL_CTX_use_certificate_chain_file()</a>.</p>
 
 </div>
 </div>
@@ -2020,7 +2187,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00698">698</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00892">892</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00077">SSL_FILETYPE_PEM</a>.</p>
 
@@ -2042,9 +2209,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01125">1125</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01486">1486</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00522">cwist_mtls_SSL_CTX_free()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00716">cwist_mtls_SSL_CTX_free()</a>.</p>
 
 </div>
 </div>
@@ -2080,7 +2247,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01354">1354</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01751">1751</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2100,7 +2267,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01331">1331</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01728">1728</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2130,9 +2297,41 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01306">1306</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01677">1677</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00053">SSL_ERROR_SSL</a>.</p>
+
+</div>
+</div>
+<a id="ab2332238ccc8b1c50fae13caec31733b" name="ab2332238ccc8b1c50fae13caec31733b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab2332238ccc8b1c50fae13caec31733b">&#9670;&#160;</a></span>cwist_mtls_SSL_get_servername()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">const char * cwist_mtls_SSL_get_servername </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *&#160;</td>
+          <td class="paramname"><em>ssl</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>type</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01708">1708</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00085">TLSEXT_NAMETYPE_host_name</a>.</p>
 
 </div>
 </div>
@@ -2152,7 +2351,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01312">1312</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01683">1683</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2172,7 +2371,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01074">1074</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01402">1402</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00052">SSL_ERROR_NONE</a>.</p>
 
@@ -2194,7 +2393,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01280">1280</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01651">1651</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2230,7 +2429,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01180">1180</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01544">1544</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00052">SSL_ERROR_NONE</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00053">SSL_ERROR_SSL</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00054">SSL_ERROR_WANT_READ</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00055">SSL_ERROR_WANT_WRITE</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00057">SSL_ERROR_ZERO_RETURN</a>.</p>
 
@@ -2286,9 +2485,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00332">332</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00340">340</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00088">OPENSSL_NPN_NEGOTIATED</a>, and <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00061">OPENSSL_NPN_NO_OVERLAP</a>.</p>
+<p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00091">OPENSSL_NPN_NEGOTIATED</a>, and <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00065">OPENSSL_NPN_NO_OVERLAP</a>.</p>
 
 </div>
 </div>
@@ -2308,7 +2507,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01316">1316</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01713">1713</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2344,7 +2543,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01366">1366</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01763">1763</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2374,7 +2573,39 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01138">1138</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01502">1502</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+</div>
+</div>
+<a id="ab95f10380e611912bcf8caf5a4f47c7a" name="ab95f10380e611912bcf8caf5a4f47c7a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab95f10380e611912bcf8caf5a4f47c7a">&#9670;&#160;</a></span>cwist_mtls_SSL_set_SSL_CTX()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> * cwist_mtls_SSL_set_SSL_CTX </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../df/d6d/ssl_8h.html#a1eb7e5aaf031dc6d49395a9660054874">SSL</a> *&#160;</td>
+          <td class="paramname"><em>ssl</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *&#160;</td>
+          <td class="paramname"><em>ctx</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01688">1688</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00716">cwist_mtls_SSL_CTX_free()</a>.</p>
 
 </div>
 </div>
@@ -2404,7 +2635,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01361">1361</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01758">1758</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2424,7 +2655,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01285">1285</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01656">1656</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00052">SSL_ERROR_NONE</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00053">SSL_ERROR_SSL</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00054">SSL_ERROR_WANT_READ</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00055">SSL_ERROR_WANT_WRITE</a>.</p>
 
@@ -2446,7 +2677,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01323">1323</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01720">1720</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00048">TLS1_2_VERSION</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00049">TLS1_3_VERSION</a>.</p>
 
@@ -2484,9 +2715,47 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01213">1213</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01577">1577</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00052">SSL_ERROR_NONE</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00053">SSL_ERROR_SSL</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00054">SSL_ERROR_WANT_READ</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00055">SSL_ERROR_WANT_WRITE</a>.</p>
+
+</div>
+</div>
+<a id="aeb5c98e0cc5b455b2ec0ed47965cf2ca" name="aeb5c98e0cc5b455b2ec0ed47965cf2ca"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeb5c98e0cc5b455b2ec0ed47965cf2ca">&#9670;&#160;</a></span>cwist_mtls_ticket_rotate_key()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_mtls_ticket_rotate_key </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../df/d6d/ssl_8h.html#ae4a0cd5924742745a8cde3a96f66f13a">SSL_CTX</a> *&#160;</td>
+          <td class="paramname"><em>ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const unsigned char&#160;</td>
+          <td class="paramname"><em>name</em>[16], </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const unsigned char&#160;</td>
+          <td class="paramname"><em>aes_key</em>[32]&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l01168">1168</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l02924">cwist_https_rotate_ticket_key()</a>.</p>
 
 </div>
 </div>
@@ -2506,7 +2775,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00374">374</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00382">382</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>
@@ -2526,7 +2795,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00370">370</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html#l00378">378</a> of file <a class="el" href="../../db/d2e/backend__mbedtls_8c_source.html">backend_mbedtls.c</a>.</p>
 
 </div>
 </div>

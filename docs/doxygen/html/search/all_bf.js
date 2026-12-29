@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['웨이크업_20회귀_2025_0',['io_uring post 작업 웨이크업 회귀 (#25)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html',1,'']]]
+  ['옮기지_20않는_20이유_0',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1144',1,'']]]
 ];

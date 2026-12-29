@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['웹_20개발_20튜토리얼_20a_20to_20z_0',['CWIST 웹 개발 튜토리얼 (A to Z)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html',1,'']]],
-  ['웹_20서버_20벤치마크_20방법론_1',['웹 서버 벤치마크 방법론',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'']]]
+  ['옵션_0',['옵션',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md752',1,'정책, 상태 및 옵션'],['../dc/d17/md_docs_2ko_2build-options.html',1,'컴파일 타임 빌드 옵션'],['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md832',1,'타입 및 옵션']]],
+  ['옵트인_20방식의_20wrk_20원시_20및_20보정_20지연_20시간_20히스토그램_1',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]]
 ];

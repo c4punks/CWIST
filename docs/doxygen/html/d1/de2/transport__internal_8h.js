@@ -6,5 +6,6 @@ var transport__internal_8h =
     [ "cwist_proxy_transport_count", "d1/de2/transport__internal_8h.html#adbd6cb37041ee3f7631140662e7c8ffb", null ],
     [ "cwist_proxy_transport_reset", "d1/de2/transport__internal_8h.html#a19472074a962df77cf7a884774a4897a", null ],
     [ "cwist_proxy_transport_start", "d1/de2/transport__internal_8h.html#a923623f6845efaf706a310be450eaeeb", null ],
-    [ "cwist_proxy_transport_stop", "d1/de2/transport__internal_8h.html#a91314c576de3660596fe2ce80b7f1dea", null ]
+    [ "cwist_proxy_transport_stop", "d1/de2/transport__internal_8h.html#a91314c576de3660596fe2ce80b7f1dea", null ],
+    [ "cwist_proxy_transport_udp_resolve_count", "d1/de2/transport__internal_8h.html#a88dfa982e6490b18442e060d198ea7e9", null ]
 ];

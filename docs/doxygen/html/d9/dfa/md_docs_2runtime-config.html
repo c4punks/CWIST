@@ -108,9 +108,9 @@ $(document).ready(function(){initNavTree('d9/dfa/md_docs_2runtime-config.html','
   <div class="headertitle"><div class="title">Runtime configuration</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md986"></a> Every <code>CWIST_*</code> environment variable the framework reads is listed here. <code>scripts/ci/check_env_knobs.py</code> (<code>make env-check</code>, run in CI) fails when <code>src/</code> reads a variable this page does not list, or when this page lists one <code>src/</code> no longer reads, so the table stays complete.</p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md1402"></a> Every <code>CWIST_*</code> environment variable the framework reads is listed here. <code>scripts/ci/check_env_knobs.py</code> (<code>make env-check</code>, run in CI) fails when <code>src/</code> reads a variable this page does not list, or when this page lists one <code>src/</code> no longer reads, so the table stays complete.</p>
 <p>Most variables are read once, on first use, and cached: set them before the process starts (or before <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code>), not while it is serving. An empty or malformed value falls back to the default unless the row says otherwise.</p>
-<h1><a class="anchor" id="autotoc_md987"></a>
+<h1><a class="anchor" id="autotoc_md1403"></a>
 Status</h1>
 <p>Each variable has one status. The status says what v4 promises about it.</p>
 <table class="markdownTable">
@@ -123,7 +123,7 @@ Status</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>diagnostic</code>   </td><td class="markdownTableBodyNone">For debugging only. Output format and behavior are not stable and may change or go away in any release.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md988"></a>
+<h1><a class="anchor" id="autotoc_md1404"></a>
 Processes and server mode</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -146,7 +146,7 @@ Processes and server mode</h1>
 <td class="markdownTableBodyNone"><code>CWIST_MALLOC_TRIM_IDLE_SEC</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">seconds, <code>0</code>–<code>86400</code>   </td><td class="markdownTableBodyNone"><code>30</code>   </td><td class="markdownTableBodyNone">glibc only (no-op elsewhere): seconds of cumulative event-free reactor idleness after which the reactor calls <code>malloc_trim(0)</code> on a zero-event wake, returning the free arena top to the OS. Runs only on idle wakes, so the hot path pays nothing. Measured ≈1.2 MiB median per worker after a load round. <code>0</code> disables the trim.   </td></tr>
 </table>
 <p><code>CWIST_WORKERS</code> counts CPUs as follows: on Linux, the CPUs in the process affinity mask; on other systems, the system CPU count. A value that is neither a positive integer nor <code>auto</code> selects one worker.</p>
-<h1><a class="anchor" id="autotoc_md989"></a>
+<h1><a class="anchor" id="autotoc_md1405"></a>
 Classic thread pool</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -158,7 +158,7 @@ Classic thread pool</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_POOL_IDLE_TIMEOUT_MS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">milliseconds ≥ 0   </td><td class="markdownTableBodyNone"><code>2000</code>   </td><td class="markdownTableBodyNone">How long a thread above the base pool idles before it exits. <code>0</code> keeps surplus threads forever.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md990"></a>
+<h1><a class="anchor" id="autotoc_md1406"></a>
 HTTP/1.1</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -176,7 +176,7 @@ HTTP/1.1</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_TCP_CORK_BURST</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes ≥ 16384   </td><td class="markdownTableBodyNone"><code>262144</code>   </td><td class="markdownTableBodyNone">With <code>CWIST_USE_TCP_CORK</code>, a file body is flushed every this many bytes instead of in one clump.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md991"></a>
+<h1><a class="anchor" id="autotoc_md1407"></a>
 HTTPS</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -188,7 +188,7 @@ HTTPS</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_HTTPS_MAX_THREADS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer, <code>1</code>–<code>2048</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Upper bound for the HTTPS worker pool of each process. The pool starts at the HTTP thread count and starts another thread when queued connections outnumber idle threads, so one stalled connection cannot hold back the others. The pool serves TLS connections and cleartext HTTP/2 (h2c) connections.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_HTTPS_PARK</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code>/<code>false</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Park idle TLS and h2c connections in the reactor instead of holding a pool thread.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTPS_PARK</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code>/<code>false</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Park idle TLS and h2c connections in the reactor instead of holding a pool thread. An HTTP/2 connection also parks while it waits for the rest of a frame, a header block or a request body, and between the events of SSE streams (<code><a class="el" href="../../df/d58/net_2http_2sse_8h.html#a1dac4f5c4a77d713f4863cd02b6fbce1" title="Upgrade a request connection to a live SSE stream.">cwist_sse_stream_open()</a></code>). It keeps its thread while another open stream needs it. A parked connection notices the end of a timeout up to 1/16 of the wait plus 0.2 s late, and then it needs a free pool thread.    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_HTTPS_REACTOR</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code>/<code>false</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Serve established HTTP/1.1 TLS connections on the C1M reactor. HTTP/2 remains on the HTTPS pool; disabling also restores the pool for HTTP/1.1.    </td></tr>
 <tr class="markdownTableRowEven">
@@ -198,21 +198,21 @@ HTTPS</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_TLS_SESS_CACHE_SIZE</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer, <code>0</code>–<code>1048576</code>   </td><td class="markdownTableBodyNone"><code>1024</code>   </td><td class="markdownTableBodyNone">Cap on the BoringSSL server-side session cache (<code>SSL_CTX_sess_set_cache_size</code>), applied to every server TLS context (HTTP/1.1, HTTP/2, HTTP/3). Bounds TLS 1.2 session-ID retention per worker process. <code>0</code> leaves the BoringSSL default (uncapped). Consulted on session insert only.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md992"></a>
+<h1><a class="anchor" id="autotoc_md1408"></a>
 HTTP/2</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Variable   </th><th class="markdownTableHeadNone">Status   </th><th class="markdownTableHeadNone">Values   </th><th class="markdownTableHeadNone">Default   </th><th class="markdownTableHeadNone">Effect    </th></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><code>CWIST_HTTP2_IDLE_TIMEOUT_MS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">milliseconds &gt; 0   </td><td class="markdownTableBodyNone"><code>300000</code>   </td><td class="markdownTableBodyNone">Idle time before an HTTP/2 connection is closed. Only frames that make progress reset it: PING, SETTINGS, PRIORITY, empty DATA and unknown frames do not, nor does WINDOW_UPDATE while no stream is open.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTP2_IDLE_TIMEOUT_MS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">milliseconds &gt; 0   </td><td class="markdownTableBodyNone"><code>300000</code>   </td><td class="markdownTableBodyNone">Idle time before an HTTP/2 connection is closed. Only frames that make progress reset it: PING, SETTINGS, PRIORITY, empty DATA and unknown frames do not, nor does WINDOW_UPDATE while no stream is open. An open SSE stream does not keep a quiet connection open either: an application whose events can be further apart has to call <code><a class="el" href="../../df/d58/net_2http_2sse_8h.html#a142c15574a54fd8be066c83f2c7f3479" title="Send an SSE comment line on a live stream.">cwist_sse_stream_comment()</a></code> more often than this time, for example every 240 s with the default. The same time limits a frame that is still arriving: the connection is closed when neither the end of the frame nor another 1 KiB of it arrives in time.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_HTTP2_STREAM_TIMEOUT_MS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">milliseconds &gt; 0   </td><td class="markdownTableBodyNone"><code>60000</code>   </td><td class="markdownTableBodyNone">How long a request stream may wait for more of its body (or a header block for its next CONTINUATION frame) before it is reset with CANCEL (a stalled header block closes the connection). The HTTP/2 counterpart of the HTTP/1 body idle timeout.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTP2_STREAM_TIMEOUT_MS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">milliseconds &gt; 0   </td><td class="markdownTableBodyNone"><code>60000</code>   </td><td class="markdownTableBodyNone">How long a request stream may wait for more of its body (or a header block for its next CONTINUATION frame) before it is reset with CANCEL (a stalled header block closes the connection). Each part of the body that arrives starts the time again, so it does not limit a whole upload. The HTTP/2 counterpart of the HTTP/1 body idle timeout. While a frame is still arriving, <code>CWIST_HTTP2_IDLE_TIMEOUT_MS</code> applies instead.    </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><code>CWIST_HTTP2_CONN_BODY_BUDGET</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes &gt; 0   </td><td class="markdownTableBodyNone"><code>33554432</code> (32 MiB)   </td><td class="markdownTableBodyNone">Request body bytes one HTTP/2 connection may hold buffered for its streams at once. Uploads that do not fit wait with their stream window closed until another request of the connection ends. DATA that still goes past the budget resets its stream with REFUSED_STREAM (the client may retry it), which a client that respects its windows can only see with a budget under about 17 MiB. A <code>content-length</code> over the budget or the 10 MiB body limit is refused before the body is sent. Bytes are released when the stream ends.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTP2_CONN_BODY_BUDGET</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes &gt; 0   </td><td class="markdownTableBodyNone"><code>33554432</code> (32 MiB)   </td><td class="markdownTableBodyNone">Request body bytes one HTTP/2 connection may hold buffered for its streams at once. It counts only these body bytes, separately for each connection. It does not limit all memory of a connection, and there is no limit for all connections of a process together. Uploads that do not fit wait with their stream window closed until another request of the connection ends. DATA that still goes past the budget resets its stream with REFUSED_STREAM (the client may retry it), which a client that respects its windows can only see with a budget under about 17 MiB. A <code>content-length</code> over the budget or the 10 MiB body limit is refused before the body is sent. Bytes are released when the stream ends.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_HTTP2_GOAWAY_GRACE_MS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">milliseconds ≥ 0   </td><td class="markdownTableBodyNone"><code>2000</code>   </td><td class="markdownTableBodyNone">Time between GOAWAY and closing the connection, so a client can finish streams it already started and a request that raced the GOAWAY is refused cleanly. Streams the GOAWAY announced that are still in flight when it ends keep the connection open until they finish, while the client makes progress within <code>CWIST_HTTP2_STREAM_TIMEOUT_MS</code> (and during shutdown at most <code>CWIST_DRAIN_TIMEOUT</code> past the grace window).    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTP2_GOAWAY_GRACE_MS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">milliseconds ≥ 0   </td><td class="markdownTableBodyNone"><code>2000</code>   </td><td class="markdownTableBodyNone">Time between GOAWAY and closing the connection, so a client can finish streams it already started and a request that raced the GOAWAY is refused cleanly. Streams the GOAWAY announced that are still in flight when it ends keep the connection open until they finish, while the client makes progress within <code>CWIST_HTTP2_STREAM_TIMEOUT_MS</code> (and during shutdown at most <code>CWIST_DRAIN_TIMEOUT</code> past the grace window). A frame that is still arriving counts as progress until <code>CWIST_HTTP2_IDLE_TIMEOUT_MS</code> ends it. Without such a stream the connection closes when the time ends, also in the middle of a frame. At shutdown a parked connection that is idle gets GOAWAY and is closed at once.    </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><code>CWIST_HTTP2_YIELD_US</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">microseconds &gt;= 0   </td><td class="markdownTableBodyNone"><code>250</code>   </td><td class="markdownTableBodyNone">How long a busy HTTP/2 connection keeps its thread before stepping aside at a point where no stream needs the thread (none open, or every open one waiting for its route handler): a connection the HTTPS pool serves (TLS or h2c) is re-queued behind connections waiting for a pool thread; a connection served on a thread of its own yields the CPU. <code>0</code> disables this.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTP2_YIELD_US</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">microseconds &gt;= 0   </td><td class="markdownTableBodyNone"><code>250</code>   </td><td class="markdownTableBodyNone">How long a busy HTTP/2 connection keeps its thread before stepping aside at a point where no stream needs the thread (none open, or every open one waiting for its route handler, an SSE event or more of its request): a connection the HTTPS pool serves (TLS or h2c) is re-queued behind connections waiting for a pool thread; a connection served on a thread of its own yields the CPU. <code>0</code> disables this.    </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_HTTP2_HANDLER_THREADS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer, <code>1</code>-<code>2048</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Upper bound for the HTTP/2 route handler pool of each process. Route handlers of HTTP/2 requests run on this pool, not on the thread that reads and writes the connection's frames, so a slow handler does not hold back the other streams, PING or WINDOW_UPDATE of its connection. The pool starts another thread when queued handler calls outnumber idle threads.    </td></tr>
 <tr class="markdownTableRowOdd">
@@ -226,11 +226,13 @@ HTTP/2</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_HTTP2_MAX_CTRL_RATE</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">frames per second &gt; 0   </td><td class="markdownTableBodyNone"><code>1000</code>   </td><td class="markdownTableBodyNone">Refill rate of that control frame budget.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_H2_BATCH_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes ≥ 4096   </td><td class="markdownTableBodyNone"><code>65536</code>   </td><td class="markdownTableBodyNone">Outgoing frames are coalesced and written once this many bytes are pending (or before any blocking wait).    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone"><code>0</code> or <code>1</code>   </td><td class="markdownTableBodyNone"><code>0</code>   </td><td class="markdownTableBodyNone"><code>1</code> advertises RFC 8441 Extended CONNECT (<code>SETTINGS_ENABLE_CONNECT_PROTOCOL = 1</code>) in server SETTINGS and allows <code>:protocol</code> on <code>CONNECT</code> requests. Set it only when the application handles <code>:protocol</code> itself: <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ae4d097319d239ddd750eebffd027ccef" title="Register a WebSocket upgrade endpoint with default options.">cwist_app_ws()</a></code> routes serve WebSocket over HTTP/1.1 only, and a browser that sees the setting may open <code>wss://</code> over HTTP/2 instead. With <code>0</code>, <code>:protocol</code> is rejected with <code>PROTOCOL_ERROR</code>.    </td></tr>
 <tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_H2_BATCH_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes ≥ 4096   </td><td class="markdownTableBodyNone"><code>65536</code>   </td><td class="markdownTableBodyNone">Outgoing frames are coalesced and written once this many bytes are pending (or before any blocking wait).    </td></tr>
+<tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_GRPC_STREAM_QUEUE_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes &gt; 0   </td><td class="markdownTableBodyNone"><code>16777216</code>   </td><td class="markdownTableBodyNone">Decoded (and gzip-inflated) request bytes a streaming gRPC call may hold unread. One message is always accepted when nothing is queued; past this limit, or 4096 queued messages, the call fails with RESOURCE_EXHAUSTED. Read once per process.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md993"></a>
+<h1><a class="anchor" id="autotoc_md1409"></a>
 HTTP/3</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -242,7 +244,7 @@ HTTP/3</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_H3_DEBUG</code>   </td><td class="markdownTableBodyNone">diagnostic   </td><td class="markdownTableBodyNone">set   </td><td class="markdownTableBodyNone">unset   </td><td class="markdownTableBodyNone">Routes lsquic's own log to stderr (CONNECTION_CLOSE codes and so on). Read when the server loop starts.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md994"></a>
+<h1><a class="anchor" id="autotoc_md1410"></a>
 WebSocket</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -264,9 +266,11 @@ WebSocket</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_WS_PING_INTERVAL_SEC</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">seconds ≥ 0   </td><td class="markdownTableBodyNone"><code>60</code>   </td><td class="markdownTableBodyNone">Keepalive Ping. Blocking WebSocket: while a read waits, a Ping goes out after this long without traffic. Async (reactor) WebSocket: a connection that received nothing for this long gets a Ping from the idle sweep, within about 1.5 intervals. A live peer's Pong keeps the connection inside the idle timeout; the Pong is consumed and never returned to the handler or <code>on_message</code>. The Ping itself does not count as activity, so a peer that never answers is still closed by the idle timeout. <code>0</code> sends no Pings. Read once per process.    </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><code>CWIST_WS_SEND_TIMEOUT_SEC</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">seconds ≥ 0   </td><td class="markdownTableBodyNone"><code>30</code>   </td><td class="markdownTableBodyNone">Blocking WebSocket over TCP: a send that makes no progress for this long fails and marks the connection closed. <code>0</code> waits for ever. wss sends use the HTTPS write limits. Read once per process.   </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_WS_SEND_TIMEOUT_SEC</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">seconds ≥ 0   </td><td class="markdownTableBodyNone"><code>30</code>   </td><td class="markdownTableBodyNone">Blocking WebSocket over TCP: a send that makes no progress for this long fails and marks the connection closed. <code>0</code> waits for ever. wss sends use the HTTPS write limits. Read once per process.    </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><code>CWIST_WS_BLOCKING_MAX_THREADS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer, <code>1</code>-<code>4096</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Maximum concurrent blocking WebSocket handler threads spawned from the C1M HTTP reactor (<code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ae4d097319d239ddd750eebffd027ccef" title="Register a WebSocket upgrade endpoint with default options.">cwist_app_ws()</a></code> / <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ada2ceef06e1dc4f04c2377d6c1066a86" title="Register a WebSocket route whose handler receives a user context.">cwist_app_ws_ex()</a></code>). Upgrades above this cap receive <code>503 Service Unavailable</code> before switching protocols.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md995"></a>
+<h1><a class="anchor" id="autotoc_md1411"></a>
 Reactor</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -275,6 +279,10 @@ Reactor</h1>
 <td class="markdownTableBodyNone"><code>CWIST_REACTOR_BACKEND</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>epoll</code>   </td><td class="markdownTableBodyNone">io_uring   </td><td class="markdownTableBodyNone">Linux: force the epoll backend, for A/B measurement.    </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_RX_URING</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Receive with <code>IORING_OP_RECV</code> instead of POLL + <code>recv</code>.    </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_RX_PBUF</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Use per-reactor <code>io_uring</code> provided buffer rings (<code>IORING_REGISTER_PBUF_RING</code> + <code>IOSQE_BUFFER_SELECT</code>) for zero-stash idle keep-alive connections (Linux 5.19+, requires <code>CWIST_RX_URING</code>).    </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><code>CWIST_RX_PBUF_COUNT</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer <code>16</code>–<code>16384</code> (rounded down to a power of 2)   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Initial number of 4 KiB buffers in each reactor's provided buffer ring; non-power-of-two values within range are rounded down to the nearest power of two, and the ring grows dynamically up to 4 groups on <code>-ENOBUFS</code>.    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_ACCEPT_URING</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Accept new connections with a multishot <code>IORING_OP_ACCEPT</code> instead of a one-shot POLL + <code>accept4</code> drain loop. Kernels without multishot accept fall back to the poll loop silently.    </td></tr>
 <tr class="markdownTableRowEven">
@@ -286,7 +294,7 @@ Reactor</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_REACTOR_CQ_GRACE_NS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">nanoseconds ≥ 0   </td><td class="markdownTableBodyNone"><code>20000</code>   </td><td class="markdownTableBodyNone">How long the reactor spins on the completion ring before it sleeps in the kernel. <code>0</code> disables the spin.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md996"></a>
+<h1><a class="anchor" id="autotoc_md1412"></a>
 Application</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -298,9 +306,11 @@ Application</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_STATIC_ALLOW_DOTFILES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>   </td><td class="markdownTableBodyNone">unset   </td><td class="markdownTableBodyNone">Serve files and directories whose name starts with "." (such as <code>.env</code> or <code>.git</code>) from static directories. Without it they get 404 and are not cached; <code>.well-known</code> is always served. Read once per process.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_PROXY_CONNECT_MAX_TUNNELS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>-<code>65536</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Raw relay tunnels (CONNECT and WebSocket passthrough) one reverse-proxy process keeps open. Past it a new request is refused with 503 before the upstream is dialed. Read once per process.   </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_PROXY_CONNECT_MAX_TUNNELS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>-<code>65536</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Raw relay tunnels (CONNECT and WebSocket passthrough) one reverse-proxy process keeps open. Past it a new request is refused with 503 before the upstream is dialed. Read once per process.    </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_MULTIPORT_MAX_CLIENTS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>-<code>4096</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Maximum concurrent cleartext client worker threads accepted by a multiport listener (<code>cwist_app_listen_multiport()</code>). Past the limit, incoming connections are closed immediately instead of spawning unbounded threads. Read once per process.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md997"></a>
+<h1><a class="anchor" id="autotoc_md1413"></a>
 Redis</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -308,7 +318,7 @@ Redis</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_REDIS_ALLOW_INSECURE_AUTH</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone"><code>1</code> enables   </td><td class="markdownTableBodyNone">unset   </td><td class="markdownTableBodyNone">Permit plaintext Redis AUTH to a non-loopback peer. Set only when a trusted tunnel protects the connection; loopback AUTH does not require this override.   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md998"></a>
+<h1><a class="anchor" id="autotoc_md1414"></a>
 Diagnostics</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">

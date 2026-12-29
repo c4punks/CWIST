@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['점_0',['점',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md777',1,'바뀐 점'],['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md599',1,'preview1 빌드에서 달랐던 점']]]
+  ['읽기_0',['쿠키 읽기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md678',1,'']]]
 ];

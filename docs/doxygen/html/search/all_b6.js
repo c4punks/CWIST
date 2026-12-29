@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['와이어_20응답이_20아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md679',1,'']]],
-  ['와_20hpack_20rfc_207541_1',['HTTP/2 (RFC 9113)와 HPACK (RFC 7541)',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html#autotoc_md665',1,'']]]
+  ['업그레이드_20및_20리액터_20연결_0',['저수준 업그레이드 및 리액터 연결',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md738',1,'']]],
+  ['업스트림_20릴리스를_20따릅니다_1',['main과 LTS는 공식 업스트림 릴리스를 따릅니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1172',1,'']]]
 ];

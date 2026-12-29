@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['우선순위순_0',['프로파일이 대신 권하는 작업 (우선순위순)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md791',1,'']]]
+  ['열거형_0',['타입 및 열거형',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md886',1,'']]],
+  ['열_20해석하기_1',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1309',1,'']]]
 ];

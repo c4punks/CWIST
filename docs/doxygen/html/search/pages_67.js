@@ -1,6 +1,4 @@
 var searchData=
 [
-  ['컴파일_20타임_20빌드_20옵션_0',['컴파일 타임 빌드 옵션',['../dc/d17/md_docs_2ko_2build-options.html',1,'']]],
-  ['컴포넌트_20모델에서_20동작하는_20cwist_1',['WASM 컴포넌트 모델에서 동작하는 CWIST',['../dd/d41/md_docs_2ko_2api_2wasm-component.html',1,'']]],
-  ['컴포넌트_20스코프_20css_20프래그먼트_20에셋_2',['HTML 컴포넌트, 스코프 CSS, 프래그먼트, 에셋',['../d1/df9/md_docs_2ko_2api_2html.html',1,'']]]
+  ['절감_20감사_20로컬_2012코어_20ryzen_205600x_0',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]]
 ];

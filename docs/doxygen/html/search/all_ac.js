@@ -1,4 +1,6 @@
 var searchData=
 [
-  ['업스트림_20릴리스를_20따릅니다_0',['main과 LTS는 공식 업스트림 릴리스를 따릅니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md756',1,'']]]
+  ['알고리즘_20참고_20문헌_0',['Mux 알고리즘 참고 문헌',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'']]],
+  ['알려진_20성능_20주의_20사항_1',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1158',1,'']]],
+  ['알립니다_2',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1174',1,'']]]
 ];

@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['접근_20함수_0',['요청과 응답 필드 접근 함수',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md494',1,'']]]
+  ['임베디드_20번들_0',['임베디드 번들',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md1213',1,'']]],
+  ['임베딩_1',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md867',1,'']]]
 ];

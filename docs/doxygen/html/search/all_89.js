@@ -1,8 +1,10 @@
 var searchData=
 [
-  ['비교와_20조회_0',['비교와 조회',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md401',1,'']]],
-  ['비교_1',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]],
-  ['비동기_20로그_20출력_2',['비동기 로그 출력',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md544',1,'']]],
-  ['비동기_20c1m_20websocket_20api_3',['비동기 (C1M) WebSocket API',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md634',1,'']]],
-  ['비목표_4',['비목표',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md611',1,'']]]
+  ['복구_20및_20멀티파트_20api_0',['검증, 템플릿, JSON 복구 및 멀티파트 API',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html',1,'']]],
+  ['복구_20함수_1',['복구 함수',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md1010',1,'']]],
+  ['복구_20json_20계층_2',['자가 복구 JSON 계층',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md1008',1,'']]],
+  ['복사_3',['덧붙이기와 복사',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md608',1,'']]],
+  ['복원력_20타임아웃_4',['진단 및 네트워크 복원력 타임아웃',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md816',1,'']]],
+  ['복원하기_5',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
+  ['복원_6',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1118',1,'']]]
 ];

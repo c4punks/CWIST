@@ -1,5 +1,5 @@
 <map id="include/cwist/net/proxy/proxy.h" name="include/cwist/net/proxy/proxy.h">
-<area shape="rect" id="Node000001" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 upstreams." alt="" coords="53,5,227,45"/>
+<area shape="rect" id="Node000001" title="Reverse proxy: forward HTTP/1.1, HTTP/2 and HTTP/3 requests to HTTP/1.1 and HTTP/2 upstreams with wei..." alt="" coords="53,5,227,45"/>
 <area shape="rect" id="Node000002" href="$dc/da0/proxy_8c.html" title="Reverse proxy: rule table, request sanitizing and libcurl upstream." alt="" coords="5,181,163,207"/>
 <area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="93,55,73,73,57,94,53,117,57,141,78,180,73,182,52,142,47,117,52,92,69,69,90,51"/>
 <area shape="rect" id="Node000003" href="$db/d7d/proxy__internal_8h.html" title="Reverse proxy internals exposed to the in&#45;tree unit tests." alt="" coords="66,93,214,133"/>

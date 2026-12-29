@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['기아_20상태_2025_20후속_0',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]]
+  ['구독_20api_0',['GraphQL 및 구독 API',['../d9/d3a/md_docs_2ko_2api_2graphql.html',1,'']]]
 ];

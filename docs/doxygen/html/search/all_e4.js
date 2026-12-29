@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['청크_20단위로_20생성_0',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md623',1,'']]]
+  ['주의_20사항_0',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1158',1,'']]],
+  ['주장의_20범위_1',['성능 주장의 범위',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md1162',1,'']]]
 ];

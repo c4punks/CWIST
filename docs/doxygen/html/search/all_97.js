@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['솔버_0',['3. 계수 행렬과 연립일차방정식 솔버',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md839',1,'']]]
+  ['새니타이징_0',['WAF-Lite 및 출력 새니타이징',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md945',1,'']]]
 ];

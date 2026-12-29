@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['템플릿_20엔진과_20정적_20파일_20제공_0',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1032',1,'']]]
+  ['컬럼_20타입_20보존_20결과_20집합_0',['컬럼 타입 보존 결과 집합',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md916',1,'']]]
 ];
