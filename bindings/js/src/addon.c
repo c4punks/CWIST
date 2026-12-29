@@ -61,7 +61,8 @@ typedef struct js_app {
     bool serving; /* JavaScript thread only. */
     int port;     /* Requested port, then the bound one once MSG_LISTENING is sent. */
     int rc;       /* Result of cwist_app_listen_ex(), valid after MSG_CLOSED. */
-    int old_drain_timeout; /* g_cwist_drain_timeout_sec before this run. */
+    int old_drain_timeout;  /* g_cwist_drain_timeout_sec before this run. */
+    int old_handle_signals; /* g_cwist_handle_signals before this run. */
     atomic_bool returned;
     atomic_uint queued;
     atomic_size_t queued_bytes;
@@ -560,26 +561,30 @@ static void stop_requests_end(void) {
 
 /* The addon handles SIGTERM and SIGINT itself, not CWIST, so that the listeners
  * of the application run too. The handler asks the server to stop at once, also
- * while JavaScript is busy, and then calls the one it replaced. That is always
- * the one Node installs with the first listener: index.js adds a listener before
- * it calls listen(), so a later one does not make Node replace this handler. */
+ * while JavaScript is busy, and then calls the one it replaced. That is the one
+ * Node installs with the first listener: index.js adds a listener before it calls
+ * listen(), so a later one does not make Node replace this handler. */
 static const int STOP_SIGNALS[] = {SIGTERM, SIGINT};
 static struct sigaction g_replaced[2];
 
-static void on_signal(int sig) {
+static void on_signal(int sig, siginfo_t *info, void *context) {
     int saved_errno = errno;
     stop_request();
-    void (*next)(int) = g_replaced[sig == SIGINT].sa_handler;
-    if (next != SIG_DFL && next != SIG_IGN) next(sig);
+    const struct sigaction *next = &g_replaced[sig == SIGINT];
+    if (next->sa_flags & SA_SIGINFO) {
+        next->sa_sigaction(sig, info, context);
+    } else if (next->sa_handler != SIG_DFL && next->sa_handler != SIG_IGN) {
+        next->sa_handler(sig);
+    }
     errno = saved_errno;
 }
 
 static void signals_take(void) {
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_RESTART;
-    sa.sa_handler = on_signal;
+    sigfillset(&sa.sa_mask); /* Like Node, whose handler holds a lock. */
+    sa.sa_flags = SA_RESTART | SA_SIGINFO;
+    sa.sa_sigaction = on_signal;
     for (size_t i = 0; i < 2; i++) {
         sigaction(STOP_SIGNALS[i], NULL, &g_replaced[i]); /* First: on_signal() reads it. */
         sigaction(STOP_SIGNALS[i], &sa, NULL);
@@ -591,7 +596,9 @@ static void signals_give_back(void) {
     for (size_t i = 0; i < 2; i++) {
         struct sigaction now;
         sigaction(STOP_SIGNALS[i], NULL, &now);
-        if (now.sa_handler == on_signal) sigaction(STOP_SIGNALS[i], &g_replaced[i], NULL);
+        if ((now.sa_flags & SA_SIGINFO) && now.sa_sigaction == on_signal) {
+            sigaction(STOP_SIGNALS[i], &g_replaced[i], NULL);
+        }
     }
 }
 
@@ -634,6 +641,7 @@ static void server_finish(js_app *app) {
     signals_give_back();
     cwist_shutdown_reset();
     g_cwist_drain_timeout_sec = app->old_drain_timeout;
+    g_cwist_handle_signals = app->old_handle_signals;
     app->serving = false;
     atomic_store(&g_server_active, false);
 }
@@ -949,6 +957,7 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     app->old_drain_timeout = g_cwist_drain_timeout_sec;
     if (drain_timeout >= 0) g_cwist_drain_timeout_sec = drain_timeout;
 
+    app->old_handle_signals = g_cwist_handle_signals;
     g_cwist_handle_signals = 0; /* See on_signal(). */
     atomic_store(&g_stoppable, true);
     bool writers = app->tls && writers_open();
@@ -965,6 +974,7 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
         if (writers) writers_close(app);
         cwist_shutdown_reset();
         g_cwist_drain_timeout_sec = app->old_drain_timeout;
+        g_cwist_handle_signals = app->old_handle_signals;
         napi_release_threadsafe_function(app->tsfn, napi_tsfn_abort);
         atomic_store(&g_server_active, false);
         return throw_error(env, "cwist: cannot start the server thread");

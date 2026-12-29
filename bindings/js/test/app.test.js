@@ -403,6 +403,29 @@ test('SIGTERM closes the port while JavaScript is busy', async () => {
   assert.deepEqual(await exit, [0, null]);
 });
 
+test('SIGTERM and SIGINT can arrive at the same time', async () => {
+  const child = spawn(process.execPath, script(`
+    const app = cwist.createApp();
+    app.get('/', (req, res) => {
+      console.log('READY');
+      process.stdin.once('data', () => res.send('up')).resume();
+    });
+    app.listen(0, { drainTimeout: 60 }).then(async (port) => {
+      console.log('GOT', await (await fetch('http://127.0.0.1:' + port)).text());
+      await app.closed;
+      process.stdin.destroy();
+    });
+  `), { stdio: ['pipe', 'pipe', 'inherit'], timeout: 30000, killSignal: 'SIGKILL' });
+  const exit = once(child, 'exit');
+  let out = '';
+  child.stdout.on('data', (chunk) => (out += chunk));
+  await printed(child, /READY/);
+  for (let i = 0; i < 20000; i++) child.kill(i % 2 ? 'SIGTERM' : 'SIGINT');
+  child.stdin.write('answer');
+  assert.deepEqual(await exit, [0, null]);
+  assert.match(out, /GOT up/);
+});
+
 test('a server in a worker thread leaves the signals to the main thread', async () => {
   const run = await new Promise((resolve) => {
     execFile(process.execPath, script(`
