@@ -498,6 +498,93 @@ static void test_graphql_literals_directives_and_typename(void) {
     puts("GraphQL literals, directives, and __typename: OK");
 }
 
+static int pass1_mutation_calls;
+static cJSON *pass1_mutation_resolver(const cJSON *args, const cJSON *variables, void *ctx) {
+    (void)args;
+    (void)variables;
+    (void)ctx;
+    pass1_mutation_calls++;
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddBoolToObject(res, "ok", true);
+    return res;
+}
+
+static void test_alias_collision_and_pass1_var_budget(void) {
+    cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
+    assert(schema != NULL);
+    assert(cwist_graphql_add_query(schema, "user", secret_user_resolver, NULL));
+    assert(cwist_graphql_add_mutation(schema, "bump", pass1_mutation_resolver, NULL));
+
+    /* Conflicting aliases on backing object members must preserve the alias key. */
+    cwist_sstring *out = run_query(schema, "{ user { x: password_hash x: id } }");
+    assert(!strstr(out->data, "\"errors\""));
+    assert(strcmp(out->data, "{\"data\":{\"user\":{\"x\":7}}}") == 0);
+    cwist_sstring_destroy(out);
+
+    out = run_query(schema, "{ user { x: id x: password_hash } }");
+    assert(!strstr(out->data, "\"errors\""));
+    assert(strcmp(out->data, "{\"data\":{\"user\":{\"x\":\"SECRET\"}}}") == 0);
+    cwist_sstring_destroy(out);
+
+    /* Multi-use variable expansion exceeding CWIST_GRAPHQL_MAX_DUP_NODES (8192)
+     * must be rejected in Pass 1 before any mutation resolver runs. */
+    cJSON *req = cJSON_CreateObject();
+    cJSON *vars = cJSON_CreateObject();
+    cJSON *big = cJSON_CreateArray();
+    assert(req != NULL && vars != NULL && big != NULL);
+    for (int i = 0; i < 3500; i++) {
+        assert(cJSON_AddItemToArray(big, cJSON_CreateNumber(i)));
+    }
+    assert(cJSON_AddItemToObject(vars, "big", big));
+    assert(cJSON_AddStringToObject(
+        req, "query",
+        "mutation { a: bump(p: $big) { ok } b: bump(p: $big) { ok } c: bump(p: $big) { ok } }"));
+    assert(cJSON_AddItemToObject(req, "variables", vars));
+    char *req_json = cJSON_PrintUnformatted(req);
+    assert(req_json != NULL);
+
+    pass1_mutation_calls = 0;
+    out = NULL;
+    assert(cwist_graphql_execute(schema, req_json, &out).error.err_i16 == 0);
+    assert(out != NULL);
+    assert(strstr(out->data, "Variable expansion exceeds maximum allowed complexity"));
+    assert(pass1_mutation_calls == 0);
+
+    cwist_sstring_destroy(out);
+    cJSON_free(req_json);
+
+    /* Descendants inside @skip/@include disabled subtrees must not exhaust Pass-1 dup_budget
+     * when included siblings execute normally, while syntax errors inside still fail. */
+    assert(cJSON_ReplaceItemInObjectCaseSensitive(
+        req, "query",
+        cJSON_CreateString("{ __typename "
+                           "a: user @skip(if: true) { x: id(p: $big) y: id(p: $big) } "
+                           "b: user @include(if: false) { x: id(p: $big) y: id(p: $big) } }")));
+    req_json = cJSON_PrintUnformatted(req);
+    assert(req_json != NULL);
+    out = NULL;
+    assert(cwist_graphql_execute(schema, req_json, &out).error.err_i16 == 0);
+    assert(out != NULL && !strstr(out->data, "\"errors\""));
+    assert(strcmp(out->data, "{\"data\":{\"__typename\":\"Query\"}}") == 0);
+    cwist_sstring_destroy(out);
+    cJSON_free(req_json);
+
+    assert(cJSON_ReplaceItemInObjectCaseSensitive(
+        req, "query",
+        cJSON_CreateString("{ __typename user @skip(if: true) { bad: id(p: ) } }")));
+    req_json = cJSON_PrintUnformatted(req);
+    assert(req_json != NULL);
+    out = NULL;
+    assert(cwist_graphql_execute(schema, req_json, &out).error.err_i16 == 0);
+    assert(out != NULL && strstr(out->data, "Unsupported argument value format"));
+    cwist_sstring_destroy(out);
+    cJSON_free(req_json);
+
+    cJSON_Delete(req);
+    cwist_graphql_schema_destroy(schema);
+    puts("GraphQL alias collision and Pass-1 variable budget: OK");
+}
+
 int main(void) {
     cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
     assert(schema);
@@ -712,6 +799,7 @@ int main(void) {
     test_request_validation_and_operation_selection();
     test_graphql_budgets();
     test_graphql_literals_directives_and_typename();
+    test_alias_collision_and_pass1_var_budget();
 #ifdef CWIST_TEST_WRAP
     test_graphql_allocation_failures();
     test_output_allocation_failures();
