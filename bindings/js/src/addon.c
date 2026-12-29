@@ -370,12 +370,12 @@ static bool writers_push(exchange *ex, cwist_http_response *res, cwist_http_stat
  * timeout, and stop the writers. */
 static void writers_close(js_app *app) {
     struct timespec start, now;
+    cwist_shutdown_reset(); /* Allows writes again. */
     clock_gettime(CLOCK_MONOTONIC, &start);
     while (atomic_load(&app->tls_open) > 0) {
         clock_gettime(CLOCK_MONOTONIC, &now);
         time_t passed = now.tv_sec - start.tv_sec - (now.tv_nsec < start.tv_nsec);
         if (passed >= __atomic_load_n(&g_cwist_drain_timeout_sec, __ATOMIC_SEQ_CST)) break;
-        if (!atomic_load(&g_cwist_running)) cwist_shutdown_reset(); /* Allows writes again. */
         sleep_ms();
     }
     pthread_mutex_lock(&g_writers.lock);
@@ -536,6 +536,26 @@ static void on_status(void *user_ctx, cwist_http_request *req, cwist_http_respon
     forward((route *)user_ctx, req, res);
 }
 
+/* --- Stop requests -------------------------------------------------------- */
+
+/* The server takes stop requests until it has returned. A later one would only
+ * cancel the writes that writers_close() waits for. */
+static atomic_bool g_stoppable;
+static atomic_uint g_stop_calls; /* Requests being made at the moment. */
+
+/* Any thread, also from a signal handler. */
+static void stop_request(void) {
+    atomic_fetch_add(&g_stop_calls, 1);
+    if (atomic_load(&g_stoppable)) cwist_shutdown_request();
+    atomic_fetch_sub(&g_stop_calls, 1);
+}
+
+/* No request has an effect any more once this returns. */
+static void stop_requests_end(void) {
+    atomic_store(&g_stoppable, false);
+    while (atomic_load(&g_stop_calls) > 0) sleep_ms();
+}
+
 /* --- Signals -------------------------------------------------------------- */
 
 /* The addon handles SIGTERM and SIGINT itself, not CWIST, so that the listeners
@@ -548,7 +568,7 @@ static struct sigaction g_replaced[2];
 
 static void on_signal(int sig) {
     int saved_errno = errno;
-    cwist_shutdown_request();
+    stop_request();
     void (*next)(int) = g_replaced[sig == SIGINT].sa_handler;
     if (next != SIG_DFL && next != SIG_IGN) next(sig);
     errno = saved_errno;
@@ -601,6 +621,7 @@ static void *watcher_main(void *arg) {
         sleep_ms();
     }
     pthread_join(app->server, NULL);
+    stop_requests_end();
     if (app->tls) writers_close(app);
     exchanges_abort(app);
     (void)napi_call_threadsafe_function(app->tsfn, &app->closed, napi_tsfn_nonblocking);
@@ -929,6 +950,7 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     if (drain_timeout >= 0) g_cwist_drain_timeout_sec = drain_timeout;
 
     g_cwist_handle_signals = 0; /* See on_signal(). */
+    atomic_store(&g_stoppable, true);
     bool writers = app->tls && writers_open();
     bool started = writers == app->tls && pthread_create(&app->server, NULL, server_main, app) == 0;
     if (started && pthread_create(&app->watcher, NULL, watcher_main, app) != 0) {
@@ -961,7 +983,7 @@ static napi_value request_shutdown(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
     js_app *app = get_external(env, argv[0]);
-    if (app && app->serving) cwist_shutdown_request();
+    if (app && app->serving) stop_request();
     return NULL;
 }
 

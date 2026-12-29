@@ -274,6 +274,37 @@ test('an answer is not lost while CWIST drains an idle connection', async () => 
   assert.match(stdout, /GOT finished\n(.*\n)*CLOSED/);
 });
 
+test('a repeated stop does not cut off an answer', async (t) => {
+  for (const stop of ['app.close()', `process.kill(process.pid, 'SIGTERM')`]) {
+    await t.test(stop, async () => {
+      const { error, stdout } = await run(`
+        process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+        const app = cwist.createApp().useHttps(dir + '/first.crt', dir + '/first.key');
+        app.get('/', (req, res) => {
+          ${stop};
+          setTimeout(() => res.send(Buffer.alloc(${BIG})), 100);
+        });
+        app.listen(0).then((port) => {
+          require('node:https').get({ port, agent: false }, (res) => {
+            let size = 0;
+            res.on('data', (chunk) => (size += chunk.length));
+            res.on('error', () => {}).on('close', () => console.log('GOT', size));
+            // The answer is only partly written while the client does not read.
+            res.pause();
+            const timer = setInterval(() => ${stop}, 1);
+            setTimeout(() => {
+              clearInterval(timer);
+              res.resume();
+            }, 300);
+          }).on('error', (e) => console.log('ERROR', e.code));
+        });
+      `);
+      assert.equal(error, null);
+      assert.match(stdout, new RegExp(`GOT ${BIG}\\n`));
+    });
+  }
+});
+
 test('drainTimeout limits the wait, and a late answer is dropped', async (t) => {
   for (const [name, setup, client] of [
     ['HTTP', '', HTTP1.replace('https.get', `require('node:http').get`)],
