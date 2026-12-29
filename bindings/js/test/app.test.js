@@ -37,6 +37,19 @@ function script(code) {
   return ['-e', `const cwist = require(${file});\n${code}`];
 }
 
+/** Waits until `child` has printed `pattern`. Fails when it ends without that. */
+function printed(child, pattern) {
+  return new Promise((resolve, reject) => {
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      out += chunk;
+      const match = pattern.exec(out);
+      if (match) resolve(match);
+    });
+    child.on('close', () => reject(new Error(`no ${pattern} in the output: ${out}`)));
+  });
+}
+
 before(async () => {
   app.get('/hello', (req, res) => res.send('Hello, World!'));
   app.get('/users/:id/posts/:post', (req, res) => res.json(req.params));
@@ -333,8 +346,9 @@ test('large bodies do not pile up while JavaScript is busy', async () => {
             parentPort.postMessage({ first, then: await post() }));
         \`, { eval: true, workerData: { port, refused } });
         worker.on('message', async ({ first, then }) => {
-          const count = (status) => first.filter((s) => s === status).length;
-          console.log('STATUS', count(200), count(503), then);
+          // Some uploads end with ECONNRESET on a busy macOS, also without a limit.
+          const known = [200, 503, 'ECONNRESET'].map((s) => first.filter((f) => f === s).length);
+          console.log('STATUS', ...known, then, first.join());
           await app.close();
         });
         // Block the JavaScript thread of the server until a request is refused.
@@ -344,8 +358,9 @@ test('large bodies do not pile up while JavaScript is busy', async () => {
   });
   assert.equal(run.error, null);
   assert.match(run.stdout, /BLOCKED (ok|not-equal)/);
-  const [ok, refused, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
+  const [ok, refused, reset, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
   assert.ok(ok > 0 && refused > 0 && then === 200, run.stdout);
+  assert.equal(ok + refused + reset, 32, run.stdout);
 });
 
 test('SIGTERM stops the server and lets the process end', async () => {
@@ -376,8 +391,7 @@ test('SIGTERM closes the port while JavaScript is busy', async () => {
   const exit = once(child, 'exit');
   let out = '';
   child.stdout.on('data', (chunk) => (out += chunk));
-  while (!/PORT \d+\n/.test(out)) await sleep(10);
-  const target = Number(/PORT (\d+)/.exec(out)[1]);
+  const target = Number((await printed(child, /PORT (\d+)\n/))[1]);
   const refused = () => new Promise((resolve) => {
     const socket = net.connect(target, '127.0.0.1', () => resolve(socket.destroy() && false));
     socket.on('error', () => resolve(true));
