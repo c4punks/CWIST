@@ -37,6 +37,37 @@ export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 cd example/d-hello && dub run --compiler=ldc2
 ```
 
+### Installing via DUB (`code.dlang.org`)
+
+Once CWIST is installed (`make install` or Homebrew/package manager) and
+discoverable by `pkg-config`, add the `cwist` package to any DUB project:
+
+```sh
+dub add cwist
+```
+
+Or declare it in `dub.json`:
+
+```json
+{
+  "dependencies": {
+    "cwist": "~>4.8.0"
+  }
+}
+```
+
+Or in `dub.sdl`:
+
+```sdl
+dependency "cwist" version="~>4.8.0"
+```
+
+Then build with LDC (or DMD 2.106+):
+
+```sh
+dub build --compiler=ldc2
+```
+
 ## Example
 
 ```d
