@@ -9,6 +9,9 @@
  * it with respond(), from the handler or any time later. No CWIST thread
  * waits for JavaScript, and JavaScript never touches the C request.
  *
+ * respond() does not wait for the client either. CWIST sends most responses
+ * from a thread of its own; the rest go to the writer threads (see Writers).
+ *
  * The server runs on a thread of its own, because cwist_app_listen_ex()
  * blocks until shutdown. It is the C1M reactor server in one process: Node
  * must not be forked once it runs, and in that mode a cleartext response is
@@ -23,13 +26,18 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <time.h>
 
 /* Requests waiting for the JavaScript thread. Past this many, new requests
  * get 503 instead of growing the queue without bound. */
 #define MAX_QUEUED 65536u
+
+/* Writer threads. CWIST has the same default limit for its TLS threads. */
+#define MAX_WRITERS 256u
 
 typedef enum { MSG_REQUEST, MSG_LISTENING, MSG_CLOSED } msg_kind;
 
@@ -41,6 +49,7 @@ typedef struct msg {
 typedef struct js_app {
     cwist_app *app;
     atomic_size_t refs; /* The JavaScript object, a running server, each exchange. */
+    bool tls;           /* Serves HTTPS. */
     /* Server run; set on the JavaScript thread before the threads start. */
     napi_threadsafe_function tsfn;
     pthread_t server;
@@ -48,8 +57,10 @@ typedef struct js_app {
     bool serving; /* JavaScript thread only. */
     int port;     /* Requested port, then the bound one once MSG_LISTENING is sent. */
     int rc;       /* Result of cwist_app_listen_ex(), valid after MSG_CLOSED. */
+    int old_drain_timeout; /* g_cwist_drain_timeout_sec before this run. */
     atomic_bool returned;
     atomic_uint queued;
+    atomic_size_t tls_open; /* Exchanges with by_writer that are not completed. */
     msg listening;
     msg closed;
 } js_app;
@@ -69,6 +80,9 @@ typedef struct exchange {
     msg head;
     js_app *app;
     cwist_async *async;
+    bool answered;
+    bool by_writer; /* HTTP/1.1 over TLS: completing it writes to the socket. */
+    int fd;
     uint32_t route;
     /* Copy of the request in one block; freed once JavaScript has it. */
     char *block;
@@ -99,6 +113,19 @@ static bool take_error(cwist_error_t err) {
     bool failed = !cwist_error_is_ok(&err);
     cwist_error_dispose(&err);
     return failed;
+}
+
+/* Like take_error(), and throws @p what with the reason the TLS layer gives. */
+static bool throw_tls_error(napi_env env, cwist_error_t err, const char *what) {
+    if (cwist_error_is_ok(&err)) return take_error(err);
+    char message[512];
+    const cJSON *json = err.errtype == CWIST_ERR_JSON ? err.error.err_json : NULL;
+    const char *reason = cJSON_GetStringValue(cJSON_GetObjectItem(json, "message"));
+    const char *detail = cJSON_GetStringValue(cJSON_GetObjectItem(json, "openssl_error"));
+    snprintf(message, sizeof(message), "%s%s%s%s%s", what, reason ? ": " : "", reason ? reason : "",
+             detail ? ": " : "", detail ? detail : "");
+    throw_error(env, message);
+    return take_error(err);
 }
 
 /* --- App lifetime --------------------------------------------------------- */
@@ -212,11 +239,167 @@ static exchange *exchange_create(route *r, const cwist_http_request *req) {
     return ex;
 }
 
+/* Complete the exchange behind @p async with @p res or, when that is NULL,
+ * with @p status and a closed connection. */
+static void complete(cwist_async *async, cwist_http_response *res, cwist_http_status_t status) {
+    if (!res) {
+        (void)cwist_async_abort(async, status);
+    } else if (!cwist_async_respond_with(async, res)) {
+        cwist_http_response_destroy(res);
+    }
+}
+
+/* --- Writers -------------------------------------------------------------- */
+
+/* CWIST sends a cleartext HTTP/1.1 response from a reactor and an HTTP/2 one
+ * from the thread of its connection. HTTP/1.1 over TLS has neither: there,
+ * cwist_async_respond_with() writes the response itself and waits while the
+ * client does not read. The writer threads make that call, so that the
+ * JavaScript thread never waits. A new one starts when all are busy. */
+
+typedef struct answer {
+    struct answer *next;
+    js_app *app; /* Own reference: the server may be that of a later app. */
+    cwist_async *async;
+    cwist_http_response *res;
+    cwist_http_status_t status;
+} answer;
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t wake;
+    atomic_bool open; /* Written with the lock held. */
+    answer *head;
+    answer **tail;
+    size_t queued, idle, count;
+    pthread_t threads[MAX_WRITERS];
+} g_writers = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER};
+
+static void sleep_ms(void) {
+    const struct timespec tick = {0, 1000000};
+    nanosleep(&tick, NULL);
+}
+
+static void *writer_main(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&g_writers.lock);
+    for (;;) {
+        while (!g_writers.head && atomic_load(&g_writers.open)) {
+            g_writers.idle++;
+            pthread_cond_wait(&g_writers.wake, &g_writers.lock);
+            g_writers.idle--;
+        }
+        answer *a = g_writers.head;
+        if (!a) break;
+        g_writers.head = a->next;
+        if (!a->next) g_writers.tail = &g_writers.head;
+        g_writers.queued--;
+        pthread_mutex_unlock(&g_writers.lock);
+
+        /* CWIST cancels TLS writes from a stop request until its server has
+         * returned. writers_close() ends that state. */
+        while (!atomic_load(&g_cwist_running) && atomic_load(&g_writers.open)) sleep_ms();
+        complete(a->async, a->res, a->status);
+        cwist_async_release(a->async);
+        atomic_fetch_sub(&a->app->tls_open, 1);
+        app_unref(a->app);
+        free(a);
+        pthread_mutex_lock(&g_writers.lock);
+    }
+    pthread_mutex_unlock(&g_writers.lock);
+    return NULL;
+}
+
+/* With the lock held. */
+static bool writers_grow(void) {
+    if (g_writers.count == MAX_WRITERS) return false;
+    if (pthread_create(&g_writers.threads[g_writers.count], NULL, writer_main, NULL) != 0) {
+        return false;
+    }
+    g_writers.count++;
+    return true;
+}
+
+static bool writers_open(void) {
+    pthread_mutex_lock(&g_writers.lock);
+    g_writers.tail = &g_writers.head;
+    atomic_store(&g_writers.open, true);
+    bool ok = writers_grow();
+    if (!ok) atomic_store(&g_writers.open, false);
+    pthread_mutex_unlock(&g_writers.lock);
+    return ok;
+}
+
+/* Queue the answer of @p ex. False when the server has stopped. */
+static bool writers_push(exchange *ex, cwist_http_response *res, cwist_http_status_t status) {
+    answer *a = malloc(sizeof(*a));
+    if (!a) return false;
+    *a = (answer){NULL, ex->app, ex->async, res, status};
+    pthread_mutex_lock(&g_writers.lock);
+    bool open = atomic_load(&g_writers.open);
+    if (open) {
+        cwist_async_retain(a->async);
+        app_ref(a->app);
+        *g_writers.tail = a;
+        g_writers.tail = &a->next;
+        g_writers.queued++;
+        /* Without a new thread the answer waits for one that is busy. */
+        if (g_writers.queued > g_writers.idle) (void)writers_grow();
+        pthread_cond_signal(&g_writers.wake);
+    }
+    pthread_mutex_unlock(&g_writers.lock);
+    if (!open) free(a);
+    return open;
+}
+
+/* The server has returned. CWIST does not count a deferred request on
+ * HTTP/1.1 over TLS as open, so wait for those here, at most the drain
+ * timeout, and stop the writers. */
+static void writers_close(js_app *app) {
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    while (atomic_load(&app->tls_open) > 0) {
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        time_t passed = now.tv_sec - start.tv_sec - (now.tv_nsec < start.tv_nsec);
+        if (passed >= __atomic_load_n(&g_cwist_drain_timeout_sec, __ATOMIC_SEQ_CST)) break;
+        if (!atomic_load(&g_cwist_running)) cwist_shutdown_reset(); /* Allows writes again. */
+        sleep_ms();
+    }
+    pthread_mutex_lock(&g_writers.lock);
+    atomic_store(&g_writers.open, false);
+    pthread_cond_broadcast(&g_writers.wake);
+    pthread_mutex_unlock(&g_writers.lock);
+    cwist_shutdown_request(); /* Cancels the writes that are left. */
+    for (size_t i = 0; i < g_writers.count; i++) pthread_join(g_writers.threads[i], NULL);
+    g_writers.count = 0;
+}
+
+/* --- Answers -------------------------------------------------------------- */
+
+/* Complete the exchange, see complete(). Takes @p res. False when it was
+ * already answered. JavaScript thread. */
+static bool exchange_answer(exchange *ex, cwist_http_response *res, cwist_http_status_t status) {
+    if (ex->answered) {
+        if (res) cwist_http_response_destroy(res);
+        return false;
+    }
+    ex->answered = true;
+    if (!ex->by_writer) {
+        complete(ex->async, res, status);
+    } else if (!writers_push(ex, res, status)) {
+        /* The server is gone. Fail the write instead of waiting for it. */
+        shutdown(ex->fd, SHUT_RDWR);
+        complete(ex->async, res, status);
+        atomic_fetch_sub(&ex->app->tls_open, 1);
+    }
+    return true;
+}
+
 /* Drop the exchange. One that was never answered is answered here with
  * @p status, so its connection does not stay parked. */
 static void exchange_destroy(exchange *ex, cwist_http_status_t status) {
     if (ex->async) {
-        cwist_async_abort(ex->async, status); /* No-op when already completed. */
+        (void)exchange_answer(ex, NULL, status);
         cwist_async_release(ex->async);
     }
     app_unref(ex->app);
@@ -246,6 +429,12 @@ static void forward(route *r, cwist_http_request *req, cwist_http_response *res)
         return;
     }
     exchange *ex = exchange_create(r, req);
+    /* Read before the defer: from then on the request belongs to CWIST. */
+    bool by_writer = req->https_conn && !req->h2_queue;
+    if (ex) {
+        ex->by_writer = by_writer;
+        ex->fd = req->client_fd;
+    }
     cwist_async *async = ex ? cwist_async_defer(req, res) : NULL;
     if (!async) {
         atomic_fetch_sub(&app->queued, 1);
@@ -255,6 +444,7 @@ static void forward(route *r, cwist_http_request *req, cwist_http_response *res)
     }
     /* Completion drops the first reference; this one is the exchange's. */
     ex->async = cwist_async_retain(async);
+    if (by_writer) atomic_fetch_add(&app->tls_open, 1);
     if (napi_call_threadsafe_function(app->tsfn, ex, napi_tsfn_nonblocking) != napi_ok) {
         atomic_fetch_sub(&app->queued, 1);
         exchange_destroy(ex, CWIST_HTTP_SERVICE_UNAVAILABLE); /* Node is exiting. */
@@ -286,7 +476,6 @@ static void *server_main(void *arg) {
  * kernel picked before that, so watch for the socket. */
 static void *watcher_main(void *arg) {
     js_app *app = (js_app *)arg;
-    const struct timespec tick = {0, 1000000};
     bool announced = false;
     while (!atomic_load(&app->returned)) {
         if (!announced && __atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST) >= 0) {
@@ -295,9 +484,10 @@ static void *watcher_main(void *arg) {
             (void)napi_call_threadsafe_function(app->tsfn, &app->listening, napi_tsfn_nonblocking);
             break;
         }
-        nanosleep(&tick, NULL);
+        sleep_ms();
     }
     pthread_join(app->server, NULL);
+    if (app->tls) writers_close(app);
     (void)napi_call_threadsafe_function(app->tsfn, &app->closed, napi_tsfn_nonblocking);
     return NULL;
 }
@@ -306,6 +496,7 @@ static void *watcher_main(void *arg) {
 static void server_finish(js_app *app) {
     pthread_join(app->watcher, NULL);
     cwist_shutdown_reset();
+    g_cwist_drain_timeout_sec = app->old_drain_timeout;
     app->serving = false;
     atomic_store(&g_server_active, false);
 }
@@ -314,13 +505,12 @@ static void server_finish(js_app *app) {
  * runs. Stop it without a drain: no JavaScript can answer any more. */
 static void on_env_cleanup(void *arg) {
     js_app *app = (js_app *)arg;
-    g_cwist_drain_timeout_sec = 0;
+    __atomic_store_n(&g_cwist_drain_timeout_sec, 0, __ATOMIC_SEQ_CST);
     /* New calls fail from here on, so handlers answer 503 by themselves. */
     napi_release_threadsafe_function(app->tsfn, napi_tsfn_abort);
     while (!atomic_load(&app->returned)) {
-        const struct timespec tick = {0, 1000000};
         cwist_shutdown_request(); /* Repeated in case the socket is not bound yet. */
-        nanosleep(&tick, NULL);
+        sleep_ms();
     }
     server_finish(app);
     app_unref(app);
@@ -534,20 +724,77 @@ static napi_value add_static(napi_env env, napi_callback_info info) {
     return NULL;
 }
 
-/* listen(app, port, callback): callback(event, ...) gets "listening" with the
- * port, "request" for each request, and "close" with the result, last. */
-static napi_value start_listening(napi_env env, napi_callback_info info) {
-    napi_value argv[3], name;
+/* useHttps(app, certificate, key, http2) */
+static napi_value use_https(napi_env env, napi_callback_info info) {
+    napi_value argv[4];
+    if (!get_args(env, info, 4, argv)) return NULL;
+    js_app *app = get_external(env, argv[0]);
+    bool http2 = false;
+    if (!app) return NULL;
+    if (app->serving) return throw_error(env, "HTTPS cannot be enabled while the server runs");
+    NAPI_OK(env, napi_get_value_bool(env, argv[3], &http2));
+    char *cert = get_string(env, argv[1], false);
+    char *key = cert ? get_string(env, argv[2], false) : NULL;
+    if (key) {
+        /* First, so that the TLS context is built once, with the right ALPN. */
+        (void)take_error(cwist_app_use_https2(app->app, http2));
+        app->tls = !throw_tls_error(env, cwist_app_use_https(app->app, cert, key),
+                                    "cannot use the certificate and key");
+        if (!app->tls) (void)take_error(cwist_app_use_https2(app->app, false));
+    }
+    free(key);
+    free(cert);
+    return NULL;
+}
+
+/* reloadTls(app, certificate, key): also while the server runs. */
+static napi_value reload_tls(napi_env env, napi_callback_info info) {
+    napi_value argv[3];
     if (!get_args(env, info, 3, argv)) return NULL;
     js_app *app = get_external(env, argv[0]);
-    int32_t port = 0;
+    if (!app) return NULL;
+    char *cert = get_string(env, argv[1], false);
+    char *key = cert ? get_string(env, argv[2], false) : NULL;
+    if (key) {
+        (void)throw_tls_error(env, cwist_app_reload_tls(app->app, cert, key),
+                              "cannot use the certificate and key");
+    }
+    free(key);
+    free(cert);
+    return NULL;
+}
+
+/* useHttp2(app): cleartext HTTP/2 next to HTTP/1.1. */
+static napi_value use_http2(napi_env env, napi_callback_info info) {
+    napi_value argv[1];
+    if (!get_args(env, info, 1, argv)) return NULL;
+    js_app *app = get_external(env, argv[0]);
+    if (!app) return NULL;
+    if (app->serving) return throw_error(env, "HTTP/2 cannot be enabled while the server runs");
+    if (take_error(cwist_app_use_http2(app->app, true))) {
+        return throw_error(env, "cwist_app_use_http2 failed");
+    }
+    return NULL;
+}
+
+/* listen(app, port, signals, drainTimeout, callback): callback(event, ...)
+ * gets "listening" with the port, "request" for each request, and "close" with
+ * the result, last. A negative drainTimeout keeps CWIST's own. */
+static napi_value start_listening(napi_env env, napi_callback_info info) {
+    napi_value argv[5], name;
+    if (!get_args(env, info, 5, argv)) return NULL;
+    js_app *app = get_external(env, argv[0]);
+    int32_t port = 0, drain_timeout = 0;
+    bool signals = true;
     if (!app) return NULL;
     NAPI_OK(env, napi_get_value_int32(env, argv[1], &port));
+    NAPI_OK(env, napi_get_value_bool(env, argv[2], &signals));
+    NAPI_OK(env, napi_get_value_int32(env, argv[3], &drain_timeout));
     if (atomic_exchange(&g_server_active, true)) {
         return throw_error(env, "a CWIST server is already running in this process");
     }
     napi_create_string_latin1(env, "cwist", NAPI_AUTO_LENGTH, &name);
-    if (napi_create_threadsafe_function(env, argv[2], NULL, name, 0, 1, NULL, NULL, app, on_message,
+    if (napi_create_threadsafe_function(env, argv[4], NULL, name, 0, 1, NULL, NULL, app, on_message,
                                         &app->tsfn) != napi_ok) {
         atomic_store(&g_server_active, false);
         return throw_error(env, "cwist: cannot create a thread-safe function");
@@ -558,19 +805,23 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     atomic_store(&app->queued, 0);
     cwist_shutdown_reset();
     __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
+    app->old_drain_timeout = g_cwist_drain_timeout_sec;
+    if (drain_timeout >= 0) g_cwist_drain_timeout_sec = drain_timeout;
 
-    bool started = pthread_create(&app->server, NULL, server_main, app) == 0;
+    bool writers = app->tls && writers_open();
+    bool started = writers == app->tls && pthread_create(&app->server, NULL, server_main, app) == 0;
     if (started && pthread_create(&app->watcher, NULL, watcher_main, app) != 0) {
         while (!atomic_load(&app->returned)) {
-            const struct timespec tick = {0, 1000000};
             cwist_shutdown_request();
-            nanosleep(&tick, NULL);
+            sleep_ms();
         }
         pthread_join(app->server, NULL);
-        cwist_shutdown_reset();
         started = false;
     }
     if (!started) {
+        if (writers) writers_close(app);
+        cwist_shutdown_reset();
+        g_cwist_drain_timeout_sec = app->old_drain_timeout;
         napi_release_threadsafe_function(app->tsfn, napi_tsfn_abort);
         atomic_store(&g_server_active, false);
         return throw_error(env, "cwist: cannot start the server thread");
@@ -580,6 +831,15 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
     /* Registered after the thread-safe function, so it runs before Node
      * frees that function. */
     napi_add_env_cleanup_hook(env, on_env_cleanup, app);
+    if (!signals) {
+        /* CWIST always installs its signal handlers, before it binds. Take them
+         * out before JavaScript goes on and may add its own. */
+        while (!atomic_load(&app->returned) &&
+               __atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST) < 0) {
+            sleep_ms();
+        }
+        cwist_shutdown_restore_handlers();
+    }
     return NULL;
 }
 
@@ -627,8 +887,7 @@ static napi_value respond(napi_env env, napi_callback_info info) {
         cwist_http_response_destroy(res);
         return throw_error(env, "cwist: cannot build the response");
     }
-    bool sent = cwist_async_respond_with(ex->async, res);
-    if (!sent) cwist_http_response_destroy(res);
+    bool sent = exchange_answer(ex, res, (cwist_http_status_t)status);
     napi_value out;
     NAPI_OK(env, napi_get_boolean(env, sent, &out));
     return out;
@@ -640,6 +899,9 @@ static napi_value init(napi_env env, napi_value exports) {
         {"route", NULL, add_route, NULL, NULL, NULL, napi_enumerable, NULL},
         {"onStatus", NULL, add_status, NULL, NULL, NULL, napi_enumerable, NULL},
         {"static", NULL, add_static, NULL, NULL, NULL, napi_enumerable, NULL},
+        {"useHttps", NULL, use_https, NULL, NULL, NULL, napi_enumerable, NULL},
+        {"reloadTls", NULL, reload_tls, NULL, NULL, NULL, napi_enumerable, NULL},
+        {"useHttp2", NULL, use_http2, NULL, NULL, NULL, napi_enumerable, NULL},
         {"listen", NULL, start_listening, NULL, NULL, NULL, napi_enumerable, NULL},
         {"shutdown", NULL, request_shutdown, NULL, NULL, NULL, napi_enumerable, NULL},
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},

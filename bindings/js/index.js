@@ -204,6 +204,12 @@ function checkPath(pathname) {
   }
 }
 
+/** Absolute path of a file that can be read; throws the error of `fs` for others. */
+function readable(file) {
+  fs.accessSync(file, fs.constants.R_OK);
+  return path.resolve(file);
+}
+
 function checkHandler(handler) {
   if (typeof handler !== 'function') throw new TypeError('the handler must be a function');
 }
@@ -214,6 +220,7 @@ class App {
   #handlers = []; // { handler, status }
   #middleware = [];
   #onError;
+  #protocol; // undefined, 'https' or 'http2'
   #state = 'idle'; // idle -> starting -> running -> idle
   #ready;
   #closed = Promise.resolve();
@@ -299,18 +306,67 @@ class App {
   }
 
   /**
+   * Serves HTTPS instead of HTTP, with the PEM files `certificate` (the chain)
+   * and `key`. `http2: true` also offers HTTP/2 to clients.
+   */
+  useHttps(certificate, key, { http2 = false } = {}) {
+    if (typeof http2 !== 'boolean') throw new TypeError('http2 must be a boolean');
+    if (this.#protocol === 'https') {
+      throw new Error('HTTPS is already enabled; reloadTls() replaces the certificate');
+    }
+    this.#checkProtocol();
+    native.useHttps(this.#native, readable(certificate), readable(key), http2);
+    this.#protocol = 'https';
+    return this;
+  }
+
+  /**
+   * Replaces the certificate and key of `useHttps`, also while the server runs.
+   * Open connections keep the old certificate. When the new files cannot be
+   * used it throws, and the old ones stay.
+   */
+  reloadTls(certificate, key) {
+    if (this.#protocol !== 'https') throw new Error('HTTPS is not enabled');
+    native.reloadTls(this.#native, readable(certificate), readable(key));
+    return this;
+  }
+
+  /** Also accepts HTTP/2 without TLS (h2c). For HTTPS, see `useHttps`. */
+  useHttp2() {
+    if (this.#protocol === 'http2') return this;
+    this.#checkProtocol();
+    native.useHttp2(this.#native);
+    this.#protocol = 'http2';
+    return this;
+  }
+
+  #checkProtocol() {
+    if (this.#protocol) throw new Error('useHttps() and useHttp2() exclude each other');
+  }
+
+  /**
    * Starts the server on `port` (0 picks a free one). Resolves with the port
    * once connections are accepted; rejects when the port cannot be bound.
+   *
+   * `drainTimeout` is how many seconds a stop waits for open requests.
+   * `signals: false` leaves SIGTERM and SIGINT to the application.
    */
-  listen(port) {
+  listen(port, { drainTimeout, signals = true } = {}) {
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       return Promise.reject(new RangeError(`invalid port: ${port}`));
+    }
+    if (typeof signals !== 'boolean') {
+      return Promise.reject(new TypeError('signals must be a boolean'));
+    }
+    if (drainTimeout !== undefined &&
+        !(Number.isInteger(drainTimeout) && drainTimeout >= 0 && drainTimeout <= 3600)) {
+      return Promise.reject(new RangeError(`invalid drainTimeout: ${drainTimeout}`));
     }
     if (this.#state !== 'idle') return Promise.reject(new Error('the app is already listening'));
     const ready = deferred();
     const closed = deferred();
     try {
-      native.listen(this.#native, port, (event, ...args) => {
+      native.listen(this.#native, port, signals, drainTimeout ?? -1, (event, ...args) => {
         if (event === 'request') {
           this.#dispatch(...args);
         } else if (event === 'listening') {
@@ -332,8 +388,8 @@ class App {
   }
 
   /**
-   * Stops accepting connections, waits for open requests (up to
-   * CWIST_DRAIN_TIMEOUT seconds) and resolves when the server has stopped.
+   * Stops accepting connections, waits for open requests (up to the
+   * `drainTimeout` of `listen`) and resolves when the server has stopped.
    */
   async close() {
     if (this.#state === 'starting') await this.#ready.catch(() => {});
@@ -341,7 +397,7 @@ class App {
     await this.#closed;
   }
 
-  /** Resolves when the server has stopped, by close(), SIGTERM or SIGINT. */
+  /** Resolves when the server has stopped, by close() or a signal. */
   get closed() {
     return this.#closed;
   }
