@@ -3,7 +3,7 @@
 
 use crate::nats::Nats;
 use crate::redis::Redis;
-use crate::support::{bytes, check, cstr, opt_cstr, opt_ptr};
+use crate::support::{bytes, check, cstr, opt_cstr, opt_ptr, optional_timeout_ms};
 use crate::Error;
 use cwist_sys as sys;
 use std::marker::PhantomData;
@@ -24,7 +24,8 @@ pub struct JobQueueOptions<'a> {
     /// unique one.
     pub consumer: Option<&'a str>,
     /// How long a claimed job stays invisible to other workers before it
-    /// can be claimed again (default 30 s).
+    /// can be claimed again, rounded up to whole milliseconds.
+    /// `None` and zero select the 30 s default.
     pub visibility_timeout: Option<Duration>,
     /// Deliveries, including the first, before a job is dead-lettered
     /// (0: the default of 5).
@@ -65,7 +66,7 @@ impl<'c> JobQueue<'c> {
         let raw_options = sys::cwist_job_queue_opts_t {
             name: name.as_ptr(),
             consumer: opt_ptr(&consumer),
-            visibility_timeout_ms: millis(options.visibility_timeout),
+            visibility_timeout_ms: optional_timeout_ms(options.visibility_timeout),
             max_retries: options.max_retries,
             retry_delay_ms: millis(options.retry_delay),
         };
@@ -264,7 +265,10 @@ impl Job<'_> {
         )
     }
 
-    /// Refreshes the visibility lease of this in-flight job by `extra`.
+    /// Refreshes the visibility lease of this in-flight job: the queue's
+    /// visibility timeout starts again from now. `extra` is only a hint that
+    /// both Redis and NATS backends ignore, so it does not make the lease
+    /// longer. Call this again before the visibility timeout runs out.
     pub fn extend_lease(&self, extra: Duration) -> Result<(), Error> {
         // SAFETY: queue and job are live and the job belongs to the queue.
         check(

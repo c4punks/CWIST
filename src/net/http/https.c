@@ -10,6 +10,8 @@
 #include "../../core/utils/buffer.h"
 #include "../../core/mem/gc_internal.h"
 #include "tls_chain.h"
+#include "tls_ech.h"
+#include "https_internal.h"
 #include "async_internal.h"
 #include "http_header_internal.h"
 #include "simd_parser.h"
@@ -27,6 +29,10 @@
 #include <poll.h>
 #ifdef __linux__
 #include <sys/epoll.h>
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+#include <sys/types.h>
+#include <sys/event.h>
+#define HTTPS_PARK_KQUEUE 1
 #endif
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -39,8 +45,9 @@
 #include <stdatomic.h>
 #include <time.h>
 
-/* Forward declaration: PQC layer applied inside TLS bootstrap */
-bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx);
+/* Forward declarations: PQC layer applied inside TLS bootstrap */
+void cwist_tls_get_pqc_config(const cwist_app *app, bool *out_enabled, const char **out_groups);
+bool cwist_tls_apply_pqc_config(bool enabled, const char *groups, SSL_CTX *ctx);
 
 /**
  * @brief Monotonic clock in milliseconds, for connection deadlines.
@@ -249,9 +256,24 @@ static bool https_pool_reserve_locked(void) {
     return true;
 }
 
+/** @brief Close the connection of a task that no worker will serve. */
+static void https_task_close(const https_pool_task_t *task) {
+    if (task->conn) {
+        cwist_https_close_connection(task->conn);
+        return;
+    }
+    if (task->pres_ssl) SSL_free(task->pres_ssl);
+    if (task->client_fd >= 0) close(task->client_fd);
+}
+
 /**
  * @brief Worker loop for the HTTPS thread pool: blocks for queued tasks and
  *        runs each through https_thread_handler().
+ *
+ * After a graceful stop an HTTP/2 session that waits in the queue still gets
+ * its GOAWAY grace window, from a worker that did not serve a connection
+ * since the stop. The shutdown thus takes one window, not one per session;
+ * https_pool_destroy() closes the sessions that are left.
  * @param arg Unused (worker index not needed).
  * @return Always NULL for pthread compatibility.
  * @note If the per-task payload allocation fails, the task's connection (or
@@ -259,6 +281,7 @@ static bool https_pool_reserve_locked(void) {
  */
 static void *https_pool_worker(void *arg) {
     (void)arg;
+    bool served_after_stop = false;
     while (1) {
         pthread_mutex_lock(&g_https_pool.mutex);
         while (g_https_pool.count == 0 && !g_https_pool.shutdown) {
@@ -266,7 +289,8 @@ static void *https_pool_worker(void *arg) {
             pthread_cond_wait(&g_https_pool.cond_not_empty, &g_https_pool.mutex);
             g_https_pool.idle--;
         }
-        if (g_https_pool.shutdown) {
+        bool stopped = g_https_pool.shutdown;
+        if (stopped && (g_https_pool.count == 0 || served_after_stop)) {
             pthread_mutex_unlock(&g_https_pool.mutex);
             break;
         }
@@ -275,6 +299,10 @@ static void *https_pool_worker(void *arg) {
         g_https_pool.count--;
         pthread_cond_signal(&g_https_pool.cond_not_full);
         pthread_mutex_unlock(&g_https_pool.mutex);
+        if (stopped && (!task.conn || !task.conn->proto_state || atomic_load(&g_cwist_running))) {
+            https_task_close(&task);
+            continue;
+        }
 
         /* A resubmitted or resumed connection was tracked by whichever
          * thread wrapped it; this thread serves it now, so its exit sweep
@@ -291,13 +319,9 @@ static void *https_pool_worker(void *arg) {
             payload->conn = task.conn;
             https_thread_handler(payload);
         } else {
-            if (task.conn) {
-                cwist_https_close_connection(task.conn);
-            } else {
-                if (task.pres_ssl) SSL_free(task.pres_ssl);
-                if (task.client_fd >= 0) close(task.client_fd);
-            }
+            https_task_close(&task);
         }
+        served_after_stop = !atomic_load(&g_cwist_running);
     }
     return NULL;
 }
@@ -554,6 +578,9 @@ void https_pool_destroy(void) {
         pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
         return;
     }
+    /* A graceful stop ends the park set while the gate is still open, so that
+     * it can hand sessions with open streams back to the workers. */
+    if (!atomic_load(&g_cwist_running)) https_park_stop();
     /* Close the external submitter gate before stopping helper threads so no
      * new submitter can enter, and wake any submitter blocked on a full ring
      * so helper joins cannot deadlock. */
@@ -583,16 +610,16 @@ void https_pool_destroy(void) {
         pthread_join(g_https_pool.threads[i], NULL);
     }
     g_https_pool.nthreads = 0;
+    for (size_t i = 0; i < g_https_pool.count; i++) {
+        size_t slot = (g_https_pool.head + i) % g_https_pool.queue_len;
+        const cwist_https_connection *conn = g_https_pool.queue[slot].conn;
+        if (conn && conn->proto_state) cwist_http2_session_stop(conn->proto_state);
+    }
     while (g_https_pool.count > 0) {
         https_pool_task_t task = g_https_pool.queue[g_https_pool.head];
         g_https_pool.head = (g_https_pool.head + 1) % g_https_pool.queue_len;
         g_https_pool.count--;
-        if (task.conn) {
-            cwist_https_close_connection(task.conn);
-        } else {
-            if (task.pres_ssl) SSL_free(task.pres_ssl);
-            if (task.client_fd >= 0) close(task.client_fd);
-        }
+        https_task_close(&task);
     }
     pthread_mutex_destroy(&g_https_pool.mutex);
     pthread_cond_destroy(&g_https_pool.cond_not_empty);
@@ -618,33 +645,97 @@ void https_pool_destroy(void) {
  * pool thread, and with one or two pool threads per worker only a few dozen
  * TLS connections could be served at once; the rest queued behind idle
  * ones.  A pool thread with nothing to read now parks the connection here
- * and returns.  One epoll thread per process watches every parked fd and
- * resubmits a connection to the pool when bytes arrive, so an idle
- * connection costs memory, not a thread.
+ * and returns.  One thread per process watches every parked fd (epoll on
+ * Linux, kqueue on macOS and the BSDs) and resubmits a connection to the
+ * pool when bytes arrive, so an idle connection costs memory, not a thread.
  *
- * Each class keeps a FIFO list; every entry of a class gets the same idle
- * budget at park time, so the list is (nearly) ordered by deadline and
- * expiry only looks at the head.  HTTP/1.1 entries are closed on expiry,
- * exactly as the blocking header read closed them.  HTTP/2 entries are
- * resubmitted with park_expired set so the session sends GOAWAY and keeps
- * its grace window, as before.
+ * An HTTP/2 session also parks while its open streams are live SSE streams or
+ * wait for the rest of their request, and in the middle of a frame.  Its entry
+ * then also watches the wake descriptor of the session's async queue, so the
+ * next event resumes the session like client bytes do.
  *
- * Parking is disabled under full GC: its allocations are owned per thread,
- * and a parked HTTP/2 session would move between threads with them.
+ * Entries are kept in FIFO lists by the length of their wait, so each list is
+ * nearly ordered by deadline and expiry only looks at the head (see
+ * cwist_https_park_list() for how late an entry can be).  HTTP/1.1 entries are
+ * closed on expiry, exactly as the blocking header read closed them.  HTTP/2
+ * entries are resubmitted with park_expired set, and the session acts on the
+ * deadline that passed: it sends GOAWAY and keeps its grace window, resets a
+ * stalled request, or closes.
+ *
+ * Under full GC allocations are owned per thread, so everything a parked
+ * connection holds is disowned first (https_park_enabled()).
  * ------------------------------------------------------------------------- */
-#ifdef __linux__
+#if defined(__linux__) || defined(HTTPS_PARK_KQUEUE)
 typedef struct https_parked {
     cwist_https_connection *conn;
     uint64_t deadline_ms;
-    int cls;
+    cwist_https_park_class cls;
+    int list;    /* index of the FIFO list */
+    int wake_fd; /* also resumes the connection when readable; -1: none */
     bool linked;
     struct https_parked *prev, *next;
 } https_parked_t;
 
+/* The poller of the park thread. It reports a descriptor once. */
+#ifdef __linux__
+typedef struct epoll_event park_event_t;
+
+static int park_poller_create(void) {
+    return epoll_create1(EPOLL_CLOEXEC);
+}
+
+static int park_poller_add(int poller, int fd, https_parked_t *p) {
+    struct epoll_event ev = {.events = EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, .data.ptr = p};
+    return epoll_ctl(poller, EPOLL_CTL_ADD, fd, &ev);
+}
+
+static void park_poller_del(int poller, int fd) {
+    epoll_ctl(poller, EPOLL_CTL_DEL, fd, NULL);
+}
+
+static int park_poller_wait(int poller, park_event_t *events, int max, int timeout_ms) {
+    return epoll_wait(poller, events, max, timeout_ms);
+}
+
+static https_parked_t *park_event_entry(const park_event_t *ev) {
+    return (https_parked_t *)ev->data.ptr;
+}
+#else
+typedef struct kevent park_event_t;
+
+static int park_poller_create(void) {
+    int kq = kqueue();
+    if (kq >= 0) fcntl(kq, F_SETFD, FD_CLOEXEC);
+    return kq;
+}
+
+static int park_poller_add(int poller, int fd, https_parked_t *p) {
+    struct kevent ev;
+    EV_SET(&ev, fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, p);
+    return kevent(poller, &ev, 1, NULL, 0, NULL);
+}
+
+static void park_poller_del(int poller, int fd) {
+    struct kevent ev;
+    EV_SET(&ev, fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
+    kevent(poller, &ev, 1, NULL, 0, NULL); /* ENOENT when it was reported */
+}
+
+static int park_poller_wait(int poller, park_event_t *events, int max, int timeout_ms) {
+    struct timespec ts = {.tv_sec = timeout_ms / 1000,
+                          .tv_nsec = (long)(timeout_ms % 1000) * 1000000};
+    return kevent(poller, NULL, 0, events, max, &ts);
+}
+
+static https_parked_t *park_event_entry(const park_event_t *ev) {
+    return (https_parked_t *)ev->udata;
+}
+#endif
+
 static struct {
     pthread_mutex_t lock;
     pthread_t thread;
-    int epoll_fd;
+    int poll_fd;
     bool running;
     /* Set by https_park_stop() until the next https_pool_init(): pool
      * workers still run while the pool shuts down, and one that parked a
@@ -652,32 +743,40 @@ static struct {
      * running again under the thread being joined. */
     bool closed;
     pid_t owner;
-    https_parked_t *head[2], *tail[2];
-} g_park = {.lock = PTHREAD_MUTEX_INITIALIZER, .epoll_fd = -1};
+    https_parked_t *head[CWIST_HTTPS_PARK_LISTS], *tail[CWIST_HTTPS_PARK_LISTS];
+    /* Entries no longer watched. The events the park thread holds may name
+     * an entry twice (its two descriptors), so it frees them after those. */
+    https_parked_t *retired;
+} g_park = {.lock = PTHREAD_MUTEX_INITIALIZER, .poll_fd = -1};
 
 /**
- * @brief Detach a parked entry from its class list.
- * @param p Entry to unlink; must be linked.
+ * @brief Detach a parked entry from its list, stop watching its descriptors
+ *        and leave it to the park thread to free. The caller then owns the
+ *        connection.
+ * @param p Entry to remove; must be linked.
  * @note Called with g_park.lock held.
  */
-static void park_unlink_locked(https_parked_t *p) {
+static void park_remove_locked(https_parked_t *p) {
     if (p->prev)
         p->prev->next = p->next;
     else
-        g_park.head[p->cls] = p->next;
+        g_park.head[p->list] = p->next;
     if (p->next)
         p->next->prev = p->prev;
     else
-        g_park.tail[p->cls] = p->prev;
-    p->prev = p->next = NULL;
+        g_park.tail[p->list] = p->prev;
     p->linked = false;
+    park_poller_del(g_park.poll_fd, p->conn->fd);
+    if (p->wake_fd >= 0) park_poller_del(g_park.poll_fd, p->wake_fd);
+    p->next = g_park.retired;
+    g_park.retired = p;
 }
 
 /**
  * @brief Hand a parked connection back to the worker pool.
  * @param conn Connection to resubmit.
- * @param expired True when the park idle deadline passed; HTTP/2 sessions use
- *        this to send GOAWAY instead of serving the wakeup read.
+ * @param expired True when the park deadline passed; HTTP/2 sessions then act
+ *        on that deadline instead of serving the wakeup read.
  */
 static void park_resubmit(cwist_https_connection *conn, bool expired) {
     conn->park_expired = expired;
@@ -685,7 +784,38 @@ static void park_resubmit(cwist_https_connection *conn, bool expired) {
 }
 
 /**
- * @brief Park-thread main loop: epoll-wait on parked fds, resubmit
+ * @brief Remove an entry that is past its deadline; NULL when none is.
+ * @param list First list to look at; updated, so that one sweep looks at each
+ *        list once.
+ */
+static cwist_https_connection *park_take_expired(uint64_t now, int *list,
+                                                 cwist_https_park_class *cls) {
+    cwist_https_connection *conn = NULL;
+    pthread_mutex_lock(&g_park.lock);
+    while (*list < CWIST_HTTPS_PARK_LISTS && !conn) {
+        https_parked_t *p = g_park.head[*list];
+        if (!p || p->deadline_ms > now) {
+            (*list)++;
+            continue;
+        }
+        conn = p->conn;
+        *cls = p->cls;
+        park_remove_locked(p);
+    }
+    pthread_mutex_unlock(&g_park.lock);
+    return conn;
+}
+
+static void park_free_list(https_parked_t *p) {
+    while (p) {
+        https_parked_t *next = p->next;
+        cwist_free(p);
+        p = next;
+    }
+}
+
+/**
+ * @brief Park-thread main loop: wait on the parked fds, resubmit
  *        connections that become readable, and expire idle ones past their
  *        deadline (HTTP/1.1 closed, HTTP/2 resubmitted with park_expired).
  * @param arg Unused.
@@ -693,82 +823,74 @@ static void park_resubmit(cwist_https_connection *conn, bool expired) {
  */
 static void *https_park_thread(void *arg) {
     (void)arg;
-    struct epoll_event events[1024];
+    park_event_t events[1024];
     while (1) {
-        /* epoll_fd is (re)assigned under the lock by https_park_start_locked(),
+        /* poll_fd is (re)assigned under the lock by https_park_start_locked(),
          * so read it there together with running. */
         pthread_mutex_lock(&g_park.lock);
         bool running = g_park.running;
-        int epfd = g_park.epoll_fd;
+        int poller = g_park.poll_fd;
+        https_parked_t *retired = g_park.retired;
+        g_park.retired = NULL;
         pthread_mutex_unlock(&g_park.lock);
+        park_free_list(retired);
         if (!running) break;
 
-        int n = epoll_wait(epfd, events, 1024, 200);
+        int n = park_poller_wait(poller, events, 1024, 200);
         for (int i = 0; i < n; i++) {
-            https_parked_t *p = (https_parked_t *)events[i].data.ptr;
+            https_parked_t *p = park_event_entry(&events[i]);
+            cwist_https_connection *conn = NULL;
             pthread_mutex_lock(&g_park.lock);
-            bool mine = p->linked;
-            if (mine) park_unlink_locked(p);
+            if (p->linked) {
+                conn = p->conn;
+                park_remove_locked(p);
+            }
             pthread_mutex_unlock(&g_park.lock);
-            if (!mine) continue;
-            epoll_ctl(epfd, EPOLL_CTL_DEL, p->conn->fd, NULL);
             /* Readable or hung up: the pool thread's read reports either. */
-            park_resubmit(p->conn, false);
-            cwist_free(p);
+            if (conn) park_resubmit(conn, false);
         }
 
         uint64_t now = cwist_https_now_ms();
-        for (int cls = 0; cls < 2; cls++) {
-            https_parked_t *expired = NULL;
-            pthread_mutex_lock(&g_park.lock);
-            while (g_park.head[cls] && g_park.head[cls]->deadline_ms <= now) {
-                https_parked_t *p = g_park.head[cls];
-                park_unlink_locked(p);
-                p->next = expired;
-                expired = p;
-            }
-            pthread_mutex_unlock(&g_park.lock);
-            while (expired) {
-                https_parked_t *p = expired;
-                expired = p->next;
-                epoll_ctl(epfd, EPOLL_CTL_DEL, p->conn->fd, NULL);
-                if (cls == CWIST_HTTPS_PARK_HTTP1) {
-                    https_park_teardown(p->conn);
-                } else {
-                    park_resubmit(p->conn, true);
-                }
-                cwist_free(p);
-            }
+        cwist_https_connection *conn;
+        cwist_https_park_class cls;
+        int list = 0;
+        while ((conn = park_take_expired(now, &list, &cls)) != NULL) {
+            if (cls == CWIST_HTTPS_PARK_HTTP1)
+                https_park_teardown(conn);
+            else
+                park_resubmit(conn, true);
         }
     }
     return NULL;
 }
 
 /**
- * @brief Ensure the park thread and its epoll set are running for this
+ * @brief Ensure the park thread and its poller are running for this
  *        process. After a fork the child starts a fresh, empty set because the
  *        parent's parked connections belong to the parent.
  * @return true if the park set is running when the call returns, false on
- *         epoll/thread creation failure.
+ *         poller/thread creation failure.
  * @note Called with g_park.lock held.
  */
 static bool https_park_start_locked(void) {
     pid_t pid = getpid();
     if (g_park.running && g_park.owner == pid) return true;
     if (g_park.closed && g_park.owner == pid) return false; /* pool is shutting down */
-    /* A forked worker inherits the parent's lists and epoll fd but not its
+    /* A forked worker inherits the parent's lists and poll_fd but not its
      * thread; start its own set (the parent's parked connections are the
      * parent's to serve). */
-    g_park.head[0] = g_park.head[1] = g_park.tail[0] = g_park.tail[1] = NULL;
+    memset(g_park.head, 0, sizeof(g_park.head));
+    memset(g_park.tail, 0, sizeof(g_park.tail));
+    g_park.retired = NULL;
     g_park.running = false;
-    g_park.epoll_fd = epoll_create1(EPOLL_CLOEXEC);
-    if (g_park.epoll_fd < 0) return false;
+    g_park.poll_fd = park_poller_create();
+    if (g_park.poll_fd < 0) return false;
     g_park.running = true;
     g_park.owner = pid;
     if (pthread_create(&g_park.thread, NULL, https_park_thread, NULL) != 0) {
         g_park.running = false;
-        close(g_park.epoll_fd);
-        g_park.epoll_fd = -1;
+        close(g_park.poll_fd);
+        g_park.poll_fd = -1;
         return false;
     }
     return true;
@@ -807,7 +929,8 @@ static void https_park_teardown(cwist_https_connection *conn) {
     https_connection_teardown(conn);
 }
 
-bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_https_park_class cls) {
+static bool https_park_add(cwist_https_connection *conn, uint64_t idle_ms,
+                           cwist_https_park_class cls, int wake_fd) {
     if (!conn || conn->fd < 0 || !conn->pool_handler || !https_park_enabled()) return false;
     if (!atomic_load(&g_cwist_running)) return false;
     /* An idle connection with nothing buffered does not need its 16 KiB
@@ -825,7 +948,9 @@ bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_http
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
     p->conn = conn;
     p->cls = cls == CWIST_HTTPS_PARK_HTTP2 ? CWIST_HTTPS_PARK_HTTP2 : CWIST_HTTPS_PARK_HTTP1;
+    p->wake_fd = wake_fd;
     p->deadline_ms = cwist_https_now_ms() + idle_ms;
+    p->list = cwist_https_park_list(idle_ms);
 
     pthread_mutex_lock(&g_park.lock);
     if (!https_park_start_locked()) {
@@ -833,12 +958,12 @@ bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_http
         cwist_free(p);
         return false;
     }
-    p->prev = g_park.tail[p->cls];
+    p->prev = g_park.tail[p->list];
     if (p->prev)
         p->prev->next = p;
     else
-        g_park.head[p->cls] = p;
-    g_park.tail[p->cls] = p;
+        g_park.head[p->list] = p;
+    g_park.tail[p->list] = p;
     p->linked = true;
     conn->park_expired = false;
     /* This thread stops serving the connection: if it exits while the
@@ -846,12 +971,11 @@ bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_http
     bool disowned = cwist_conn_registry_disown(conn);
     /* Register while holding the lock: once the fd is armed the park thread
      * may resubmit the connection, and it takes this lock first. */
-    struct epoll_event ev = {.events = EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, .data.ptr = p};
-    if (epoll_ctl(g_park.epoll_fd, EPOLL_CTL_ADD, conn->fd, &ev) != 0) {
-        park_unlink_locked(p);
+    if (park_poller_add(g_park.poll_fd, conn->fd, p) != 0 ||
+        (wake_fd >= 0 && park_poller_add(g_park.poll_fd, wake_fd, p) != 0)) {
+        park_remove_locked(p);
         pthread_mutex_unlock(&g_park.lock);
         if (disowned) cwist_conn_registry_adopt(conn);
-        cwist_free(p);
         return false;
     }
     t_https_parked = true;
@@ -876,30 +1000,45 @@ static void https_park_stop(void) {
     pthread_mutex_unlock(&g_park.lock);
     if (!running) return;
     pthread_join(g_park.thread, NULL);
-    for (int cls = 0; cls < 2; cls++) {
-        https_parked_t *p = g_park.head[cls];
-        while (p) {
-            https_parked_t *next = p->next;
-            https_park_teardown(p->conn);
-            cwist_free(p);
-            p = next;
+    close(g_park.poll_fd);
+    g_park.poll_fd = -1;
+    for (int list = 0; list < CWIST_HTTPS_PARK_LISTS; list++) {
+        for (https_parked_t *p = g_park.head[list]; p; p = p->next) {
+            /* Open streams and unfinished input keep the grace window that a
+             * session on a worker gets. Without a graceful stop the pool does
+             * not take it. */
+            if (p->wake_fd >= 0)
+                park_resubmit(p->conn, false);
+            else
+                https_park_teardown(p->conn);
         }
-        g_park.head[cls] = g_park.tail[cls] = NULL;
+        park_free_list(g_park.head[list]);
+        g_park.head[list] = g_park.tail[list] = NULL;
     }
-    close(g_park.epoll_fd);
-    g_park.epoll_fd = -1;
+    park_free_list(g_park.retired);
+    g_park.retired = NULL;
 }
 #else
-bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_https_park_class cls) {
+static bool https_park_add(cwist_https_connection *conn, uint64_t idle_ms,
+                           cwist_https_park_class cls, int wake_fd) {
     (void)conn;
     (void)idle_ms;
     (void)cls;
+    (void)wake_fd;
     return false;
 }
 
 static void https_park_stop(void) {}
 static void https_park_reopen(void) {}
 #endif
+
+bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_https_park_class cls) {
+    return https_park_add(conn, idle_ms, cls, -1);
+}
+
+bool cwist_https_park_session(cwist_https_connection *conn, uint64_t wait_ms, int wake_fd) {
+    return https_park_add(conn, wait_ms, CWIST_HTTPS_PARK_HTTP2, wake_fd);
+}
 
 bool cwist_https_reactor_handoff(cwist_https_connection *conn, cwist_async_handler_t handler,
                                  void *ctx) {
@@ -1620,8 +1759,7 @@ static cwist_error_t cwist_https_apply_http2_tls_profile(SSL_CTX *ssl_ctx) {
 static int cwist_https_alpn_select_cb(SSL *ssl, const unsigned char **out, unsigned char *outlen,
                                       const unsigned char *in, unsigned int inlen, void *arg) {
     (void)ssl;
-    const cwist_https_context *hctx = (const cwist_https_context *)arg;
-    bool enable_http2 = hctx && hctx->http2_enabled;
+    bool enable_http2 = *(const bool *)arg;
 
     const unsigned char *supported;
     unsigned int supported_len;
@@ -1704,6 +1842,8 @@ static int cwist_https_alpn_select_cb(SSL *ssl, const unsigned char **out, unsig
 
 typedef struct cwist_https_sni_entry {
     char *hostname;   /* normalized lowercase hostname or "*.domain" */
+    char *cert_path;  /* PEM certificate chain path (for atomic rebuild) */
+    char *key_path;   /* PEM private key path (for atomic rebuild) */
     SSL_CTX *ssl_ctx; /* dedicated SSL_CTX for this hostname */
     struct cwist_https_sni_entry *next;
 } cwist_https_sni_entry;
@@ -1712,12 +1852,26 @@ typedef struct cwist_https_context_ext {
     cwist_https_context pub; /* MUST remain first member */
     uint32_t magic;
     cwist_https_sni_entry *sni_head;
+    char *cert_path;
+    char *key_path;
+    bool pqc_layer_enabled;
+    char *pqc_groups;
     char *client_ca_file;
     bool require_client_cert;
     bool client_verify_enabled;
     uint8_t *ocsp_der;
     size_t ocsp_len;
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+    SSL_ECH_KEYS *ech_keys; /* own reference; NULL until cwist_app_use_ech() */
+#endif
 } cwist_https_context_ext;
+
+static char *cwist_https_dup_owned(const char *s) {
+    if (!s) return NULL;
+    char *copy = cwist_strdup(s);
+    if (copy && cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+    return copy;
+}
 
 static cwist_https_context_ext *cwist_https_ext(cwist_https_context *ctx) {
     if (!ctx || ctx == &g_https_cleartext_ctx) return NULL;
@@ -1959,20 +2113,22 @@ static int cwist_https_sni_cb(SSL *ssl, int *out_alert, void *arg) {
 
     SSL_CTX *selected = NULL;
     pthread_rwlock_rdlock(&ext->pub.ctx_lock);
-    /* Pass 1: exact hostname match takes precedence. */
-    for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
-        if (e->hostname && e->ssl_ctx && cwist_https_ascii_casecmp(e->hostname, servername)) {
-            selected = e->ssl_ctx;
-            break;
-        }
-    }
-    /* Pass 2: single-label wildcard match fallback. */
-    if (!selected) {
+    if (ext->sni_head) {
+        /* Pass 1: exact hostname match takes precedence. */
         for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
-            if (e->hostname && e->ssl_ctx &&
-                cwist_https_sni_wildcard_match(e->hostname, servername)) {
+            if (e->hostname && e->ssl_ctx && cwist_https_ascii_casecmp(e->hostname, servername)) {
                 selected = e->ssl_ctx;
                 break;
+            }
+        }
+        /* Pass 2: single-label wildcard match fallback. */
+        if (!selected) {
+            for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
+                if (e->hostname && e->ssl_ctx &&
+                    cwist_https_sni_wildcard_match(e->hostname, servername)) {
+                    selected = e->ssl_ctx;
+                    break;
+                }
             }
         }
     }
@@ -2016,16 +2172,18 @@ cwist_error_t cwist_https_init_context(cwist_https_context **ctx, const char *ce
  * @param cert_path Path to the PEM certificate chain.
  * @param key_path Path to the PEM private key.
  * @param options HTTP/2/HTTP/3 profile toggles (may be NULL).
- * @param app Application context for the PQC layer (may be NULL).
+ * @param pqc_enabled True when the PQC layer should be applied.
+ * @param pqc_groups Optional colon-separated TLS groups list (NULL uses default).
  * @return Tagged CWIST error describing success or failure.
  *
- * Shared by cwist_https_init_context_with_options() and
- * cwist_https_reload_context() so a reloaded listener gets exactly the TLS
- * profile a fresh one would.
+ * Shared by initialization, certificate reload, SNI registration, client CA
+ * rotation and application reconfiguration so every replacement gets the
+ * same TLS profile as a fresh listener.
  */
 static cwist_error_t cwist_https_build_ssl_ctx(SSL_CTX **out, const char *cert_path,
                                                const char *key_path,
-                                               const cwist_https_options *options, cwist_app *app) {
+                                               const cwist_https_options *options,
+                                               bool pqc_enabled, const char *pqc_groups) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
     bool enable_http3 = options && options->enable_http3;
     bool enable_http2 = options && (options->enable_http2 || enable_http3);
@@ -2046,7 +2204,7 @@ static cwist_error_t cwist_https_build_ssl_ctx(SSL_CTX **out, const char *cert_p
     }
     cwist_https_apply_base_tls_defaults(ssl_ctx);
 
-    if (!cwist_tls_apply_pqc_layer(app, ssl_ctx)) {
+    if (!cwist_tls_apply_pqc_config(pqc_enabled, pqc_groups, ssl_ctx)) {
         SSL_CTX_free(ssl_ctx);
         return make_ssl_error("PQC layer configuration failed");
     }
@@ -2081,9 +2239,33 @@ static cwist_error_t cwist_https_build_ssl_ctx(SSL_CTX **out, const char *cert_p
         return make_ssl_error("Private key does not match certificate");
     }
 
+    /* mbedTLS evaluates the callback immediately. BoringSSL keeps it for
+     * later handshakes. Bind both to this SSL_CTX's protocol selection. */
+    static const bool http2[] = {false, true};
+    SSL_CTX_set_alpn_select_cb(ssl_ctx, cwist_https_alpn_select_cb, (void *)&http2[enable_http2]);
+
     *out = ssl_ctx;
     err.error.err_i16 = 0;
     return err;
+}
+
+static void cwist_https_attach_ticket_key(SSL_CTX *ssl_ctx, cwist_https_context *ctx,
+                                          bool create_if_missing) {
+    if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
+        SSL_CTX_set_ex_data(ssl_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
+#ifdef CWIST_TLS_MBEDTLS
+        cwist_tls_ticket_ring *ring = (cwist_tls_ticket_ring *)ctx->ticket_key;
+        pthread_rwlock_rdlock(&ring->lock);
+        SSL_CTX_set_tlsext_ticket_key_cb(ssl_ctx, cwist_tls_ticket_key_cb);
+        pthread_rwlock_unlock(&ring->lock);
+#else
+        SSL_CTX_set_tlsext_ticket_key_cb(ssl_ctx, cwist_tls_ticket_key_cb);
+#endif
+    } else if (create_if_missing && !ctx->ticket_key) {
+        /* No shared key was ever armed: do it now so the reloaded context
+         * matches a fresh one. */
+        cwist_tls_setup_shared_ticket_key(ssl_ctx, &ctx->ticket_key);
+    }
 }
 
 cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
@@ -2099,8 +2281,13 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
         return err;
     }
 
+    bool pqc_enabled = false;
+    const char *pqc_groups = NULL;
+    cwist_tls_get_pqc_config(app, &pqc_enabled, &pqc_groups);
+
     SSL_CTX *ssl_ctx = NULL;
-    err = cwist_https_build_ssl_ctx(&ssl_ctx, cert_path, key_path, options, app);
+    err = cwist_https_build_ssl_ctx(&ssl_ctx, cert_path, key_path, options, pqc_enabled,
+                                    pqc_groups);
     if (!cwist_error_is_ok(&err)) {
         return err;
     }
@@ -2114,6 +2301,19 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
     }
     memset(ext, 0, sizeof(*ext));
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ext);
+    ext->cert_path = cwist_https_dup_owned(cert_path);
+    ext->key_path = cwist_https_dup_owned(key_path);
+    ext->pqc_layer_enabled = pqc_enabled;
+    ext->pqc_groups = cwist_https_dup_owned(pqc_groups);
+    if (!ext->cert_path || !ext->key_path || (pqc_groups && !ext->pqc_groups)) {
+        cwist_free(ext->cert_path);
+        cwist_free(ext->key_path);
+        cwist_free(ext->pqc_groups);
+        cwist_free(ext);
+        SSL_CTX_free(ssl_ctx);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return err;
+    }
     ext->magic = CWIST_HTTPS_CTX_EXT_MAGIC;
     ext->pub.ctx = ssl_ctx;
     ext->pub.http2_enabled = enable_http2;
@@ -2125,7 +2325,11 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
      * issued by any other worker and share rotations. Must run before fork. */
     cwist_tls_setup_shared_ticket_key(ssl_ctx, &ext->pub.ticket_key);
 
-    SSL_CTX_set_alpn_select_cb(ssl_ctx, cwist_https_alpn_select_cb, (void *)&ext->pub);
+    /* Always install the SNI callback once at context build time so
+     * cwist_https_add_sni_cert() never mutates a live SSL_CTX. When no SNI
+     * entries are registered, cwist_https_sni_cb() returns SSL_TLSEXT_ERR_NOACK. */
+    SSL_CTX_set_tlsext_servername_callback(ssl_ctx, cwist_https_sni_cb);
+    SSL_CTX_set_tlsext_servername_arg(ssl_ctx, ext);
 
     *ctx = &ext->pub;
     err.error.err_i16 = 0; // Success
@@ -2145,7 +2349,8 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
  * established (or handshaking) on the old SSL_CTX keep it alive through
  * BoringSSL's reference counting and finish on the old certificate; new
  * handshakes use the new one. The shared session-ticket key ring, SNI
- * callback, mTLS client CA, and OCSP stapled response are carried over.
+ * callback, mTLS client CA, OCSP stapled response, and ECH keys are carried
+ * over.
  */
 static pthread_mutex_t g_https_reload_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -2159,12 +2364,30 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
 
     pthread_mutex_lock(&g_https_reload_lock);
 
+    bool pqc_enabled = false;
+    const char *pqc_groups = NULL;
+    cwist_tls_get_pqc_config(app, &pqc_enabled, &pqc_groups);
+
     cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
                                    .enable_http3 = ctx->http3_enabled};
     SSL_CTX *new_ctx = NULL;
-    err = cwist_https_build_ssl_ctx(&new_ctx, cert_path, key_path, &options, app);
+    err = cwist_https_build_ssl_ctx(&new_ctx, cert_path, key_path, &options, pqc_enabled,
+                                    pqc_groups);
     if (!cwist_error_is_ok(&err)) {
         pthread_mutex_unlock(&g_https_reload_lock);
+        return err;
+    }
+
+    char *new_cert_path = cwist_https_dup_owned(cert_path);
+    char *new_key_path = cwist_https_dup_owned(key_path);
+    char *new_pqc_groups = cwist_https_dup_owned(pqc_groups);
+    if (!new_cert_path || !new_key_path || (pqc_groups && !new_pqc_groups)) {
+        cwist_free(new_cert_path);
+        cwist_free(new_key_path);
+        cwist_free(new_pqc_groups);
+        SSL_CTX_free(new_ctx);
+        pthread_mutex_unlock(&g_https_reload_lock);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
 
@@ -2175,29 +2398,24 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
      * created the context. */
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
     pthread_rwlock_wrlock(&ctx->ctx_lock);
-    if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
-        SSL_CTX_set_ex_data(new_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
-        SSL_CTX_set_tlsext_ticket_key_cb(new_ctx, cwist_tls_ticket_key_cb);
-    } else if (!ctx->ticket_key) {
-        /* No shared key was ever armed: do it now so the reloaded context
-         * matches a fresh one. */
-        cwist_tls_setup_shared_ticket_key(new_ctx, &ctx->ticket_key);
-    }
-
-    SSL_CTX_set_alpn_select_cb(new_ctx, cwist_https_alpn_select_cb, (void *)ctx);
+    cwist_https_attach_ticket_key(new_ctx, ctx, true);
 
     cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    char *old_cert_path = NULL;
+    char *old_key_path = NULL;
+    char *old_pqc_groups = NULL;
     if (ext) {
-        if (ext->sni_head) {
-            SSL_CTX_set_tlsext_servername_callback(new_ctx, cwist_https_sni_cb);
-            SSL_CTX_set_tlsext_servername_arg(new_ctx, ext);
-        }
+        SSL_CTX_set_tlsext_servername_callback(new_ctx, cwist_https_sni_cb);
+        SSL_CTX_set_tlsext_servername_arg(new_ctx, ext);
         if (ext->client_verify_enabled && ext->client_ca_file) {
             cwist_error_t ca_err = cwist_https_apply_client_ca_to_ssl_ctx(
                 new_ctx, ext->client_ca_file, ext->require_client_cert);
             if (!cwist_error_is_ok(&ca_err)) {
                 pthread_rwlock_unlock(&ctx->ctx_lock);
                 pthread_mutex_unlock(&g_https_reload_lock);
+                cwist_free(new_cert_path);
+                cwist_free(new_key_path);
+                cwist_free(new_pqc_groups);
                 SSL_CTX_free(new_ctx);
                 return ca_err;
             }
@@ -2207,6 +2425,30 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
             (void)SSL_CTX_set_ocsp_response(new_ctx, ext->ocsp_der, ext->ocsp_len);
         }
 #endif
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+        /* Clients that hold the published ECHConfig fail the handshake against
+         * a context without its keys, so keep serving the old one instead. */
+        if (ext->ech_keys && SSL_CTX_set1_ech_keys(new_ctx, ext->ech_keys) != 1) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            pthread_mutex_unlock(&g_https_reload_lock);
+            cwist_free(new_cert_path);
+            cwist_free(new_key_path);
+            cwist_free(new_pqc_groups);
+            SSL_CTX_free(new_ctx);
+            return make_ssl_error("Unable to carry over ECH keys");
+        }
+#endif
+        old_cert_path = ext->cert_path;
+        old_key_path = ext->key_path;
+        old_pqc_groups = ext->pqc_groups;
+        ext->cert_path = new_cert_path;
+        ext->key_path = new_key_path;
+        ext->pqc_layer_enabled = pqc_enabled;
+        ext->pqc_groups = new_pqc_groups;
+    } else {
+        cwist_free(new_cert_path);
+        cwist_free(new_key_path);
+        cwist_free(new_pqc_groups);
     }
 
     SSL_CTX *old_ctx = ctx->ctx;
@@ -2214,6 +2456,9 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
     pthread_rwlock_unlock(&ctx->ctx_lock);
     pthread_mutex_unlock(&g_https_reload_lock);
 
+    cwist_free(old_cert_path);
+    cwist_free(old_key_path);
+    cwist_free(old_pqc_groups);
     /* Drops only the listener's reference; in-flight handshakes and
      * established connections hold their own. */
     if (old_ctx) SSL_CTX_free(old_ctx);
@@ -2236,17 +2481,26 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
         return err;
     }
 
+    pthread_mutex_lock(&g_https_reload_lock);
+
     cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
                                    .enable_http3 = ctx->http3_enabled};
     SSL_CTX *sni_ssl_ctx = NULL;
-    err = cwist_https_build_ssl_ctx(&sni_ssl_ctx, cert_path, key_path, &options, NULL);
+    err = cwist_https_build_ssl_ctx(&sni_ssl_ctx, cert_path, key_path, &options, false, NULL);
     if (!cwist_error_is_ok(&err)) {
+        pthread_mutex_unlock(&g_https_reload_lock);
         return err;
     }
 
     char *norm_host = (char *)cwist_alloc(hlen + 1);
-    if (!norm_host) {
+    char *cert_copy = cwist_https_dup_owned(cert_path);
+    char *key_copy = cwist_https_dup_owned(key_path);
+    if (!norm_host || !cert_copy || !key_copy) {
+        cwist_free(norm_host);
+        cwist_free(cert_copy);
+        cwist_free(key_copy);
         SSL_CTX_free(sni_ssl_ctx);
+        pthread_mutex_unlock(&g_https_reload_lock);
         err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
@@ -2260,20 +2514,21 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
 
     SSL_CTX *old_sni_ctx = NULL;
+    char *old_sni_cert = NULL;
+    char *old_sni_key = NULL;
     pthread_rwlock_wrlock(&ctx->ctx_lock);
 
-    if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
-        SSL_CTX_set_ex_data(sni_ssl_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
-        SSL_CTX_set_tlsext_ticket_key_cb(sni_ssl_ctx, cwist_tls_ticket_key_cb);
-    }
-    SSL_CTX_set_alpn_select_cb(sni_ssl_ctx, cwist_https_alpn_select_cb, (void *)ctx);
+    cwist_https_attach_ticket_key(sni_ssl_ctx, ctx, false);
 
     if (ext->client_verify_enabled && ext->client_ca_file) {
         cwist_error_t ca_err = cwist_https_apply_client_ca_to_ssl_ctx(
             sni_ssl_ctx, ext->client_ca_file, ext->require_client_cert);
         if (!cwist_error_is_ok(&ca_err)) {
             pthread_rwlock_unlock(&ctx->ctx_lock);
+            pthread_mutex_unlock(&g_https_reload_lock);
             cwist_free(norm_host);
+            cwist_free(cert_copy);
+            cwist_free(key_copy);
             SSL_CTX_free(sni_ssl_ctx);
             return ca_err;
         }
@@ -2289,83 +2544,297 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
     }
     if (existing) {
         old_sni_ctx = existing->ssl_ctx;
+        old_sni_cert = existing->cert_path;
+        old_sni_key = existing->key_path;
         existing->ssl_ctx = sni_ssl_ctx;
+        existing->cert_path = cert_copy;
+        existing->key_path = key_copy;
         cwist_free(norm_host);
     } else {
         cwist_https_sni_entry *entry =
             (cwist_https_sni_entry *)cwist_alloc(sizeof(cwist_https_sni_entry));
         if (!entry) {
             pthread_rwlock_unlock(&ctx->ctx_lock);
+            pthread_mutex_unlock(&g_https_reload_lock);
             cwist_free(norm_host);
+            cwist_free(cert_copy);
+            cwist_free(key_copy);
             SSL_CTX_free(sni_ssl_ctx);
             err.error.err_i16 = CWIST_ERROR_NOMEM;
             return err;
         }
         if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
         entry->hostname = norm_host;
+        entry->cert_path = cert_copy;
+        entry->key_path = key_copy;
         entry->ssl_ctx = sni_ssl_ctx;
         entry->next = ext->sni_head;
         ext->sni_head = entry;
     }
 
-    if (ctx->ctx) {
-        SSL_CTX_set_tlsext_servername_callback(ctx->ctx, cwist_https_sni_cb);
-        SSL_CTX_set_tlsext_servername_arg(ctx->ctx, ext);
-    }
+    /* The SNI callback is already installed on ctx->ctx at build/reload time,
+     * so we never mutate the live SSL_CTX here. */
     pthread_rwlock_unlock(&ctx->ctx_lock);
+    pthread_mutex_unlock(&g_https_reload_lock);
 
+    cwist_free(old_sni_cert);
+    cwist_free(old_sni_key);
     if (old_sni_ctx) SSL_CTX_free(old_sni_ctx);
     err.error.err_i16 = 0;
     return err;
 }
 
-cwist_error_t cwist_https_set_client_ca(cwist_https_context *ctx, const char *ca_file,
-                                        bool require_client_cert) {
+typedef struct cwist_https_sni_rebuild {
+    cwist_https_sni_entry *entry;
+    char *cert_path;
+    char *key_path;
+    SSL_CTX *new_ctx;
+    SSL_CTX *old_ctx;
+} cwist_https_sni_rebuild;
+
+typedef struct cwist_https_profile {
+    const char *cert_path;
+    const char *key_path;
+    cwist_https_options options;
+    bool pqc_enabled;
+    const char *pqc_groups;
+} cwist_https_profile;
+
+/* Replace either the application profile or the client CA. Both operations
+ * must validate the main and every SNI context before publishing any of them. */
+static cwist_error_t cwist_https_rebuild(cwist_https_context *ctx,
+                                         const cwist_https_profile *profile, const char *ca_file,
+                                         bool require_client_cert) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
     cwist_https_context_ext *ext = cwist_https_ext(ctx);
-    if (!ext || !ca_file || !*ca_file) {
+    if (!ext || (profile ? (!profile->cert_path || !profile->key_path) : (!ca_file || !*ca_file))) {
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
 
-    char *ca_copy = cwist_strdup(ca_file);
-    if (!ca_copy) {
+    char *ca_copy = cwist_https_dup_owned(ca_file);
+    if (ca_file && !ca_copy) {
         err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ca_copy);
 
-    pthread_rwlock_wrlock(&ctx->ctx_lock);
-    if (!ctx->ctx) {
+    pthread_mutex_lock(&g_https_reload_lock);
+
+    /* Snapshot main and SNI rebuild inputs under the read lock so file I/O and
+     * SSL_CTX construction never stall in-flight handshakes. */
+    char *main_cert = NULL;
+    char *main_key = NULL;
+    bool pqc_enabled = false;
+    char *pqc_groups = NULL;
+    cwist_https_options options = {0};
+    cwist_https_sni_rebuild *sni_rebuilds = NULL;
+    size_t sni_count = 0;
+    SSL_CTX *new_main_ctx = NULL;
+    SSL_CTX *old_main_ctx = NULL;
+    char *old_ca = NULL;
+
+    pthread_rwlock_rdlock(&ctx->ctx_lock);
+    if (!ctx->ctx || !ext->cert_path || !ext->key_path ||
+        (profile && ext->client_verify_enabled && !ext->client_ca_file)) {
         pthread_rwlock_unlock(&ctx->ctx_lock);
-        cwist_free(ca_copy);
         err.error.err_i16 = CWIST_FAILURE;
-        return err;
+        goto fail;
     }
-    err = cwist_https_apply_client_ca_to_ssl_ctx(ctx->ctx, ca_copy, require_client_cert);
-    if (!cwist_error_is_ok(&err)) {
+    const char *client_ca = ca_copy;
+    const char *groups = ext->pqc_groups;
+    if (profile) {
+        /* The reload mutex keeps the installed CA path alive for this build. */
+        client_ca = ext->client_verify_enabled ? ext->client_ca_file : NULL;
+        require_client_cert = ext->require_client_cert;
+        options = profile->options;
+        pqc_enabled = profile->pqc_enabled;
+        groups = profile->pqc_groups;
+    } else {
+        options.enable_http2 = ctx->http2_enabled;
+        options.enable_http3 = ctx->http3_enabled;
+        pqc_enabled = ext->pqc_layer_enabled;
+    }
+    main_cert = cwist_https_dup_owned(profile ? profile->cert_path : ext->cert_path);
+    main_key = cwist_https_dup_owned(profile ? profile->key_path : ext->key_path);
+    pqc_groups = cwist_https_dup_owned(groups);
+    if (!main_cert || !main_key || (groups && !pqc_groups)) {
         pthread_rwlock_unlock(&ctx->ctx_lock);
-        cwist_free(ca_copy);
-        return err;
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        goto fail;
     }
     for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
-        if (e->ssl_ctx) {
-            cwist_error_t sni_err =
-                cwist_https_apply_client_ca_to_ssl_ctx(e->ssl_ctx, ca_copy, require_client_cert);
-            if (!cwist_error_is_ok(&sni_err)) {
-                cwist_error_dispose(&sni_err);
+        sni_count++;
+    }
+    if (sni_count > 0) {
+        sni_rebuilds =
+            (cwist_https_sni_rebuild *)cwist_alloc(sni_count * sizeof(cwist_https_sni_rebuild));
+        if (!sni_rebuilds) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            err.error.err_i16 = CWIST_ERROR_NOMEM;
+            goto fail;
+        }
+        memset(sni_rebuilds, 0, sni_count * sizeof(cwist_https_sni_rebuild));
+        size_t i = 0;
+        for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next, i++) {
+            sni_rebuilds[i].entry = e;
+            if (!e->cert_path || !e->key_path) {
+                pthread_rwlock_unlock(&ctx->ctx_lock);
+                err.error.err_i16 = CWIST_FAILURE;
+                goto fail;
+            }
+            sni_rebuilds[i].cert_path = cwist_strdup(e->cert_path);
+            sni_rebuilds[i].key_path = cwist_strdup(e->key_path);
+            if (!sni_rebuilds[i].cert_path || !sni_rebuilds[i].key_path) {
+                pthread_rwlock_unlock(&ctx->ctx_lock);
+                err.error.err_i16 = CWIST_ERROR_NOMEM;
+                goto fail;
             }
         }
     }
-    char *old_ca = ext->client_ca_file;
-    ext->client_ca_file = ca_copy;
-    ext->require_client_cert = require_client_cert;
-    ext->client_verify_enabled = true;
     pthread_rwlock_unlock(&ctx->ctx_lock);
 
+    /* Rebuild from scratch so CA rotation replaces the previous trust store
+     * instead of appending to it with SSL_CTX_load_verify_locations(). */
+    err = cwist_https_build_ssl_ctx(&new_main_ctx, main_cert, main_key, &options, pqc_enabled,
+                                    pqc_groups);
+    if (!cwist_error_is_ok(&err)) {
+        goto fail;
+    }
+    if (client_ca) {
+        err = cwist_https_apply_client_ca_to_ssl_ctx(new_main_ctx, client_ca, require_client_cert);
+        if (!cwist_error_is_ok(&err)) goto fail;
+    }
+    pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
+    SSL_CTX_set_tlsext_servername_callback(new_main_ctx, cwist_https_sni_cb);
+    SSL_CTX_set_tlsext_servername_arg(new_main_ctx, ext);
+
+    /* Build and validate every SNI replacement SSL_CTX before swapping any
+     * pointer so a failure on any SNI entry leaves all live contexts intact. */
+    for (size_t i = 0; i < sni_count; i++) {
+        SSL_CTX *sni_ctx = NULL;
+        err = cwist_https_build_ssl_ctx(&sni_ctx, sni_rebuilds[i].cert_path,
+                                        sni_rebuilds[i].key_path, &options, false, NULL);
+        if (!cwist_error_is_ok(&err)) {
+            goto fail;
+        }
+        if (client_ca) {
+            err = cwist_https_apply_client_ca_to_ssl_ctx(sni_ctx, client_ca, require_client_cert);
+            if (!cwist_error_is_ok(&err)) {
+                SSL_CTX_free(sni_ctx);
+                goto fail;
+            }
+        }
+        sni_rebuilds[i].new_ctx = sni_ctx;
+    }
+
+    /* Carry over live OCSP, ECH, and ticket ring state, then atomically swap
+     * main and all SNI SSL_CTX pointers together under the write lock. */
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
+    if (!ctx->ctx) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        err.error.err_i16 = CWIST_FAILURE;
+        goto fail;
+    }
+#ifndef CWIST_TLS_MBEDTLS
+    if (ext->ocsp_der && ext->ocsp_len > 0) {
+        if (SSL_CTX_set_ocsp_response(new_main_ctx, ext->ocsp_der, ext->ocsp_len) != 1) {
+            pthread_rwlock_unlock(&ctx->ctx_lock);
+            err = make_ssl_error("Unable to carry over OCSP stapling response");
+            goto fail;
+        }
+    }
+#endif
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+    if (ext->ech_keys && SSL_CTX_set1_ech_keys(new_main_ctx, ext->ech_keys) != 1) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        err = make_ssl_error("Unable to carry over ECH keys");
+        goto fail;
+    }
+#endif
+    cwist_https_attach_ticket_key(new_main_ctx, ctx, true);
+    for (size_t i = 0; i < sni_count; i++) {
+        cwist_https_attach_ticket_key(sni_rebuilds[i].new_ctx, ctx, false);
+    }
+
+    old_main_ctx = ctx->ctx;
+    ctx->ctx = new_main_ctx;
+    new_main_ctx = NULL;
+    for (size_t i = 0; i < sni_count; i++) {
+        sni_rebuilds[i].old_ctx = sni_rebuilds[i].entry->ssl_ctx;
+        sni_rebuilds[i].entry->ssl_ctx = sni_rebuilds[i].new_ctx;
+        sni_rebuilds[i].new_ctx = NULL;
+    }
+    if (profile) {
+        /* Keep the wrapper, callback arguments, ticket ring and CA policy.
+         * Release the replaced strings with the other old state below. */
+        char *old_cert = ext->cert_path;
+        char *old_key = ext->key_path;
+        char *old_groups = ext->pqc_groups;
+        ext->cert_path = main_cert;
+        ext->key_path = main_key;
+        ext->pqc_groups = pqc_groups;
+        ext->pqc_layer_enabled = pqc_enabled;
+        main_cert = old_cert;
+        main_key = old_key;
+        pqc_groups = old_groups;
+        ctx->http2_enabled = options.enable_http2 || options.enable_http3;
+        ctx->http3_enabled = options.enable_http3;
+    } else {
+        old_ca = ext->client_ca_file;
+        ext->client_ca_file = ca_copy;
+        ext->require_client_cert = require_client_cert;
+        ext->client_verify_enabled = true;
+    }
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+    pthread_mutex_unlock(&g_https_reload_lock);
+
+    /* Free superseded SSL_CTX references and temporary buffers only after
+     * releasing locks; in-flight handshakes hold their own SSL_CTX refs. */
     cwist_free(old_ca);
+    if (old_main_ctx) SSL_CTX_free(old_main_ctx);
+    for (size_t i = 0; i < sni_count; i++) {
+        if (sni_rebuilds[i].old_ctx) SSL_CTX_free(sni_rebuilds[i].old_ctx);
+        cwist_free(sni_rebuilds[i].cert_path);
+        cwist_free(sni_rebuilds[i].key_path);
+    }
+    cwist_free(sni_rebuilds);
+    cwist_free(main_cert);
+    cwist_free(main_key);
+    cwist_free(pqc_groups);
+
     err.error.err_i16 = 0;
     return err;
+
+fail:
+    pthread_mutex_unlock(&g_https_reload_lock);
+    if (new_main_ctx) SSL_CTX_free(new_main_ctx);
+    if (sni_rebuilds) {
+        for (size_t i = 0; i < sni_count; i++) {
+            if (sni_rebuilds[i].new_ctx) SSL_CTX_free(sni_rebuilds[i].new_ctx);
+            cwist_free(sni_rebuilds[i].cert_path);
+            cwist_free(sni_rebuilds[i].key_path);
+        }
+        cwist_free(sni_rebuilds);
+    }
+    cwist_free(main_cert);
+    cwist_free(main_key);
+    cwist_free(pqc_groups);
+    cwist_free(ca_copy);
+    return err;
+}
+
+cwist_error_t cwist_https_set_client_ca(cwist_https_context *ctx, const char *ca_file,
+                                        bool require_client_cert) {
+    return cwist_https_rebuild(ctx, NULL, ca_file, require_client_cert);
+}
+
+cwist_error_t cwist_https_reconfigure_context(cwist_https_context *ctx, const char *cert_path,
+                                              const char *key_path, cwist_https_options options,
+                                              const cwist_app *app) {
+    cwist_https_profile profile = {
+        .cert_path = cert_path, .key_path = key_path, .options = options};
+    cwist_tls_get_pqc_config(app, &profile.pqc_enabled, &profile.pqc_groups);
+    return cwist_https_rebuild(ctx, &profile, NULL, false);
 }
 
 cwist_error_t cwist_https_set_ocsp_response(cwist_https_context *ctx, const uint8_t *der,
@@ -2416,6 +2885,26 @@ cwist_error_t cwist_https_set_ocsp_response(cwist_https_context *ctx, const uint
     return err;
 #endif
 }
+
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+bool cwist_https_set_ech_keys(cwist_https_context *ctx, SSL_ECH_KEYS *keys) {
+    cwist_https_context_ext *ext = cwist_https_ext(ctx);
+    if (!ext || !keys) return false;
+
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
+    if (!ctx->ctx || SSL_CTX_set1_ech_keys(ctx->ctx, keys) != 1) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        return false;
+    }
+    SSL_ECH_KEYS *old_keys = ext->ech_keys;
+    SSL_ECH_KEYS_up_ref(keys);
+    ext->ech_keys = keys;
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+
+    SSL_ECH_KEYS_free(old_keys);
+    return true;
+}
+#endif
 
 cwist_error_t cwist_https_set_ticket_rotation_sec(cwist_https_context *ctx,
                                                   uint64_t interval_sec) {
@@ -2490,14 +2979,26 @@ void cwist_https_destroy_context(cwist_https_context *ctx) {
                 cwist_https_sni_entry *next = e->next;
                 if (e->ssl_ctx) SSL_CTX_free(e->ssl_ctx);
                 cwist_free(e->hostname);
+                cwist_free(e->cert_path);
+                cwist_free(e->key_path);
                 cwist_free(e);
                 e = next;
             }
+            cwist_free(ext->cert_path);
+            ext->cert_path = NULL;
+            cwist_free(ext->key_path);
+            ext->key_path = NULL;
+            cwist_free(ext->pqc_groups);
+            ext->pqc_groups = NULL;
             cwist_free(ext->client_ca_file);
             ext->client_ca_file = NULL;
             cwist_free(ext->ocsp_der);
             ext->ocsp_der = NULL;
             ext->ocsp_len = 0;
+#if defined(OPENSSL_IS_BORINGSSL) && !defined(CWIST_TLS_MBEDTLS)
+            SSL_ECH_KEYS_free(ext->ech_keys);
+            ext->ech_keys = NULL;
+#endif
             ext->magic = 0;
         }
         if (ctx->ctx) {

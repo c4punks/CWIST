@@ -328,6 +328,44 @@ test "the durable job queue on Redis" {
     try exerciseQueue(queue, true);
 }
 
+test "a short job ID buffer leaves the queue unchanged" {
+    const target = redisTarget() orelse return error.SkipZigTest;
+    const redis = try data.Redis.connect(target.host, target.port);
+    defer redis.close();
+    var nbuf: [64]u8 = undefined;
+    const name = try std.mem.printSentinel(&nbuf, "zigid{d}", .{std.c.getpid()}, 0);
+    const queue = try data.JobQueue.initRedis(redis, .{ .name = name, .consumer = "zig" });
+    defer queue.deinit();
+    var sbuf: [96]u8 = undefined;
+    const stream = try std.mem.printSentinel(&sbuf, "cwist:jq:{s}:s", .{name}, 0);
+    defer redis.del(stream) catch {};
+    var dbuf: [96]u8 = undefined;
+    const delayed = try std.mem.printSentinel(&dbuf, "cwist:jq:{s}:delay", .{name}, 0);
+    defer redis.del(delayed) catch {};
+
+    var short: [data.JobQueue.min_id_len - 1]u8 = undefined;
+    for ([_]usize{ 0, 1, 2, short.len }) |len| {
+        try testing.expectError(error.BufferTooSmall, queue.enqueueDelayed(null, "job", 120_000, short[0..len]));
+    }
+    try testing.expectEqual(@as(usize, 0), try sortedSetLen(redis, delayed));
+
+    var a: [data.JobQueue.min_id_len]u8 = undefined;
+    var b: [data.JobQueue.min_id_len]u8 = undefined;
+    const first = (try queue.enqueueDelayed(null, "job", 120_000, &a)) orelse return error.NoId;
+    const second = (try queue.enqueueDelayed(null, "job", 120_000, &b)) orelse return error.NoId;
+    try testing.expect(first.len > 0);
+    try testing.expect(!std.mem.eql(u8, first, second));
+    try testing.expect((try queue.enqueueDelayed(null, "job", 120_000, null)) == null);
+    try testing.expectEqual(@as(usize, 3), try sortedSetLen(redis, delayed));
+}
+
+/// Members of the sorted set at `key`, 0 when it does not exist.
+fn sortedSetLen(redis: data.Redis, key: [:0]const u8) !usize {
+    const reply = (try redis.commandArgs(&.{ "ZCARD", key })) orelse return error.Missing;
+    defer reply.deinit();
+    return std.fmt.parseInt(usize, reply.ptr[0..reply.len], 10);
+}
+
 fn hello(_: void, _: cwist.Request, res: cwist.Response) !void {
     try res.setBody("ok");
 }

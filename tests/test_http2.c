@@ -4,6 +4,9 @@
 #include <cwist/net/http/sse.h>
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/seq/seq.h>
+#ifdef CWIST_WS
+#include <cwist/sys/app/app.h>
+#endif
 
 #include <openssl/ssl.h>
 #include <openssl/err.h>
@@ -1055,10 +1058,16 @@ typedef struct {
     _Atomic bool stop;
 } test_http2_frame_writer;
 
+enum {
+    H2_FRAME_RACE_WRITES = 200,
+    H2_FRAME_RACE_CHUNK = 4096,
+    H2_FRAME_RACE_BYTES = H2_FRAME_RACE_WRITES * H2_FRAME_RACE_CHUNK,
+};
+
 static void *test_http2_write_frames(void *arg) {
     test_http2_frame_writer *writer = arg;
-    static const unsigned char payload[4096] = {0x5a};
-    for (int i = 0; i < 200 && !atomic_load(&writer->stop); i++)
+    static const unsigned char payload[H2_FRAME_RACE_CHUNK] = {0x5a};
+    for (int i = 0; i < H2_FRAME_RACE_WRITES && !atomic_load(&writer->stop); i++)
         (void)cwist_http2_stream_send_data(writer->stream, payload, sizeof(payload));
     atomic_store(&writer->state->done, true);
     return NULL;
@@ -1088,6 +1097,19 @@ static void test_http2_frame_write_atomicity(void) {
     static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     static const unsigned char headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
     static const unsigned char ping[] = {'1', '2', '3', '4', '5', '6', '7', '8'};
+    /* Grant the whole download before the request. This client reads and
+     * writes on one thread, so a blocking WINDOW_UPDATE write while the server
+     * waits for socket space leaves both sides stuck. */
+    static const unsigned char settings[] = {0x00,
+                                             0x04,
+                                             0x00,
+                                             (unsigned char)(H2_FRAME_RACE_BYTES >> 16),
+                                             (unsigned char)(H2_FRAME_RACE_BYTES >> 8),
+                                             (unsigned char)H2_FRAME_RACE_BYTES};
+    enum { CONN_CREDIT = H2_FRAME_RACE_BYTES - 65535 };
+    static const unsigned char conn_credit[] = {0x00, (unsigned char)(CONN_CREDIT >> 16),
+                                                (unsigned char)(CONN_CREDIT >> 8),
+                                                (unsigned char)CONN_CREDIT};
     test_http2_frame_race_state state = {0};
     cwist_http2_stream_hooks hooks = {.on_headers = test_http2_start_frame_writer,
                                       .on_close = test_http2_stop_frame_writer};
@@ -1101,14 +1123,16 @@ static void test_http2_frame_write_atomicity(void) {
     pthread_t tid;
     SSL *client = test_http2_start_client(sv, &server, &tid);
     assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
-    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x4, 0, 0, settings, sizeof(settings));
+    test_http2_write_frame(client, 0x8, 0, 0, conn_credit, sizeof(conn_credit));
     test_http2_write_frame(client, 0x1, 0x5, 1, headers, sizeof(headers));
     for (int i = 0; i < 3; i++) test_http2_write_frame(client, 0x6, 0, 0, ping, sizeof(ping));
 
     int ping_acks = 0;
     int bad_acks = 0;
+    size_t data_bytes = 0;
     bool invalid = false;
-    for (int i = 0; i < 512 && (!atomic_load(&state.done) || ping_acks < 3); i++) {
+    for (int i = 0; i < 512 && (data_bytes < H2_FRAME_RACE_BYTES || ping_acks < 3); i++) {
         if (SSL_pending(client) == 0) {
             struct pollfd input = {.fd = sv[1], .events = POLLIN};
             int ready;
@@ -1116,10 +1140,7 @@ static void test_http2_frame_write_atomicity(void) {
                 ready = poll(&input, 1, 100);
             } while (ready < 0 && errno == EINTR);
             assert(ready >= 0);
-            if (ready == 0) {
-                if (atomic_load(&state.done) && ping_acks == 3) break;
-                continue;
-            }
+            if (ready == 0) continue;
         }
         unsigned char hdr[9];
         if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
@@ -1139,15 +1160,13 @@ static void test_http2_frame_write_atomicity(void) {
             ping_acks++;
             if (len != sizeof(ping) || memcmp(payload, ping, sizeof(ping)) != 0) bad_acks++;
         } else if (hdr[3] == 0x0 && stream_id == 1) {
-            unsigned char update[4] = {(unsigned char)(len >> 24), (unsigned char)(len >> 16),
-                                       (unsigned char)(len >> 8), (unsigned char)len};
-            test_http2_write_frame(client, 0x8, 0, 0, update, sizeof(update));
-            test_http2_write_frame(client, 0x8, 0, 1, update, sizeof(update));
+            data_bytes += len;
         }
     }
     test_http2_stop_client(client, sv[1], tid);
     assert(!invalid);
     assert(atomic_load(&state.done));
+    assert(data_bytes == H2_FRAME_RACE_BYTES);
     assert(ping_acks == 3);
     assert(bad_acks == 0);
 }
@@ -4344,9 +4363,20 @@ static void test_http2_content_length_rst_budget(void) {
     SSL *client = test_http2_start_client(sv, &server, &tid);
     assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
     test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
-    for (uint32_t sid = 1; sid <= 401; sid += 2) {
-        test_http2_write_frame(client, 0x1, 0x5, sid, bad_cl, sizeof(bad_cl));
+    /* Send every request in one write, which fits one TLS record. The budget
+     * runs out partway through, and a later write could race the server's
+     * close (EPIPE). */
+    enum { REQUESTS = 201, FRAME_LEN = 9 + sizeof(bad_cl) };
+    unsigned char burst[REQUESTS * FRAME_LEN];
+    for (uint32_t i = 0; i < REQUESTS; i++) {
+        uint32_t sid = 2 * i + 1;
+        unsigned char *frame = burst + (size_t)i * FRAME_LEN;
+        const unsigned char hdr[9] = {
+            0, 0, sizeof(bad_cl), 0x1, 0x5, 0, 0, (unsigned char)(sid >> 8), (unsigned char)sid};
+        memcpy(frame, hdr, sizeof(hdr));
+        memcpy(frame + sizeof(hdr), bad_cl, sizeof(bad_cl));
     }
+    assert(ssl_write_all(client, burst, sizeof(burst)) == 0);
     uint32_t goaway_err = UINT32_MAX;
     unsigned rsts = 0;
     for (int i = 0; i < 1024; i++) {
@@ -4886,7 +4916,7 @@ static void *h2_max_hdr_sender(void *arg) {
     h2_max_hdr_hook_stream_t *hs = (h2_max_hdr_hook_stream_t *)arg;
     /* Build ~18 KiB of headers so HEADERS fills peer_max_frame_size (16384)
      * and splits into CONTINUATION. */
-    static char val[1000];
+    char val[1000];
     memset(val, 'v', sizeof(val) - 1);
     val[sizeof(val) - 1] = '\0';
     cwist_http2_header pairs[20];
@@ -5018,11 +5048,12 @@ static void test_http2_rfc8441_extended_connect(void) {
     printf("Testing HTTP/2 RFC 8441 Extended CONNECT...\n");
     static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
-    /* 1. Server advertises SETTINGS_ENABLE_CONNECT_PROTOCOL (0x08 = 1),
-     * accepts peer 0x08=0 and 0x08=1, and handles valid Extended CONNECT
+    /* 1. With CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL=1, server advertises
+     * SETTINGS_ENABLE_CONNECT_PROTOCOL (0x08 = 1), accepts peer 0x08=0 and
+     * 0x08=1, and handles valid Extended CONNECT
      * (:method=CONNECT, :protocol=websocket, :scheme=https, :path=/chat,
      * :authority=example.com without port). */
-    unsetenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL");
+    setenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL", "1", 1);
     {
         int sv[2];
         assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
@@ -5256,6 +5287,132 @@ static void test_http2_rfc8441_extended_connect(void) {
     printf("Passed HTTP/2 RFC 8441 Extended CONNECT.\n");
 }
 
+#ifdef CWIST_WS
+static _Atomic int h2_ws_route_calls;
+
+static void h2_ws_route_handler(cwist_websocket *ws) {
+    (void)ws;
+    atomic_fetch_add(&h2_ws_route_calls, 1);
+}
+
+static void h2_ws_app_ping(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign(res->body, "pong");
+}
+
+/* TLS connection to @p app through the HTTPS pool; @p alpn is the only
+ * protocol offered (length-prefixed). */
+static SSL *h2_ws_app_connect(cwist_app *app, const char *alpn, int *fd) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    https_pool_submit(sv[0], app->ssl_ctx, app->https_request_handler, app);
+    struct timeval tv = {.tv_sec = 5};
+    assert(setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL && SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_set_alpn_protos(client, (const unsigned char *)alpn, (unsigned)strlen(alpn)) == 0);
+    assert(SSL_connect(client) == 1);
+    *fd = sv[1];
+    return client;
+}
+
+static void h2_ws_app_disconnect(SSL *client, int fd) {
+    SSL_CTX *client_ctx = SSL_get_SSL_CTX(client);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(fd);
+}
+
+/* cwist_app_ws() routes serve WebSocket over HTTP/1.1 only. An HTTP/2 app must
+ * not offer Extended CONNECT by default, or a browser opens wss:// on its
+ * HTTP/2 connection and never reaches the route (RFC 8441 section 3). */
+static void test_http2_app_ws_route_no_extended_connect(void) {
+    printf("Testing HTTP/2 app with a WebSocket route...\n");
+    unsetenv("CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL");
+    assert(https_pool_init() == 0);
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_https(app, TEST_CERT, TEST_KEY).error.err_i16 == 0);
+    assert(cwist_app_use_https2(app, true).error.err_i16 == 0);
+    cwist_app_ws(app, "/ws", h2_ws_route_handler);
+    cwist_app_get(app, "/ping", h2_ws_app_ping);
+
+    /* HTTP/2: no 0x08 in SETTINGS; :protocol is malformed and resets only its
+     * own stream. */
+    int fd;
+    SSL *client = h2_ws_app_connect(app, "\x02h2", &fd);
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    unsigned char blk[256];
+    size_t blen = 0;
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "CONNECT");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":protocol", "websocket");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/ws");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "localhost");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, "sec-websocket-version", "13");
+    assert(h2_test_send_headers_frame(client, 1, blk, blen, 0x04) == 0);
+    blen = 0;
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":method", "GET");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":scheme", "https");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":path", "/ping");
+    blen += h2_test_encode_literal(blk + blen, sizeof(blk) - blen, ":authority", "localhost");
+    assert(h2_test_send_headers_frame(client, 3, blk, blen, 0x05) == 0);
+
+    bool saw_settings = false, s1_reset = false, s3_body = false;
+    for (int i = 0; i < 32 && !(saw_settings && s1_reset && s3_body); ++i) {
+        unsigned char fh[9];
+        unsigned char payload[1024];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t sid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                       ((uint32_t)fh[7] << 8) | fh[8];
+        assert(flen <= sizeof(payload));
+        if (flen > 0) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7); /* no GOAWAY */
+        if (fh[3] == 0x4 && !(fh[4] & 0x1)) {
+            for (uint32_t off = 0; off + 6 <= flen; off += 6)
+                assert(((payload[off] << 8) | payload[off + 1]) != 0x08);
+            saw_settings = true;
+        } else if (sid == 1) {
+            assert(fh[3] == 0x3 && flen == 4 && payload[3] == 0x01); /* PROTOCOL_ERROR */
+            s1_reset = true;
+        } else if (sid == 3 && fh[3] == 0x0 && flen > 0) {
+            assert(flen == 4 && memcmp(payload, "pong", 4) == 0);
+            s3_body = true;
+        }
+    }
+    assert(saw_settings && s1_reset && s3_body);
+    assert(atomic_load(&h2_ws_route_calls) == 0);
+    h2_ws_app_disconnect(client, fd);
+
+    /* HTTP/1.1 on the same app: the upgrade reaches the route. */
+    client = h2_ws_app_connect(app, "\x08http/1.1", &fd);
+    static const char upgrade[] = "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
+                                  "Connection: Upgrade\r\n"
+                                  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                  "Sec-WebSocket-Version: 13\r\n\r\n";
+    assert(ssl_write_all(client, upgrade, sizeof(upgrade) - 1) == 0);
+    char status[13] = {0};
+    assert(ssl_read_exact(client, status, sizeof(status) - 1) == 0);
+    assert(strcmp(status, "HTTP/1.1 101") == 0);
+    /* The handler returns at once, and the server then closes the connection. */
+    char rest[256];
+    while (SSL_read(client, rest, sizeof(rest)) > 0) {
+    }
+    assert(atomic_load(&h2_ws_route_calls) == 1);
+    h2_ws_app_disconnect(client, fd);
+
+    https_pool_destroy();
+    cwist_app_destroy(app);
+    printf("Passed HTTP/2 app with a WebSocket route.\n");
+}
+#endif
+
 static void *h2_sse_async_producer(void *arg) {
     cwist_sse_stream_t *stream = (cwist_sse_stream_t *)arg;
     struct timespec delay = {.tv_nsec = 40 * 1000000L};
@@ -5353,10 +5510,9 @@ static void test_http2_live_sse(void) {
                 memcpy(s1_body + s1_body_len, payload, flen);
                 s1_body_len += flen;
                 s1_body[s1_body_len] = '\0';
-                /* Replenish stream 1 window with WINDOW_UPDATE */
-                unsigned char wu[13] = {0x00, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01,
-                                        0x00, 0x00, 0x00, 0x20};
-                assert(ssl_write_all(client, wu, sizeof(wu)) == 0);
+                /* Return only the bytes consumed so the window stays at most 32. */
+                const unsigned char update[4] = {0, 0, 0, (unsigned char)flen};
+                test_http2_write_frame(client, 0x8, 0, 1, update, sizeof(update));
             }
             if (fflags & 0x01) s1_end = true;
         } else if (ftype == 0x01 && sid == 3) {
@@ -5379,6 +5535,70 @@ static void test_http2_live_sse(void) {
     close(sv[1]);
     pthread_join(tid, NULL);
     printf("Passed HTTP/2 live SSE streaming.\n");
+}
+
+/* GET /events opens a live SSE stream; any other path gets a normal response. */
+static void h2_sse_header_limit_handler(void *user_ctx, cwist_http_request *req,
+                                        cwist_http_response *res) {
+    (void)user_ctx;
+    if (strcmp(req->path->data, "/events") != 0) {
+        cwist_sstring_assign(res->body, "ok");
+        return;
+    }
+    cwist_sse_stream_t *stream = cwist_sse_stream_open(req);
+    assert(stream != NULL);
+    cwist_sse_stream_close(stream);
+}
+
+/* SSE response headers over the peer's SETTINGS_MAX_HEADER_LIST_SIZE reset only
+ * the SSE stream; another stream on the connection still completes. */
+static void test_http2_sse_peer_max_header_list_size(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* SETTINGS_MAX_HEADER_LIST_SIZE (0x0006) = 200: less than the SSE headers. */
+    static const unsigned char settings[] = {0x00, 0x06, 0x00, 0x00, 0x00, 0xc8};
+    /* Stream 1: GET /events */
+    static const unsigned char req_sse[] = {0x82, 0x87, 0x04, 0x07, '/',  'e',  'v',
+                                            'e',  'n',  't',  's',  0x01, 0x01, 'h'};
+    /* Stream 3: GET / */
+    static const unsigned char req_small[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = h2_sse_header_limit_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, settings, sizeof(settings));
+    test_http2_write_frame(client, 0x1, 0x5, 1, req_sse, sizeof(req_sse));
+
+    /* Request stream 3 only after the reset, so the connection must outlive it. */
+    bool stream1_reset = false, stream3_end = false;
+    for (int i = 0; i < 64 && !stream3_end; i++) {
+        unsigned char fh[9];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t sid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                       ((uint32_t)fh[7] << 8) | fh[8];
+        unsigned char payload[4096];
+        assert(flen <= sizeof(payload));
+        if (flen) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7); /* must not GOAWAY the whole connection */
+        if (sid == 1) {
+            assert(!stream1_reset && fh[3] == 0x3 && flen == 4);
+            assert(payload[0] == 0 && payload[1] == 0 && payload[2] == 0 &&
+                   payload[3] == 0x2); /* INTERNAL_ERROR */
+            stream1_reset = true;
+            test_http2_write_frame(client, 0x1, 0x5, 3, req_small, sizeof(req_small));
+        } else if (sid == 3 && fh[3] == 0x0 && flen > 0) {
+            assert(flen == 2 && memcmp(payload, "ok", 2) == 0);
+            stream3_end = (fh[4] & 0x1) != 0;
+        }
+    }
+    assert(stream1_reset && stream3_end);
+
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 SSE peer SETTINGS_MAX_HEADER_LIST_SIZE enforcement.\n");
 }
 
 int main(void) {
@@ -5473,7 +5693,11 @@ int main(void) {
     test_http2_push_does_not_count_against_client_concurrency();
     test_http2_concurrent_settings_header_table_size_frame_limit();
     test_http2_rfc8441_extended_connect();
+#ifdef CWIST_WS
+    test_http2_app_ws_route_no_extended_connect();
+#endif
     test_http2_live_sse();
+    test_http2_sse_peer_max_header_list_size();
     printf("All HTTP/2 tests passed!\n");
     return 0;
 }

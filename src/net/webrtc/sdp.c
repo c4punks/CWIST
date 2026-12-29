@@ -45,8 +45,9 @@ static int sdp_parse_port(const char *line, uint16_t *port) {
  * @param sdp   SDP text (not required to be NUL-terminated).
  * @param len   Length of @p sdp in bytes.
  * @param info  Output structure; zeroed first, then filled from recognized lines.
- * @return 0 on success, -1 if a recognized value is over-limit or required ICE
- *         credentials are missing or empty.
+ * @return 0 on success, -1 if a recognized value is over-limit, required ICE
+ *         credentials are missing or empty, or no data section has a nonzero
+ *         port.
  * @note The last occurrence within one scope wins. Session attributes are
  *       defaults; attributes on the first data section override them.
  */
@@ -94,8 +95,11 @@ int cwist_sdp_parse(const char *sdp, size_t len, cwist_sdp_info *info) {
                 port = port * 10ul + (unsigned long)(*pp - '0');
                 if (port > 65535ul) return -1;
             }
-            if (port == 0) return -1;
-            section->is_data = strcmp(section->media, "application") == 0 &&
+            /* Port zero marks a stopped stream (RFC 3264 section 8.2) or a
+             * bundle-only one (RFC 9143 section 6). Neither can be the section
+             * this agent accepts, since every other one in the BUNDLE group is
+             * rejected, but it still needs its line in the answer. */
+            section->is_data = port != 0 && strcmp(section->media, "application") == 0 &&
                                strcmp(section->proto, "UDP/DTLS/SCTP") == 0 &&
                                strcmp(section->fmt, "webrtc-datachannel") == 0;
         } else if (strncmp(line, "a=group:BUNDLE ", 15) == 0) {

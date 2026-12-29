@@ -101,7 +101,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                       const template_source *source);
 static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context,
                                            const template_scope *scope, int depth,
-                                           const template_source *parent, const char *include_tag);
+                                           const template_source *parent, const char *include_tag,
+                                           bool inherit_blocks);
 
 /** @brief Maximum nesting depth for includes/control structures. */
 #define CWIST_TEMPLATE_MAX_DEPTH 32
@@ -117,6 +118,9 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
 
 /** @brief Separators between the words of a {% ... %} tag. */
 #define TAG_DELIMS " \t\r\n"
+/* Buffer sizes for one tag body, terminator included. */
+#define TEMPLATE_MAX_VARIABLE 256
+#define TEMPLATE_MAX_TAG 512
 
 /**
  * @brief Extract the directory component of a file path into a caller-supplied buffer.
@@ -329,6 +333,59 @@ static bool if_branch_list_push(if_branch_list *list, const char *tag_pos, const
     return true;
 }
 
+/**
+ * @brief Find the delimiter that ends a tag, skipping quoted literals.
+ *
+ * Quotes count only where the tag's grammar reads a literal: filter arguments
+ * of a variable, if/elif expressions, and include/extends paths. A literal has
+ * to close within the longest tag the renderer accepts; otherwise its quote is
+ * plain text, which also keeps the lookahead short.
+ *
+ * @param body  First character after the opening "{{" or "{%".
+ * @param close '}' for a variable, '%' for a control tag.
+ * @return Pointer to the closing delimiter, or NULL when there is none.
+ */
+static const char *find_tag_end(const char *body, char close) {
+    const char delim[] = {close, '}', '\0'};
+    const char *p = body;
+    size_t max_len = TEMPLATE_MAX_VARIABLE;
+    bool escapes = false;
+
+    const char *plain_end = strstr(body, delim);
+    if (!plain_end) return NULL;
+    if (close == '}') {
+        p = memchr(body, '|', (size_t)(plain_end - body));
+        if (!p) return plain_end;
+    } else {
+        max_len = TEMPLATE_MAX_TAG;
+        switch (tag_command(body)) {
+            case TAG_IF:
+            case TAG_ELIF: escapes = true; break;
+            case TAG_INCLUDE:
+            case TAG_EXTENDS:
+                while (isspace((unsigned char)*p)) p++;
+                p += strcspn(p, TAG_DELIMS "%}");
+                while (isspace((unsigned char)*p)) p++;
+                if (*p != '"' && *p != '\'') return plain_end;
+                break;
+            default: return plain_end;
+        }
+    }
+
+    const char *limit = body + strnlen(body, max_len);
+    while (p < limit) {
+        if (p[0] == close && p[1] == '}') return p;
+        if (*p == '"' || *p == '\'') {
+            const char *q = p + 1;
+            while (q < limit && *q != *p) q += (escapes && q[0] == '\\' && q[1]) ? 2 : 1;
+            if (q >= limit) break;
+            p = q;
+        }
+        p++;
+    }
+    return strstr(p, delim);
+}
+
 /** @brief Locate the matching {% endraw %} terminator after {% raw %}. */
 static const char *find_raw_end(const char *start) {
     const char *scan = start;
@@ -347,17 +404,79 @@ static const char *find_raw_end(const char *start) {
     return NULL;
 }
 
+typedef struct {
+    template_tag_kind open_kind;
+    const char *opening;
+    bool seen_else;
+} block_stack_frame;
+
+typedef struct {
+    block_stack_frame inline_buf[16];
+    block_stack_frame *items;
+    size_t count;
+    size_t cap;
+} block_stack;
+
+static void block_stack_init(block_stack *stack) {
+    stack->items = stack->inline_buf;
+    stack->count = 0;
+    stack->cap = sizeof(stack->inline_buf) / sizeof(stack->inline_buf[0]);
+}
+
+static void block_stack_free(block_stack *stack) {
+    if (stack->items && stack->items != stack->inline_buf) cwist_free(stack->items);
+    stack->items = NULL;
+    stack->count = 0;
+    stack->cap = 0;
+}
+
+static bool block_stack_push(block_stack *stack, template_tag_kind open_kind,
+                             const char *opening) {
+    if (stack->count >= stack->cap) {
+        size_t new_cap = stack->cap ? stack->cap * 2 : 16;
+        if (new_cap < stack->cap || new_cap > SIZE_MAX / sizeof(block_stack_frame)) return false;
+        block_stack_frame *grown;
+        if (stack->items == stack->inline_buf) {
+            grown = (block_stack_frame *)cwist_alloc(new_cap * sizeof(block_stack_frame));
+            if (!grown) return false;
+            memcpy(grown, stack->inline_buf, stack->count * sizeof(block_stack_frame));
+        } else {
+            grown = (block_stack_frame *)cwist_realloc(stack->items,
+                                                         new_cap * sizeof(block_stack_frame));
+            if (!grown) return false;
+        }
+        stack->items = grown;
+        stack->cap = new_cap;
+    }
+    stack->items[stack->count].open_kind = open_kind;
+    stack->items[stack->count].opening = opening;
+    stack->items[stack->count].seen_else = false;
+    stack->count++;
+    return true;
+}
+
+static template_tag_kind block_close_for_open(template_tag_kind open_kind) {
+    switch (open_kind) {
+        case TAG_IF: return TAG_ENDIF;
+        case TAG_FOR: return TAG_ENDFOR;
+        case TAG_BLOCK: return TAG_ENDBLOCK;
+        default: return TAG_NONE;
+    }
+}
+
 /** @brief Locate a matching control terminator without reading tags inside comments/variables/raw. */
 static const char *find_block_end(const char *start, const char *opening,
                                   template_tag_kind open_kind, if_branch_list *branches,
                                   const template_source *source) {
-    const template_tag_kind close_kind =
-        open_kind == TAG_IF ? TAG_ENDIF : (open_kind == TAG_FOR ? TAG_ENDFOR : TAG_ENDBLOCK);
-    int nested = 0;
-    int if_depth = 0;
-    bool seen_else = false;
+    block_stack stack;
+    block_stack_init(&stack);
+    /* Initial push always fits inside stack.inline_buf. */
+    (void)block_stack_push(&stack, open_kind, opening);
     const char *scan = start;
     const char *end;
+    const char *err_pos = opening;
+    cwist_template_error_code_t err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+
     while (*scan) {
         if (scan[0] != '{') {
             scan++;
@@ -370,62 +489,65 @@ static const char *find_block_end(const char *start, const char *opening,
                 scan = end + 2;
                 break;
             case '{':
-                end = strstr(scan + 2, "}}");
+                end = find_tag_end(scan + 2, '}');
                 if (!end) goto unclosed_tag;
                 scan = end + 2;
                 break;
             case '%': {
-                end = strstr(scan + 2, "%}");
+                end = find_tag_end(scan + 2, '%');
                 if (!end) goto unclosed_tag;
                 template_tag_kind kind = tag_command(scan + 2);
                 if (kind == TAG_NONE) {
-                    template_report_error(source, scan, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
-                    return NULL;
+                    err_pos = scan;
+                    err_code = CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT;
+                    goto fail;
                 }
                 if (kind == TAG_RAW) {
                     const char *raw_end = find_raw_end(end + 2);
                     if (!raw_end) {
-                        template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                        return NULL;
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                        goto fail;
                     }
                     scan = strstr(raw_end, "%}") + 2;
                     break;
                 }
                 if (kind == TAG_ENDRAW) {
-                    template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                    return NULL;
+                    err_pos = scan;
+                    err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                    goto fail;
                 }
-                if (kind == open_kind) {
-                    nested++;
-                } else if (kind == close_kind) {
-                    if (nested == 0) return scan;
-                    nested--;
-                } else if (open_kind == TAG_IF) {
-                    if ((kind == TAG_ELIF || kind == TAG_ELSE) && nested == 0) {
-                        if (!branches || seen_else) {
-                            template_report_error(source, scan,
-                                                  CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                            return NULL;
-                        }
-                        if (kind == TAG_ELSE) seen_else = true;
-                        if (!if_branch_list_push(branches, scan, end, kind == TAG_ELSE)) {
-                            template_report_error(source, scan, CWIST_TEMPLATE_ERROR_NO_MEMORY);
-                            return NULL;
-                        }
+                block_stack_frame *top = &stack.items[stack.count - 1];
+                if (kind == TAG_IF || kind == TAG_FOR || kind == TAG_BLOCK) {
+                    if (!block_stack_push(&stack, kind, scan)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_NO_MEMORY;
+                        goto fail;
                     }
-                } else {
-                    if (kind == TAG_IF) {
-                        if_depth++;
-                    } else if (kind == TAG_ENDIF) {
-                        if (if_depth == 0) {
-                            template_report_error(source, scan,
-                                                  CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                            return NULL;
-                        }
-                        if_depth--;
-                    } else if ((kind == TAG_ELIF || kind == TAG_ELSE) && if_depth == 0) {
-                        template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-                        return NULL;
+                } else if (kind == TAG_ENDIF || kind == TAG_ENDFOR || kind == TAG_ENDBLOCK) {
+                    if (kind != block_close_for_open(top->open_kind)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                        goto fail;
+                    }
+                    stack.count--;
+                    if (stack.count == 0) {
+                        block_stack_free(&stack);
+                        return scan;
+                    }
+                } else if (kind == TAG_ELIF || kind == TAG_ELSE) {
+                    if (top->open_kind != TAG_IF || top->seen_else ||
+                        (stack.count == 1 && !branches)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+                        goto fail;
+                    }
+                    if (kind == TAG_ELSE) top->seen_else = true;
+                    if (stack.count == 1 &&
+                        !if_branch_list_push(branches, scan, end, kind == TAG_ELSE)) {
+                        err_pos = scan;
+                        err_code = CWIST_TEMPLATE_ERROR_NO_MEMORY;
+                        goto fail;
                     }
                 }
                 scan = end + 2;
@@ -436,10 +558,16 @@ static const char *find_block_end(const char *start, const char *opening,
     }
 
 unclosed_block:
-    template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
-    return NULL;
+    err_pos = stack.items[stack.count - 1].opening;
+    err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK;
+    goto fail;
+
 unclosed_tag:
-    template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+    err_pos = scan;
+    err_code = CWIST_TEMPLATE_ERROR_UNCLOSED_TAG;
+fail:
+    block_stack_free(&stack);
+    template_report_error(source, err_pos, err_code);
     return NULL;
 }
 
@@ -610,7 +738,6 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
 
     bool autoescape = default_autoescape;
     bool escaped = false;
-    bool first = true;
     char *cursor = filters;
     char *filter;
     while ((filter = next_filter(&cursor)) != NULL) {
@@ -619,8 +746,10 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
         if (strcmp(filter, "safe") == 0 || strcmp(filter, "raw") == 0) {
             autoescape = false;
         } else if (default_argument(filter, &arg, &arg_len)) {
-            /* Applies to a missing variable as well as an empty one (#985). */
-            if (!have || !current->data || !current->data[0]) {
+            /* Applies to a missing variable as well as an empty one (#985). An
+             * array or object with members has no text but is neither (#1979). */
+            bool has_members = !have && cJSON_GetArraySize(node) > 0;
+            if (!has_members && (!have || !current->data || !current->data[0])) {
                 cwist_sstring_destroy(current);
                 current = cwist_sstring_create();
                 if (!current) goto oom;
@@ -631,9 +760,9 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
                 have = true;
                 escaped = false;
             }
-        } else if (first && (strcmp(filter, "length") == 0 || strcmp(filter, "len") == 0) &&
-                   (cJSON_IsArray(node) || cJSON_IsObject(node) || !have)) {
-            /* Item count for arrays and objects, 0 for a missing value (#986). */
+        } else if (!have && (strcmp(filter, "length") == 0 || strcmp(filter, "len") == 0)) {
+            /* Item count for arrays and objects, 0 for a missing value (#986).
+             * No earlier filter has produced text, so node is still the value. */
             char length[64];
             snprintf(length, sizeof(length), "%d", node ? cJSON_GetArraySize(node) : 0);
             cwist_sstring_destroy(current);
@@ -656,7 +785,6 @@ static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, c
              * on markup, and escaping it again would print "&amp;lt;". */
             if (strcmp(filter, "escape") == 0 || strcmp(filter, "e") == 0) escaped = true;
         }
-        first = false;
     }
     if (!have) {
         cwist_sstring_destroy(current);
@@ -1207,7 +1335,7 @@ static bool extract_child_blocks_depth(const char *template_str, const template_
             continue;
         }
         if (p[1] == '{') {
-            const char *end = strstr(p + 2, "}}");
+            const char *end = find_tag_end(p + 2, '}');
             if (!end) {
                 template_report_error(source, p, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                 goto fail;
@@ -1217,12 +1345,12 @@ static bool extract_child_blocks_depth(const char *template_str, const template_
         }
         if (p[1] == '%') {
             const char *opening = p;
-            const char *tag_end = strstr(p + 2, "%}");
+            const char *tag_end = find_tag_end(p + 2, '%');
             if (!tag_end) {
                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                 goto fail;
             }
-            char tag[512] = {0};
+            char tag[TEMPLATE_MAX_TAG] = {0};
             size_t tag_len = (size_t)(tag_end - (p + 2));
             if (tag_len >= sizeof(tag)) {
                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1413,9 +1541,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
         const char *scan = p;
         while (isspace((unsigned char)*scan)) scan++;
         if (scan[0] == '{' && scan[1] == '%') {
-            const char *tag_end = strstr(scan + 2, "%}");
+            const char *tag_end = find_tag_end(scan + 2, '%');
             if (tag_end) {
-                char first_tag[512] = {0};
+                char first_tag[TEMPLATE_MAX_TAG] = {0};
                 size_t ftlen = (size_t)(tag_end - (scan + 2));
                 if (ftlen >= sizeof(first_tag)) {
                     template_report_error(source, scan, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1470,7 +1598,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         if (inherited_tail) inherited_tail->next = child_blocks;
 
                         cwist_sstring *res = render_file_internal(resolved, context, scope,
-                                                                  depth + 1, &parent_source, scan);
+                                                                  depth + 1, &parent_source, scan,
+                                                                  true);
                         cwist_free(resolved);
                         if (inherited_tail) inherited_tail->next = NULL;
                         free_block_list(child_blocks);
@@ -1510,13 +1639,13 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     goto fail;
                 p += 2;
                 const char *var_start = p;
-                while (*p && (p[0] != '}' || p[1] != '}')) p++;
-                if (!*p) {
+                p = find_tag_end(p, '}');
+                if (!p) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                     goto fail;
                 }
 
-                char var_buf[256] = {0};
+                char var_buf[TEMPLATE_MAX_VARIABLE] = {0};
                 size_t var_len = (size_t)(p - var_start);
                 if (var_len >= sizeof(var_buf)) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1657,13 +1786,13 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     goto fail;
                 p += 2;
                 const char *tag_start = p;
-                while (*p && (p[0] != '%' || p[1] != '}')) p++;
-                if (!*p) {
+                p = find_tag_end(p, '%');
+                if (!p) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                     goto fail;
                 }
 
-                char tag[512] = {0};
+                char tag[TEMPLATE_MAX_TAG] = {0};
                 size_t tag_len = (size_t)(p - tag_start);
                 if (tag_len >= sizeof(tag)) {
                     template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1713,7 +1842,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 }
                                 const char *et_start = branches.items[bi].tag_pos + 2;
                                 size_t et_len = (size_t)(branches.items[bi].tag_end - et_start);
-                                char elif_buf[512] = {0};
+                                char elif_buf[TEMPLATE_MAX_TAG] = {0};
                                 if (et_len >= sizeof(elif_buf)) {
                                     const char *err_pos = branches.items[bi].tag_pos;
                                     if_branch_list_free(&branches);
@@ -1864,7 +1993,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                             goto fail;
                         }
                         cwist_sstring *included = render_file_internal(resolved, context, scope,
-                                                                       depth + 1, source, opening);
+                                                                       depth + 1, source, opening,
+                                                                       false);
                         cwist_free(resolved);
                         if (!included) goto fail;
                         bool appended = template_append_len(
@@ -2371,7 +2501,8 @@ static TEMPLATE_NOINLINE FILE *open_confined(const char *root, const char *path,
 
 static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context,
                                            const template_scope *scope, int depth,
-                                           const template_source *parent, const char *include_tag) {
+                                           const template_source *parent, const char *include_tag,
+                                           bool inherit_blocks) {
     if (!file_path || depth > CWIST_TEMPLATE_MAX_DEPTH) {
         template_report_error(parent, include_tag,
                               file_path ? CWIST_TEMPLATE_ERROR_DEPTH
@@ -2422,7 +2553,7 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
         .base_dir = dir_buf,
         .include_root = parent->include_root,
         .error = parent->error,
-        .blocks = parent->blocks,
+        .blocks = inherit_blocks ? parent->blocks : NULL,
         .extends_allowed = true,
         .budget = parent->budget,
         .expected_end = TAG_NONE,
@@ -2463,7 +2594,7 @@ cwist_sstring *cwist_template_render_file_ex(const char *file_path, const cJSON 
         .expected_end = TAG_NONE,
         .allow_else = false,
     };
-    return render_file_internal(file_path, context, NULL, 0, &source, NULL);
+    return render_file_internal(file_path, context, NULL, 0, &source, NULL, false);
 }
 
 cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJSON *context,
@@ -2507,6 +2638,6 @@ cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJ
         .expected_end = TAG_NONE,
         .allow_else = false,
     };
-    return render_file_internal(file_path, context, NULL, 0, &source, NULL);
+    return render_file_internal(file_path, context, NULL, 0, &source, NULL, false);
 #endif
 }

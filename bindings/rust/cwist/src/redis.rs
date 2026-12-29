@@ -1,6 +1,6 @@
 //! Redis client: a single connection, a connection pool and Pub/Sub.
 
-use crate::support::{bytes, cstr, opt_cstr, opt_ptr, Borrowed, CBuf};
+use crate::support::{bytes, cstr, opt_cstr, opt_ptr, timeout_ms, Borrowed, CBuf};
 use crate::Error;
 use cwist_sys as sys;
 use std::ffi::{c_void, CStr};
@@ -135,9 +135,10 @@ impl Redis {
         self.raw.as_ptr()
     }
 
-    /// Sets the send and receive timeout (default 30 s).
+    /// Sets the send and receive timeout, rounded up to a whole millisecond
+    /// (default 30 s).
     pub fn set_timeout(&mut self, timeout: Duration) -> Result<(), Error> {
-        let ms = c_int::try_from(timeout.as_millis()).unwrap_or(c_int::MAX);
+        let ms = timeout_ms(timeout, c_int::MAX);
         // SAFETY: the connection is live and exclusively borrowed (as in
         // every method below).
         crate::support::rc(
@@ -649,7 +650,7 @@ impl RedisPool {
     /// arrays). A zero timeout is rejected.
     pub fn command_reply(&self, args: &[&[u8]], timeout: Duration) -> Result<RedisReply, Error> {
         let argv = Argv::new(args)?;
-        let timeout = c_uint::try_from(timeout.as_millis()).unwrap_or(c_uint::MAX);
+        let timeout = timeout_ms(timeout, c_uint::MAX);
         let mut reply = ptr::null_mut();
         // SAFETY: as in command_argv; `reply` receives a tree this call
         // owns.

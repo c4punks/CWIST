@@ -757,8 +757,231 @@ static void test_nested_block_super_and_extends_hardening(void) {
     assert(rmdir(dir) == 0);
 }
 
+/* A delimiter inside a quoted literal is text, not the end of the tag. */
+static void test_quoted_tag_delimiters(void) {
+    cJSON *ctx = cJSON_Parse("{\"open\":\"%}\",\"it's\":\"key\",\"n\":1}");
+    assert(ctx != NULL);
+    const struct {
+        const char *text;
+        const char *want;
+    } cases[] = {
+        {"[{{ missing|default(\"a}}b\") }}]", "[a}}b]"},
+        {"[{{ missing|default('a}}b')|upper }}]", "[A}}B]"},
+        {"{% if open == \"%}\" %}yes{% else %}no{% endif %}", "yes"},
+        {"{% if n == 2 %}a{% elif open == '%}' %}b{% else %}c{% endif %}", "b"},
+        {"{% if open == \"\\\"%}\" %}yes{% else %}no{% endif %}", "no"},
+        /* The same literals inside a block body that is scanned, not rendered. */
+        {"{% if n %}{{ missing|default(\"}}{% endif %}\") }}{% endif %}.", "}}{% endif %}."},
+        {"{% if n == 2 %}{% if open == '%}{% endif %}' %}x{% endif %}{% endif %}.", "."},
+        {"{% block b %}{{ missing|default(\"}}{% endblock %}\") }}{% endblock %}.",
+         "}}{% endblock %}."},
+        /* A quote that does not start a literal still leaves the tag alone. */
+        {"{{ it's }} and {{ it's }}", "key and key"},
+        {"{{ n }}'{{ n }}'", "1'1'"},
+        /* Quotes count only where the tag's own grammar reads a literal. */
+        {"{% if not\"!\" %}N{% else %}Y{% endif %}<a title=\"x\">", "Y<a title=\"x\">"},
+        {"{% if not\"%}\" %}N{% else %}Y{% endif %}", "Y"},
+        {"<p>{{ item.\"name }}</p><a href=\"/x\">go</a>", "<p></p><a href=\"/x\">go</a>"},
+        {"{% if n == 2 %}{% include \"dir\\\" %}{% endif %}<a title=\"x\">{% if n %}y{% endif %}",
+         "<a title=\"x\">y"},
+        {"{% if n == 2 %}{% include \"a%}b\" %}{% endif %}.", "."},
+        {"{% if n == 2 %}{% include%} \"x%}{%endif%}\"{% if n %}y{% endif %}", "\"y"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_template_error_t error;
+        cwist_sstring *out = cwist_template_render_ex(cases[i].text, ctx, &error);
+        if (!out || strcmp(out->data, cases[i].want) != 0) {
+            fprintf(stderr, "case %zu: %s\n  want: %s\n  got:  %s (error %d)\n", i, cases[i].text,
+                    cases[i].want, out ? out->data : "(null)", (int)error.code);
+        }
+        assert(out != NULL && strcmp(out->data, cases[i].want) == 0);
+        cwist_sstring_destroy(out);
+    }
+
+    /* An unterminated literal does not hide the end of its own tag. */
+    cwist_template_error_t error;
+    assert(cwist_template_render_ex("{% if open == \"x %}yes{% endif %}", ctx, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT, 0, "", "if");
+
+    /* Unterminated literals must not rescan the rest of the template per tag:
+     * quadratic work on this input takes minutes. */
+    static const char tag[] = "{% if \\\" %}{% endif %}";
+    const size_t copies = 200000;
+    char *big = malloc(copies * (sizeof(tag) - 1) + 64);
+    assert(big != NULL);
+    char *w = big + sprintf(big, "{%% if n == 2 %%}");
+    for (size_t i = 0; i < copies; i++, w += sizeof(tag) - 1) memcpy(w, tag, sizeof(tag) - 1);
+    strcpy(w, "{% endif %}.");
+    cwist_sstring *out = cwist_template_render_ex(big, ctx, &error);
+    assert(out != NULL && strcmp(out->data, ".") == 0);
+    cwist_sstring_destroy(out);
+    free(big);
+    cJSON_Delete(ctx);
+}
+
+/* #1979: an array or object with members is not an empty value, and a filter
+ * that leaves it alone does not hide it from length. */
+static void test_default_on_containers(void) {
+    static const char json[] = "{\"items\":[1,2,3],\"user\":{\"name\":\"a\"},\"none\":[],"
+                               "\"blank\":{},\"nil\":null,\"zero\":0,\"empty\":\"\"}";
+    expect_render("[{{ items|default(\"x\") }}]", json, "[]");
+    expect_render("[{{ user|default(\"x\") }}]", json, "[]");
+    expect_render("{{ items|default(\"none\")|length }}", json, "3");
+    expect_render("{{ user|default(\"none\")|length }}", json, "1");
+    expect_render("{{ items|safe|length }}", json, "3");
+    expect_render("{{ items|length|default(\"x\") }}", json, "3");
+
+    /* Empty, null and missing values still take the fallback. */
+    expect_render("{{ none|default(\"x\") }}", json, "x");
+    expect_render("{{ blank|default(\"x\") }}", json, "x");
+    expect_render("{{ nil|default(\"x\") }}", json, "x");
+    expect_render("{{ empty|default(\"x\") }}", json, "x");
+    expect_render("{{ missing|default(\"x\") }}", json, "x");
+    expect_render("{{ none|default(\"four\")|length }}", json, "4");
+    expect_render("{{ missing|length }}{{ none|length }}", json, "00");
+    expect_render("{{ zero|default(\"x\") }}", json, "0");
+}
+
+static void test_block_nesting_validation(void) {
+    cJSON *ctx = cJSON_Parse("{\"name\":\"world\",\"absent\":false,\"items\":[1],\"empty\":[]}");
+    assert(ctx != NULL);
+
+    /* Unclosed, mismatched, or invalid inner blocks inside skipped branches
+     * or empty loops must fail instead of misbinding outer terminators. */
+    const char *bad_cases[] = {
+        "{% if absent %}{% for x in items %}a{% endif %}",
+        "{% if absent %}{% block body %}a{% endif %}",
+        "{% if absent %}{% for x in items %}{% else %}fallback{% endif %}",
+        "{% if absent %}{% block body %}{% else %}fallback{% endif %}",
+        "{% if absent %}{% if name %}a{% else %}b{% else %}c{% endif %}{% endif %}",
+        "{% if absent %}{% if name %}a{% else %}b{% elif name %}c{% endif %}{% endif %}",
+        "{% if name %}taken{% elif absent %}{% for x in items %}{% endif %}",
+        "{% if name %}taken{% else %}{% for x in items %}bad{% endif %}",
+        "{% for x in empty %}{% if name %}a{% endfor %}",
+        "{% for x in empty %}{% block body %}a{% endfor %}",
+        "{% for x in empty %}{% if name %}a{% else %}b{% elif name %}c{% endif %}{% endfor %}",
+    };
+    cwist_template_error_t error;
+    for (size_t i = 0; i < sizeof(bad_cases) / sizeof(bad_cases[0]); i++) {
+        assert(cwist_template_render_ex(bad_cases[i], ctx, &error) == NULL);
+        assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    }
+
+    /* Overridden base blocks and unused child blocks still validate nesting. */
+    char dir[] = "/tmp/cwist-tmpl-nest-XXXXXX";
+    assert(mkdtemp(dir) != NULL);
+    char base_path[PATH_MAX], child_path[PATH_MAX];
+    join_path(base_path, sizeof(base_path), dir, "base.html");
+    join_path(child_path, sizeof(child_path), dir, "child.html");
+    write_text(base_path, "{% block page %}{% if name %}hi{% endblock %}");
+    write_text(child_path, "{% extends \"base.html\" %}{% block page %}ok{% endblock %}");
+    assert(cwist_template_render_file_ex(child_path, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+
+    write_text(base_path, "{% block page %}base{% endblock %}");
+    write_text(child_path,
+               "{% extends \"base.html\" %}{% block unused %}{% for x in items %}x{% endblock %}");
+    assert(cwist_template_render_file_ex(child_path, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    assert(unlink(child_path) == 0);
+    assert(unlink(base_path) == 0);
+    assert(rmdir(dir) == 0);
+
+    /* Valid cross-nested and raw-wrapped tags in skipped branches succeed. */
+    const struct {
+        const char *text;
+        const char *want;
+    } good_cases[] = {
+        {"{% if absent %}{% for x in items %}{% if x %}1{% else %}2{% endif %}{% endfor %}"
+         "{% else %}ok{% endif %}",
+         "ok"},
+        {"{% for x in empty %}{% if name %}1{% elif name %}2{% else %}3{% endif %}{% endfor %}done",
+         "done"},
+        {"{% if absent %}{% raw %}{% if unclosed %}{% for bad %}{% endraw %}{% endif %}ok", "ok"},
+    };
+    for (size_t i = 0; i < sizeof(good_cases) / sizeof(good_cases[0]); i++) {
+        assert_rendered(cwist_template_render_ex(good_cases[i].text, ctx, &error),
+                        good_cases[i].want);
+        assert_error(&error, CWIST_TEMPLATE_ERROR_NONE, 0, "", NULL);
+    }
+
+    /* Deeply nested mixed blocks (> inline stack capacity) grow cleanly and still catch errors. */
+    char deep[4096] = "{% if absent %}";
+    for (int i = 0; i < 20; i++) {
+        strcat(deep, (i % 3 == 0) ? "{% if name %}" : (i % 3 == 1) ? "{% for x in items %}"
+                                                                    : "{% block b %}");
+    }
+    for (int i = 19; i >= 0; i--) {
+        strcat(deep, (i % 3 == 0) ? "{% endif %}" : (i % 3 == 1) ? "{% endfor %}"
+                                                                 : "{% endblock %}");
+    }
+    strcat(deep, "{% endif %}ok");
+    assert_rendered(cwist_template_render_ex(deep, ctx, &error), "ok");
+
+    /* Truncating one inner closing tag makes deep nesting fail cleanly. */
+    char deep_bad[4096] = "{% if absent %}";
+    for (int i = 0; i < 20; i++) strcat(deep_bad, "{% if name %}");
+    for (int i = 0; i < 19; i++) strcat(deep_bad, "{% endif %}");
+    assert(cwist_template_render_ex(deep_bad, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+
+#ifdef CWIST_TEST_WRAP
+    /* OOM at any allocation point returns NO_MEMORY without leaking. */
+    for (int alloc_n = 1; alloc_n <= 6; alloc_n++) {
+        fail_alloc = alloc_n;
+        cwist_sstring *oom = cwist_template_render_ex(deep, ctx, &error);
+        fail_alloc = 0;
+        if (oom) {
+            cwist_sstring_destroy(oom);
+        } else {
+            assert(error.code == CWIST_TEMPLATE_ERROR_NO_MEMORY);
+        }
+    }
+#endif
+
+    cJSON_Delete(ctx);
+}
+
+static void test_include_does_not_leak_blocks(void) {
+    char template_dir[] = "/tmp/cwist-tmpl-inc-blk-XXXXXX";
+    char *dir = mkdtemp(template_dir);
+    assert(dir != NULL);
+
+    char base[PATH_MAX], page[PATH_MAX], card[PATH_MAX];
+    char widget_base[PATH_MAX], widget[PATH_MAX];
+    join_path(base, sizeof(base), dir, "base.html");
+    join_path(page, sizeof(page), dir, "page.html");
+    join_path(card, sizeof(card), dir, "card.html");
+    join_path(widget_base, sizeof(widget_base), dir, "widget_base.html");
+    join_path(widget, sizeof(widget), dir, "widget.html");
+
+    /* Case 1: included file defines a block with the same name as the caller's
+     * active override; must render card's own block without depth recursion. */
+    write_text(card, "[{% block content %}card{% endblock %}]");
+    write_text(base, "<{% block title %}base{% endblock %}>{% block content %}empty{% endblock %}"
+                     "{% include \"widget.html\" %}");
+    write_text(widget_base, "({% block title %}wb{% endblock %})");
+    write_text(widget, "{% extends \"widget_base.html\" %}{% block title %}widget{% endblock %}");
+    write_text(page, "{% extends \"base.html\" %}"
+                     "{% block title %}page{% endblock %}"
+                     "{% block content %}{% include \"card.html\" %}{% endblock %}");
+
+    cwist_template_error_t error;
+    cwist_sstring *out = cwist_template_render_file_ex(page, NULL, &error);
+    assert_rendered(out, "<page>[card](widget)");
+    assert(error.code == CWIST_TEMPLATE_ERROR_NONE);
+
+    assert(unlink(base) == 0);
+    assert(unlink(page) == 0);
+    assert(unlink(card) == 0);
+    assert(unlink(widget_base) == 0);
+    assert(unlink(widget) == 0);
+    assert(rmdir(dir) == 0);
+}
+
 int main(void) {
     test_loop_variable_shadows_context();
+    test_default_on_containers();
     test_tag_whitespace();
     cJSON *context = cJSON_CreateObject();
     assert(context != NULL);
@@ -923,6 +1146,9 @@ int main(void) {
     test_block_super();
     test_nested_block_super_and_extends_hardening();
     test_raw_block();
+    test_quoted_tag_delimiters();
+    test_block_nesting_validation();
+    test_include_does_not_leak_blocks();
     puts("test_template: all passed");
     return 0;
 }

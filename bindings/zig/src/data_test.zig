@@ -339,6 +339,15 @@ const Counter = struct {
     }
 };
 
+test "a short job ID buffer is refused before the queue is used" {
+    // No queue is behind this handle, so reaching C would crash.
+    const queue: data.JobQueue = .{ .raw = @ptrFromInt(0x1000) };
+    var short: [data.JobQueue.min_id_len - 1]u8 = undefined;
+    try testing.expectError(error.BufferTooSmall, queue.enqueueDelayed(null, "job", 0, short[0..0]));
+    try testing.expectError(error.BufferTooSmall, queue.enqueueDelayed(null, "job", 0, short[0..2]));
+    try testing.expectError(error.BufferTooSmall, queue.enqueueDelayed(null, "job", 0, &short));
+}
+
 test "the scheduler runs, delays and cancels jobs" {
     var counter: Counter = .{};
     {

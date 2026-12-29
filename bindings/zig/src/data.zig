@@ -1177,6 +1177,10 @@ pub const Nats = struct {
 pub const JobQueue = struct {
     raw: *c.cwist_job_queue_t,
 
+    /// Smallest `out_id` buffer `enqueueDelayed` takes: every job ID of
+    /// either backend fits with its NUL terminator.
+    pub const min_id_len = 64;
+
     pub const Options = struct {
         name: [:0]const u8,
         /// Worker identity in the consumer group; null picks a unique one.
@@ -1250,7 +1254,8 @@ pub const JobQueue = struct {
 
     /// Persists a job scheduled to become claimable after `delay_ms`.
     /// When `out_id` is provided, writes the scheduled job identifier into
-    /// it and returns the NUL-trimmed slice.
+    /// it and returns the NUL-trimmed slice. `error.BufferTooSmall` when it
+    /// is shorter than `min_id_len`; no job is stored then.
     pub fn enqueueDelayed(
         self: JobQueue,
         kind: ?[:0]const u8,
@@ -1258,11 +1263,13 @@ pub const JobQueue = struct {
         delay_ms: u64,
         out_id: ?[]u8,
     ) Error!?[]const u8 {
+        // C stores the job first and then cuts the ID to the buffer.
+        if (out_id) |buf| {
+            if (buf.len < min_id_len) return error.BufferTooSmall;
+            buf[0] = 0;
+        }
         const id_ptr: [*c]u8 = if (out_id) |buf| buf.ptr else null;
         const id_cap: usize = if (out_id) |buf| buf.len else 0;
-        if (out_id) |buf| {
-            if (buf.len > 0) buf[0] = 0;
-        }
         if (!consume(c.cwist_job_queue_enqueue_delayed(
             self.raw,
             try zOpt(kind),
@@ -1276,8 +1283,10 @@ pub const JobQueue = struct {
         return null;
     }
 
-    /// Refreshes the visibility lease of an in-flight claimed job by
-    /// `extra_ms` milliseconds.
+    /// Refreshes the visibility lease of an in-flight claimed job: the
+    /// queue's visibility timeout starts again from now. `extra_ms` is only
+    /// a hint that both backends ignore, so it does not make the lease
+    /// longer. Call this again before the visibility timeout runs out.
     pub fn extendLease(self: JobQueue, job: Job, extra_ms: u64) Error!void {
         if (!consume(c.cwist_job_queue_extend_lease(self.raw, job.raw, extra_ms))) return error.Rejected;
     }

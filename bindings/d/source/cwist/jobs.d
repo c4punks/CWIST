@@ -300,7 +300,10 @@ struct JobQueue
         return cstr(idBuf.ptr).idup;
     }
 
-    /// Refreshes the visibility lease of an in-flight claimed job by `extraMs` milliseconds.
+    /// Refreshes the visibility lease of an in-flight claimed job: the queue's
+    /// visibility timeout starts again from now. `extraMs` is only a hint that
+    /// both Redis and NATS backends ignore, so it does not make the lease
+    /// longer. Call this again before the visibility timeout runs out.
     void extendLease(ref Job job, ulong extraMs) @trusted
     {
         check(cwist_job_queue_extend_lease(live(), job.live(), extraMs), "cannot extend job lease");

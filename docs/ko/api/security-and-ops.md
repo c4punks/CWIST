@@ -110,7 +110,7 @@ int cwist_config_get_int(cwist_config *cfg, const char *key, int default_val);
 bool cwist_config_get_bool(cwist_config *cfg, const char *key, bool default_val);
 void cwist_config_set(cwist_config *cfg, const char *key, const char *value);
 ```
-`cwist_config_load_file()`은 `.env` 형식(`KEY=value`, 선택적 선행 `export `, 이스케이프 해석 없는 따옴표 값, 값 시작 또는 공백 뒤 `#` 주석)을 파싱합니다. 파일을 열 수 없으면 아무 항목도 적재하지 않고 넘어갑니다.
+`cwist_config_load_file()`은 `.env` 형식(`KEY=value`, 선택적 선행 `export `, 이스케이프 해석 없는 따옴표 값, 값 시작 또는 공백 뒤 `#` 주석)을 파싱합니다. 파일 맨 앞의 UTF-8 바이트 순서 표식(BOM)은 무시합니다. 파일을 열 수 없으면 아무 항목도 적재하지 않고 넘어갑니다.
 
 ## Big Dumb Reply (BDR) 응답 캐시
 
@@ -218,7 +218,7 @@ void cwist_app_enable_openapi(cwist_app *app, const char *json_path,
 void cwist_openapi_annotate(cwist_app *app, const char *method, const char *path,
                             const char *summary, const char *tags);
 ```
-`cwist_app_enable_openapi()`는 `GET json_path`(기본 `"/openapi.json"`) 라우트를 등록해 실행 시점 라우트 테이블로부터 OpenAPI 3.1 문서를 생성합니다(`:id` 세그먼트를 `{id}` 경로 파라미터로 변환). 같은 `app`에 대한 두 번째 호출은 무시됩니다. `cwist_openapi_annotate()`는 OpenAPI 활성화 이후 특정 연산에 `summary`와 쉼표 구분 `tags`를 연결합니다.
+`cwist_app_enable_openapi()`는 `GET json_path`(기본 `"/openapi.json"`) 라우트를 등록해 실행 시점 라우트 테이블로부터 OpenAPI 3.1 문서를 생성합니다(`:id` 세그먼트를 `{id}` 경로 파라미터로 변환). `/users/:id`와 `/users/:uid`처럼 파라미터 이름만 다른 라우트는 하나의 path item과 그 파라미터 이름을 공유합니다. 같은 `app`에 대한 두 번째 호출은 무시됩니다. `cwist_openapi_annotate()`는 OpenAPI 활성화 이후 특정 연산에 `summary`와 쉼표 구분 `tags`를 연결합니다.
 
 ## 시퀀스 분할 및 인증 봉투
 

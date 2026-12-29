@@ -62,7 +62,7 @@
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `30000` | HTTPS 연결을 닫기까지의 유휴 시간. |
 | `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTPS 응답 하나를 전부 쓰는 데 허용하는 총 시간. 30초 동안 진행이 없거나 애플리케이션 또는 풀이 종료 중일 때도 쓰기를 중단합니다. |
 | `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`~`2048` | `256` | 프로세스별 HTTPS 워커 풀의 상한. 풀은 HTTP 스레드 수로 시작하고, 큐에서 기다리는 연결이 유휴 스레드보다 많아지면 스레드를 하나 더 시작합니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. 이 풀은 TLS 연결과 평문 HTTP/2(h2c) 연결을 처리합니다. |
-| `CWIST_HTTPS_PARK` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 유휴 TLS 연결과 h2c 연결이 풀 스레드를 붙잡지 않도록 리액터에 park합니다. |
+| `CWIST_HTTPS_PARK` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 유휴 TLS 연결과 h2c 연결이 풀 스레드를 붙잡지 않도록 리액터에 park합니다. HTTP/2 연결은 프레임, 헤더 블록, 요청 본문의 나머지를 기다리는 동안에도 park하고, SSE 스트림(`cwist_sse_stream_open()`)의 이벤트 사이에도 park합니다. 스레드가 필요한 다른 스트림이 열려 있으면 스레드를 계속 사용합니다. park된 연결은 타임아웃이 끝난 것을 최대 대기 시간의 1/16에 0.2초를 더한 만큼 늦게 알아차리며, 그 뒤에 비어 있는 풀 스레드가 필요합니다. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 수립이 끝난 HTTP/1.1 TLS 연결을 C1M 리액터에서 처리합니다. HTTP/2는 HTTPS 풀에 그대로 남으며, 끄면 HTTP/1.1도 풀로 돌아갑니다. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`~`16` | CPU 코어 수, `4`~`16` 범위로 제한 | 핸드셰이크 샤드 수. 연결 버스트 튜닝용입니다. |
 | `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | 밀리초, 0보다 큼 | `90000`(스톨 예산의 두 배) | 디스패치 시점부터 재는 TLS 핸드셰이크 총 예산. 클라이언트가 계속 진행하는 동안에는 스톨별 데드라인을 갱신할 수 있지만 이 상한을 넘지는 못합니다. 그래서 스톨 윈도마다 1바이트씩만 흘려보내는 상대가 연결을 끝없이 붙잡아 둘 수 없습니다. |
@@ -72,17 +72,18 @@
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTP/2 연결을 닫기까지의 유휴 시간. 진행을 만들어 내는 프레임만 이 시간을 초기화합니다. PING, SETTINGS, PRIORITY, 빈 DATA, 알 수 없는 프레임은 초기화하지 않고, 열린 스트림이 없을 때의 WINDOW_UPDATE도 마찬가지입니다. |
-| `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | 밀리초, 0보다 큼 | `60000` | 요청 스트림이 본문의 다음 부분을 기다릴 수 있는 시간이며, 헤더 블록이 다음 CONTINUATION 프레임을 기다리는 시간에도 적용됩니다. 넘기면 CANCEL로 스트림을 리셋하고, 헤더 블록이 멈춘 경우에는 연결을 닫습니다. HTTP/1의 본문 유휴 타임아웃에 대응하는 HTTP/2 설정입니다. |
-| `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | 바이트, 0보다 큼 | `33554432` (32 MiB) | HTTP/2 연결 하나가 자기 스트림들의 요청 본문으로 한꺼번에 버퍼에 담아 둘 수 있는 바이트 수. 한도에 들어가지 않는 업로드는 같은 연결의 다른 요청이 끝날 때까지 스트림 윈도가 닫힌 채 기다립니다. 그래도 한도를 넘는 DATA가 오면 그 스트림을 REFUSED_STREAM으로 리셋하며, 클라이언트는 재시도할 수 있습니다. 윈도를 지키는 클라이언트라면 이 값이 약 17 MiB보다 작을 때만 겪습니다. `content-length`가 이 한도나 본문 한도 10 MiB를 넘으면 본문을 받기 전에 거부합니다. 스트림이 끝나면 해당 바이트를 반환합니다. |
-| `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | 밀리초, 0 이상 | `2000` | GOAWAY를 보낸 뒤 연결을 닫기까지의 시간. 이 시간 덕분에 클라이언트는 이미 시작한 스트림을 끝낼 수 있고, GOAWAY와 엇갈려 들어온 요청은 깔끔하게 거절됩니다. GOAWAY가 알린 스트림이 이 시간이 끝날 때까지 처리 중이면, 그 스트림이 끝날 때까지 연결을 열어 둡니다. 단, 클라이언트가 `CWIST_HTTP2_STREAM_TIMEOUT_MS` 안에 계속 진행해야 하고, 종료 중에는 유예 시간이 끝난 뒤 최대 `CWIST_DRAIN_TIMEOUT`까지만 기다립니다. |
-| `CWIST_HTTP2_YIELD_US` | tuning | 마이크로초, 0 이상 | `250` | 바쁜 HTTP/2 연결이 자리를 비켜 주기 전까지 스레드를 잡고 있는 시간. 자리를 비키는 시점은 스레드가 필요한 스트림이 없을 때, 즉 열린 스트림이 없거나 열린 스트림이 모두 라우트 핸들러를 기다리고 있을 때입니다. HTTPS 풀이 처리하는 연결(TLS 또는 h2c)은 풀 스레드를 기다리는 연결들 뒤로 다시 큐에 들어가고, 전용 스레드에서 처리하는 연결은 CPU를 양보합니다. `0`이면 이 동작을 끕니다. |
+| `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTP/2 연결을 닫기까지의 유휴 시간. 진행을 만들어 내는 프레임만 이 시간을 초기화합니다. PING, SETTINGS, PRIORITY, 빈 DATA, 알 수 없는 프레임은 초기화하지 않고, 열린 스트림이 없을 때의 WINDOW_UPDATE도 마찬가지입니다. SSE 스트림이 열려 있어도 주고받는 데이터가 없으면 연결은 유지되지 않습니다. 이벤트 간격이 더 길어질 수 있는 애플리케이션은 이 시간보다 짧은 간격으로 `cwist_sse_stream_comment()`를 호출해야 합니다. 기본값이라면 240초마다 호출하는 것이 한 예입니다. 아직 다 도착하지 않은 프레임에도 같은 시간이 적용됩니다. 이 시간 안에 프레임의 끝도, 그 프레임의 다음 1 KiB도 도착하지 않으면 연결을 닫습니다. |
+| `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | 밀리초, 0보다 큼 | `60000` | 요청 스트림이 본문의 다음 부분을 기다릴 수 있는 시간이며, 헤더 블록이 다음 CONTINUATION 프레임을 기다리는 시간에도 적용됩니다. 넘기면 CANCEL로 스트림을 리셋하고, 헤더 블록이 멈춘 경우에는 연결을 닫습니다. 본문의 일부가 도착할 때마다 이 시간을 다시 재므로, 업로드 전체의 시간을 제한하지는 않습니다. HTTP/1의 본문 유휴 타임아웃에 대응하는 HTTP/2 설정입니다. 프레임이 아직 도착하는 중이면 대신 `CWIST_HTTP2_IDLE_TIMEOUT_MS`가 적용됩니다. |
+| `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | 바이트, 0보다 큼 | `33554432` (32 MiB) | HTTP/2 연결 하나가 자기 스트림들의 요청 본문으로 한꺼번에 버퍼에 담아 둘 수 있는 바이트 수. 이 본문 바이트만 연결마다 따로 셉니다. 연결이 쓰는 메모리 전체를 제한하지는 않으며, 프로세스의 모든 연결을 합친 한도는 없습니다. 한도에 들어가지 않는 업로드는 같은 연결의 다른 요청이 끝날 때까지 스트림 윈도가 닫힌 채 기다립니다. 그래도 한도를 넘는 DATA가 오면 그 스트림을 REFUSED_STREAM으로 리셋하며, 클라이언트는 재시도할 수 있습니다. 윈도를 지키는 클라이언트라면 이 값이 약 17 MiB보다 작을 때만 겪습니다. `content-length`가 이 한도나 본문 한도 10 MiB를 넘으면 본문을 받기 전에 거부합니다. 스트림이 끝나면 해당 바이트를 반환합니다. |
+| `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | 밀리초, 0 이상 | `2000` | GOAWAY를 보낸 뒤 연결을 닫기까지의 시간. 이 시간 덕분에 클라이언트는 이미 시작한 스트림을 끝낼 수 있고, GOAWAY와 엇갈려 들어온 요청은 깔끔하게 거절됩니다. GOAWAY가 알린 스트림이 이 시간이 끝날 때까지 처리 중이면, 그 스트림이 끝날 때까지 연결을 열어 둡니다. 단, 클라이언트가 `CWIST_HTTP2_STREAM_TIMEOUT_MS` 안에 계속 진행해야 하고, 종료 중에는 유예 시간이 끝난 뒤 최대 `CWIST_DRAIN_TIMEOUT`까지만 기다립니다. 아직 도착하는 중인 프레임은 `CWIST_HTTP2_IDLE_TIMEOUT_MS`가 끝내기 전까지 진행으로 봅니다. 그런 스트림이 없으면 프레임이 도착하는 중이라도 이 시간이 끝날 때 연결을 닫습니다. 종료할 때 유휴 상태로 park된 연결은 GOAWAY를 받고 바로 닫힙니다. |
+| `CWIST_HTTP2_YIELD_US` | tuning | 마이크로초, 0 이상 | `250` | 바쁜 HTTP/2 연결이 자리를 비켜 주기 전까지 스레드를 잡고 있는 시간. 자리를 비키는 시점은 스레드가 필요한 스트림이 없을 때, 즉 열린 스트림이 없거나 열린 스트림이 모두 라우트 핸들러, SSE 이벤트, 요청의 나머지 부분 중 하나를 기다리고 있을 때입니다. HTTPS 풀이 처리하는 연결(TLS 또는 h2c)은 풀 스레드를 기다리는 연결들 뒤로 다시 큐에 들어가고, 전용 스레드에서 처리하는 연결은 CPU를 양보합니다. `0`이면 이 동작을 끕니다. |
 | `CWIST_HTTP2_HANDLER_THREADS` | tuning | 정수, `1`~`2048` | `256` | 프로세스별 HTTP/2 라우트 핸들러 풀의 상한. HTTP/2 요청의 라우트 핸들러는 연결의 프레임을 읽고 쓰는 스레드가 아니라 이 풀에서 실행됩니다. 그래서 느린 핸들러가 같은 연결의 다른 스트림이나 PING, WINDOW_UPDATE를 막지 못합니다. 큐에서 기다리는 핸들러 호출이 유휴 스레드보다 많아지면 풀이 스레드를 하나 더 시작합니다. |
 | `CWIST_HTTP2_CONN_HANDLERS` | tuning | 정수, `1`~`100` | `16` | HTTP/2 연결 하나가 동시에 실행 중이거나 핸들러 풀의 큐에 넣어 둘 수 있는 라우트 핸들러 수. 그 연결에서 수신이 끝난 나머지 요청은 핸들러 하나가 반환할 때까지 순서대로 기다립니다. 그래서 클라이언트 하나가 핸들러 풀 전체를 차지하지 못합니다. |
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | 0보다 큰 정수 | `100` | 클라이언트가 한꺼번에 보낼 수 있는 스트림 리셋 수. 넘으면 연결을 닫습니다(rapid reset 방어, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | 초당 리셋 수, 0보다 큼 | `100` | 위 리셋 예산이 다시 채워지는 속도. |
 | `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | 0보다 큰 정수 | `1000` | 클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수. 넘으면 ENHANCE_YOUR_CALM으로 연결을 닫습니다(제어 프레임 플러드 방어, CVE-2019-9515, CVE-2019-9518). 서버가 보낸 DATA는 WINDOW_UPDATE에만 쓰는 별도 크레딧을 쌓습니다. DATA 프레임마다 두 개, 1 KiB마다 한 개입니다. |
 | `CWIST_HTTP2_MAX_CTRL_RATE` | tuning | 초당 프레임 수, 0보다 큼 | `1000` | 위 제어 프레임 예산이 다시 채워지는 속도. |
+| `CWIST_HTTP2_ENABLE_CONNECT_PROTOCOL` | supported | `0` 또는 `1` | `0` | `1`이면 서버 SETTINGS에 RFC 8441 Extended CONNECT(`SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`)를 광고하고 `CONNECT` 요청의 `:protocol`을 허용합니다. 애플리케이션이 `:protocol`을 직접 처리할 때만 켜세요. `cwist_app_ws()` 라우트는 HTTP/1.1에서만 WebSocket을 제공하는데, 이 설정을 본 브라우저는 `wss://`를 HTTP/2로 열 수 있습니다. `0`이면 `:protocol`을 `PROTOCOL_ERROR`로 거부합니다. |
 | `CWIST_H2_BATCH_BYTES` | tuning | 바이트, 4096 이상 | `65536` | 나가는 프레임을 모아 두었다가 대기 중인 바이트가 이만큼 쌓이면 한 번에 씁니다. 블로킹 대기에 들어가기 전에도 씁니다. |
 | `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | 바이트, 0보다 큼 | `16777216` | 스트리밍 gRPC 호출이 읽지 않은 채 들고 있을 수 있는 요청 바이트 수. 디코딩하고 gzip까지 푼 뒤의 크기입니다. 큐가 비어 있으면 메시지 하나는 항상 받습니다. 이 한도를 넘거나 큐에 쌓인 메시지가 4096개를 넘으면 호출이 RESOURCE_EXHAUSTED로 실패합니다. 프로세스당 한 번 읽습니다. |
 
@@ -115,6 +116,8 @@
 |------|------|----|--------|------|
 | `CWIST_REACTOR_BACKEND` | tuning | `epoll` | io_uring | Linux: epoll 백엔드를 강제합니다. A/B 측정용입니다. |
 | `CWIST_RX_URING` | tuning | `0`이면 끔 | 켜짐 | POLL과 `recv` 조합 대신 `IORING_OP_RECV`로 수신합니다. |
+| `CWIST_RX_PBUF` | tuning | `0`이면 끔 | 켜짐 | 유휴 keep-alive 연결의 4 KiB 스태시를 없애기 위해 리액터별 `io_uring` 제공 버퍼 링(`IORING_REGISTER_PBUF_RING` + `IOSQE_BUFFER_SELECT`)을 사용합니다(Linux 5.19+, `CWIST_RX_URING` 필요). |
+| `CWIST_RX_PBUF_COUNT` | tuning | 정수 `16`–`16384` (2의 거듭제곱으로 내림) | `256` | 각 리액터의 제공 버퍼 링 초기 4 KiB 버퍼 개수입니다. 범위 내의 2의 거듭제곱이 아닌 값은 가장 가까운 2의 거듭제곱으로 내림하며, `-ENOBUFS` 발생 시 최대 4개 그룹까지 동적 확장됩니다. |
 | `CWIST_ACCEPT_URING` | tuning | `0`이면 끔 | 켜짐 | 원샷 POLL과 `accept4` 드레인 루프 대신 multishot `IORING_OP_ACCEPT`로 새 연결을 받습니다. multishot accept를 지원하지 않는 커널에서는 별도 알림 없이 poll 루프로 폴백합니다. |
 | `CWIST_RX_EPOLL` | tuning | `0`이면 끔 | 켜짐 | epoll 리액터(io_uring 링이 없거나 `CWIST_REACTOR_BACKEND=epoll`인 경우)에서 keep-alive 연결을 edge-triggered로 등록해 둔 채 리액터에서 수신합니다. 요청마다 `epoll_ctl`로 원샷 poll을 re-arm하지 않습니다. |
 | `CWIST_REACTOR_DRAIN_CHUNK` | tuning | 0 이상의 정수 | `8` (`CWIST_PROFILE`이 설정하며, 프로파일이 없으면 `64`) | post된 작업을 드레인하는 사이사이에 처리하는 연결 콜백 수. 모든 리액터 백엔드(io_uring, epoll, kqueue)에 적용됩니다. `0`이면 배치 중간 드레인을 끕니다(기존 동작). [협력적 큐잉](cooperative-queuing.md)을 참고하세요. |

@@ -13,7 +13,7 @@ module t_data;
 import app;
 import cwist;
 
-import core.atomic : atomicLoad, atomicOp;
+import core.atomic : atomicLoad, atomicOp, atomicStore;
 import core.thread : Thread;
 import core.time : dur;
 import std.conv : to;
@@ -328,6 +328,17 @@ void sqlRoundTrip(C)(ref C c, string placeholder)
     assert(!c.connected);
 }
 
+/// On a pool query and on a leased connection, `null` reaches the server as SQL NULL and "" as empty text.
+void sqlNullParams(P)(ref P pool, string sql)
+{
+    auto lease = pool.acquire();
+    foreach (rows; [pool.query(sql, [null, ""]), lease.query(sql, [null, ""])])
+    {
+        assert(rows[0]["a"].isNull, "null must stay SQL NULL: " ~ rows.toString);
+        assert(rows[0]["b"].str == "", "empty text must stay empty text: " ~ rows.toString);
+    }
+}
+
 void testSqlServers()
 {
     auto pg = environment.get("CWIST_PG_CONNINFO");
@@ -335,8 +346,14 @@ void testSqlServers()
         writeln("skip: PostgreSQL tests (CWIST_PG_CONNINFO is not set)");
     else
     {
+        {
+            auto pool = PostgresPool.create(pg, 2);
+            sqlNullParams(pool, "SELECT $1::text AS a, $2::text AS b");
+        }
         auto c = Postgres.connect(pg);
         sqlRoundTrip(c, "$%d");
+        auto pool = PostgresPool.create(pg, 1);
+        sqlLeaseClose!cwist_pg_pool_release(pool);
         writeln("ok: PostgreSQL (exec, parameters, transactions, errors)");
     }
     auto my = environment.get("CWIST_MYSQL_CONNINFO");
@@ -344,8 +361,59 @@ void testSqlServers()
         writeln("skip: MySQL tests (CWIST_MYSQL_CONNINFO is not set)");
     else
     {
+        {
+            auto pool = MySqlPool.create(my, 2);
+            sqlNullParams(pool, "SELECT ? AS a, ? AS b");
+        }
         auto c = MySql.connect(my);
         sqlRoundTrip(c, "?");
+        auto pool = MySqlPool.create(my, 1);
+        sqlLeaseClose!cwist_mysql_pool_release(pool);
         writeln("ok: MySQL (exec, parameters, transactions, errors)");
+    }
+}
+
+/**
+ * Closing a lease, or the connection view inside it, must not lose the slot
+ * of a one-slot pool. `giveBack` is the C release function: on failure it
+ * frees the slot, so the test reports the bug instead of blocking.
+ */
+void sqlLeaseClose(alias giveBack, P)(ref P pool)
+{
+    foreach (closeView; [false, true])
+    {
+        auto lease = pool.acquire();
+        auto slot = lease.ptr;
+        if (closeView)
+            lease.tupleof[0].close();
+        else
+            lease.close();
+        bool closed;
+        try
+            lease.exec("SELECT 1");
+        catch (CwistException)
+            closed = true;
+        assert(closed, "a closed lease must not run SQL");
+        lease.release();
+        lease.release();
+
+        shared bool acquired;
+        auto next = new Thread({
+            auto again = pool.acquire();
+            atomicStore(acquired, true);
+            again.exec("SELECT 1");
+        });
+        next.start();
+        foreach (i; 0 .. 200)
+        {
+            if (atomicLoad(acquired))
+                break;
+            Thread.sleep(dur!"msecs"(25));
+        }
+        const returned = atomicLoad(acquired);
+        if (!returned)
+            giveBack(pool.ptr, slot);
+        next.join();
+        assert(returned, "release after close must return the slot to the pool");
     }
 }

@@ -22,9 +22,11 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -50,6 +52,16 @@
 #define WS_PRESERVE_PROXY_PORT 19978 /* cleartext front with preserve_host=true (#1868) */
 #define UP_H2_PORT 19979       /* https/h2 upstream echoing negotiated HTTP version */
 #define TLS_TUNNEL_PORT 19980  /* https/1.1 front for wss:// and TLS CONNECT passthrough */
+
+#define DROP_UP_PORT 19981     /* upstream that reads a request, then closes unanswered */
+#define SIZE_PROXY_PORT 19986  /* single-worker front with an 8-byte response limit */
+#define SIZE_UP_A_PORT 19987   /* counting upstream whose answers exceed that limit */
+#define SIZE_UP_B_PORT 19988   /* counting upstream that never exceeds it */
+#define HEALTH_PROXY_PORT 19989 /* 2-worker front with active health checks (#1986) */
+#define HEALTH_UP_A_PORT 19990  /* upstream whose /health status is toggled via shared mmap */
+#define HEALTH_UP_B_PORT 19991  /* always-healthy upstream */
+
+static _Atomic int *g_health_a_status = NULL;
 
 static char g_cert[256];
 static char g_key[256];
@@ -291,6 +303,79 @@ static void test_load_balancing_rules(void) {
     cwist_proxy_reset();
 }
 
+static void test_shared_health_fork(void) {
+    printf("shared upstream health across fork (#1986)\n");
+    cwist_proxy_reset();
+
+    cwist_error_t e = cwist_proxy_route_add_upstream(
+        "http://fork.test:8080", "/svc", "http://127.0.0.1:4001", "/a", 1);
+    CHECK(cwist_error_is_ok(&e), "add first upstream for fork test");
+    e = cwist_proxy_route_add_upstream(
+        "http://fork.test:8080", "/svc", "http://127.0.0.1:4002", "/b", 1);
+    CHECK(cwist_error_is_ok(&e), "add second upstream for fork test");
+    CHECK(cwist_proxy_test_init_shared_health(), "allocate shared health table");
+
+    /* Child records a passive failure on 4001; parent must see it immediately. */
+    pid_t pid = fork();
+    if (pid == 0) {
+        cwist_proxy_test_record_upstream_result(8080, "fork.test:8080", "/svc/ping",
+                                                "http://127.0.0.1:4001", false);
+        _exit(0);
+    }
+    CHECK(pid >= 0, "fork worker for passive failure");
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "passive failure child exited cleanly");
+    int failover_b = 0;
+    for (int i = 0; i < 6; i++) {
+        char *u = cwist_proxy_resolve_url(8080, "fork.test:8080", "/svc/ping", NULL, NULL);
+        if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) failover_b++;
+        cwist_free(u);
+    }
+    CHECK(failover_b == 6, "parent sees passive failure recorded by forked worker");
+
+    /* Recover, then mark 4001 actively unhealthy in parent; child must see it. */
+    cwist_proxy_test_record_upstream_result(8080, "fork.test:8080", "/svc/ping",
+                                            "http://127.0.0.1:4001", true);
+    cwist_proxy_test_set_active_health(8080, "fork.test:8080", "/svc/ping",
+                                       "http://127.0.0.1:4001", false);
+    pid = fork();
+    if (pid == 0) {
+        int b = 0;
+        for (int i = 0; i < 6; i++) {
+            char *u = cwist_proxy_resolve_url(8080, "fork.test:8080", "/svc/ping", NULL, NULL);
+            if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) b++;
+            cwist_free(u);
+        }
+        _exit(b == 6 ? 0 : 1);
+    }
+    CHECK(pid >= 0, "fork worker for active unhealthy check");
+    status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "forked worker sees active unhealthy update from parent");
+
+    /* Mark 4001 actively healthy again in parent; child must route to both. */
+    cwist_proxy_test_set_active_health(8080, "fork.test:8080", "/svc/ping",
+                                       "http://127.0.0.1:4001", true);
+    pid = fork();
+    if (pid == 0) {
+        int a = 0, b = 0;
+        for (int i = 0; i < 6; i++) {
+            char *u = cwist_proxy_resolve_url(8080, "fork.test:8080", "/svc/ping", NULL, NULL);
+            if (u && strcmp(u, "http://127.0.0.1:4001/a/ping") == 0) a++;
+            else if (u && strcmp(u, "http://127.0.0.1:4002/b/ping") == 0) b++;
+            cwist_free(u);
+        }
+        _exit((a > 0 && b > 0) ? 0 : 1);
+    }
+    CHECK(pid >= 0, "fork worker for active recovery check");
+    status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "forked worker sees active recovery update from parent");
+
+    cwist_proxy_reset();
+}
+
 /* --- End-to-end ------------------------------------------------------------------ */
 
 static const char *hdr(cwist_http_request *req, const char *k) {
@@ -375,6 +460,155 @@ static void stop_group(pid_t pgid) {
      * draining listener cannot join the next run's SO_REUSEPORT group. */
     for (int i = 0; i < 200 && kill(-pgid, 0) == 0; i++) usleep(50000);
     if (kill(-pgid, 0) == 0) kill(-pgid, SIGKILL);
+}
+
+/* Raw upstream that takes a whole request and closes without answering, as a
+ * peer that crashes mid-request does. */
+static void run_drop_upstream(void) {
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(DROP_UP_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(ls, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(ls, 16) != 0) _exit(3);
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) continue;
+        char buf[4096];
+        size_t used = 0;
+        while (used < sizeof(buf) - 1) {
+            ssize_t n = read(fd, buf + used, sizeof(buf) - 1 - used);
+            if (n <= 0) break;
+            used += (size_t)n;
+            buf[used] = '\0';
+            const char *end = strstr(buf, "\r\n\r\n");
+            const char *cl = strcasestr(buf, "\r\ncontent-length:");
+            size_t want = cl && end && cl < end ? strtoul(cl + 17, NULL, 10) : 0;
+            if (end && used >= (size_t)(end + 4 - buf) + want) break;
+        }
+        close(fd);
+    }
+}
+
+/* Raw upstream @p name. Only "A" answers over the 8-byte limit of
+ * run_size_proxy(), in the way the path asks for; every other answer is the
+ * name. "/hits" returns how many requests came before it. */
+static void serve_size_upstream(int port, const char *name) {
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons((unsigned short)port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(ls, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(ls, 16) != 0) _exit(3);
+    int hits = 0;
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) continue;
+        char req[4096], out[8192];
+        size_t used = 0;
+        ssize_t n;
+        req[0] = '\0';
+        while (used < sizeof(req) - 1 && !strstr(req, "\r\n\r\n") &&
+               (n = read(fd, req + used, sizeof(req) - 1 - used)) > 0) {
+            used += (size_t)n;
+            req[used] = '\0';
+        }
+        if (used == 0) { /* a wait_port() probe */
+            close(fd);
+            continue;
+        }
+        bool over = name[0] == 'A';
+        int len = snprintf(out, sizeof(out), "HTTP/1.1 200 OK\r\nConnection: close\r\n");
+        if (strncmp(req, "GET /hits ", 10) == 0) {
+            len += snprintf(out + len, sizeof(out) - (size_t)len, "\r\nhits=%d", hits);
+        } else {
+            hits++;
+            if (over && strstr(req, "/length ")) {
+                len += snprintf(out + len, sizeof(out) - (size_t)len,
+                                "Content-Length: 9\r\n\r\n123456789");
+            } else if (over && strstr(req, "/chunked ")) {
+                len += snprintf(out + len, sizeof(out) - (size_t)len,
+                                "Transfer-Encoding: chunked\r\n\r\n9\r\n123456789\r\n0\r\n\r\n");
+            } else if (over && strstr(req, "/headers ")) {
+                for (int i = 0; i < 201; i++)
+                    len += snprintf(out + len, sizeof(out) - (size_t)len, "X-Filler-%d: v\r\n", i);
+                len += snprintf(out + len, sizeof(out) - (size_t)len, "Content-Length: 0\r\n\r\n");
+            } else {
+                len += snprintf(out + len, sizeof(out) - (size_t)len, "Content-Length: 1\r\n\r\n%s",
+                                name);
+            }
+        }
+        n = write(fd, out, (size_t)len);
+        (void)n;
+        close(fd);
+    }
+}
+
+static void run_size_upstream_a(void) {
+    serve_size_upstream(SIZE_UP_A_PORT, "A");
+}
+
+static void run_size_upstream_b(void) {
+    serve_size_upstream(SIZE_UP_B_PORT, "B");
+}
+
+static void serve_health_upstream(int port, const char *name, _Atomic int *health_status) {
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons((unsigned short)port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(ls, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(ls, 32) != 0) _exit(3);
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) continue;
+        char req[2048], out[512];
+        size_t used = 0;
+        ssize_t n;
+        req[0] = '\0';
+        while (used < sizeof(req) - 1 && !strstr(req, "\r\n\r\n") &&
+               (n = read(fd, req + used, sizeof(req) - 1 - used)) > 0) {
+            used += (size_t)n;
+            req[used] = '\0';
+        }
+        if (used == 0) {
+            close(fd);
+            continue;
+        }
+        int code = 200;
+        const char *reason = "OK";
+        const char *body = name;
+        if (strncmp(req, "GET /health ", 12) == 0 && health_status) {
+            code = atomic_load_explicit(health_status, memory_order_acquire);
+            if (code != 200) {
+                reason = "Service Unavailable";
+                body = "down";
+            }
+        }
+        int len = snprintf(out, sizeof(out),
+                           "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: %zu\r\n\r\n%s",
+                           code, reason, strlen(body), body);
+        n = write(fd, out, (size_t)len);
+        (void)n;
+        close(fd);
+    }
+}
+
+static void run_health_upstream_a(void) {
+    serve_health_upstream(HEALTH_UP_A_PORT, "A", g_health_a_status);
+}
+
+static void run_health_upstream_b(void) {
+    serve_health_upstream(HEALTH_UP_B_PORT, "B", NULL);
 }
 
 static bool upstream_options_only(cwist_app *app, cwist_http_request *req) {
@@ -759,7 +993,51 @@ static void run_single_port_proxy(void) {
                                    "/v1", 1);
     cwist_proxy_route_add_upstream("http://front.test:19962", "/lb", "http://127.0.0.1:19961",
                                    "/v1", 1);
+    /* One route per case: a failed peer sits out its cooldown, so only the
+     * first request on a route is sure to reach it. */
+    static const char *const drop_routes[] = {"/drop-post", "/drop-get", "/drop-put"};
+    for (size_t i = 0; i < sizeof(drop_routes) / sizeof(drop_routes[0]); i++) {
+        cwist_proxy_route_add_upstream("http://front.test:19962", drop_routes[i],
+                                       "http://127.0.0.1:19981", "/v1", 1);
+        cwist_proxy_route_add_upstream("http://front.test:19962", drop_routes[i],
+                                       "http://127.0.0.1:19961", "/v1", 1);
+    }
+    cwist_proxy_route_add_upstream("http://front.test:19962", "/refused-post",
+                                   "http://127.0.0.1:19965", "/v1", 1);
+    cwist_proxy_route_add_upstream("http://front.test:19962", "/refused-post",
+                                   "http://127.0.0.1:19961", "/v1", 1);
     cwist_proxy.max_response_bytes = 100000;
+    cwist_proxy.workers = 2;
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
+/* One worker process, because the rotation and the peer health are kept per
+ * worker, and one route per case, so that each case starts at peer A. */
+static void run_size_proxy(void) {
+    setenv("CWIST_WORKERS", "1", 1);
+    static const char *const routes[] = {"/length", "/chunked", "/headers", "/stream"};
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        cwist_proxy_route_add_upstream("http://size.test:19986", routes[i],
+                                       "http://127.0.0.1:19987", "/", 1);
+        cwist_proxy_route_add_upstream("http://size.test:19986", routes[i],
+                                       "http://127.0.0.1:19988", "/", 1);
+    }
+    cwist_proxy.max_response_bytes = 8;
+    cwist_proxy.workers = 2;
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
+static void run_health_proxy(void) {
+#if !defined(__SANITIZE_THREAD__)
+    setenv("CWIST_WORKERS", "2", 1);
+#endif
+    cwist_proxy_route_add_upstream("http://health.test:19989", "/", "http://127.0.0.1:19990", "/",
+                                   1);
+    cwist_proxy_route_add_upstream("http://health.test:19989", "/", "http://127.0.0.1:19991", "/",
+                                   1);
+    cwist_proxy.health_check_path = "/health";
+    cwist_proxy.health_check_interval_ms = 50;
+    cwist_proxy.health_cooldown_ms = 10000;
     cwist_proxy.workers = 2;
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
@@ -1706,6 +1984,144 @@ static void test_lb_and_failover(void) {
     }
 }
 
+/* RFC 9110 section 9.2.2: a proxy must not retry a non-idempotent request that
+ * the first upstream may already have processed. */
+static void test_failover_does_not_replay(void) {
+    printf("failover and non-idempotent requests\n");
+    static const struct {
+        const char *method, *route, *msg;
+        int want;
+    } cases[] = {
+        {"POST", "/drop-post", "POST taken by a peer that then died is not sent to another", 502},
+        {"GET", "/drop-get", "GET still fails over after it was sent", 200},
+        {"PUT", "/drop-put", "PUT still fails over after it was sent", 200},
+        {"POST", "/refused-post", "POST still fails over when the peer refused to connect", 200},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        bool get = strcmp(cases[i].method, "GET") == 0;
+        char req[256];
+        snprintf(req, sizeof(req),
+                 "%s %s/echo HTTP/1.1\r\nHost: front.test:19962\r\n%sConnection: close\r\n\r\n%s",
+                 cases[i].method, cases[i].route, get ? "" : "Content-Length: 5\r\n",
+                 get ? "" : "pay=1");
+        char *r = exchange(PROXY_PORT, req);
+        CHECK(status_is(r, cases[i].want) &&
+                  (has(r, "path=/v1/echo") != 0) == (cases[i].want == 200) &&
+                  (get || cases[i].want != 200 || has(r, "body=pay=1")),
+              cases[i].msg);
+        free(r);
+    }
+}
+
+static int size_upstream_hits(int port) {
+    char *r = exchange(port, "GET /hits HTTP/1.1\r\nHost: up\r\nConnection: close\r\n\r\n");
+    const char *h = r ? strstr(r, "hits=") : NULL;
+    int hits = h ? atoi(h + 5) : -1;
+    free(r);
+    return hits;
+}
+
+/* An answer over the proxy's own size limit comes from a working peer: the
+ * request must not go to another peer, and the peer must stay in rotation. */
+static void test_size_limit_keeps_peer(void) {
+    printf("response over the size limit and passive failover\n");
+    static const struct {
+        const char *route, *kind, *version, *msg;
+        bool started; /* the answer streams, so 200 is out before the limit hits */
+    } cases[] = {
+        {"/length", "length", "1.1", "Content-Length over the limit", false},
+        {"/chunked", "chunked", "1.0", "buffered chunked body over the limit", false},
+        {"/headers", "headers", "1.1", "too many header fields", false},
+        {"/stream", "chunked", "1.1", "streamed chunked body over the limit", true},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char req[256], msg[160];
+        int hits_a = size_upstream_hits(SIZE_UP_A_PORT);
+        int hits_b = size_upstream_hits(SIZE_UP_B_PORT);
+        snprintf(req, sizeof(req),
+                 "GET %s/%s HTTP/%s\r\nHost: size.test:19986\r\nConnection: close\r\n\r\n",
+                 cases[i].route, cases[i].kind, cases[i].version);
+        char *r = exchange(SIZE_PROXY_PORT, req);
+        snprintf(msg, sizeof(msg), "%s: %s", cases[i].msg,
+                 cases[i].started ? "the stream is cut off" : "502");
+        CHECK(cases[i].started ? status_is(r, 200) && !has(r, "\r\n0\r\n\r\n")
+                               : r && strstr(r, " 502 ") == r + 8,
+              msg);
+        free(r);
+        snprintf(msg, sizeof(msg), "%s: no second request", cases[i].msg);
+        CHECK(hits_a >= 0 && size_upstream_hits(SIZE_UP_A_PORT) == hits_a + 1 && hits_b >= 0 &&
+                  size_upstream_hits(SIZE_UP_B_PORT) == hits_b,
+              msg);
+
+        char order[5] = "";
+        for (int j = 0; j < 4; j++) {
+            snprintf(req, sizeof(req),
+                     "GET %s/who HTTP/1.1\r\nHost: size.test:19986\r\nConnection: close\r\n\r\n",
+                     cases[i].route);
+            r = exchange(SIZE_PROXY_PORT, req);
+            const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+            order[j] = body && body[4] ? body[4] : '?';
+            free(r);
+        }
+        snprintf(msg, sizeof(msg), "%s: both peers stay in rotation (%s)", cases[i].msg, order);
+    CHECK(strcmp(order, "BABA") == 0, msg);
+    }
+}
+
+static void test_active_health_shared_workers(void) {
+    printf("active health checks shared across forked workers (#1986)\n");
+    if (!g_health_a_status) {
+        CHECK(false, "shared health toggle mmap");
+        return;
+    }
+
+    int hits_a = 0, hits_b = 0;
+    for (int i = 0; i < 16; i++) {
+        char *r = exchange(
+            HEALTH_PROXY_PORT,
+            "GET /who HTTP/1.1\r\nHost: health.test:19989\r\nConnection: close\r\n\r\n");
+        const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+        if (body && body[4] == 'A') hits_a++;
+        else if (body && body[4] == 'B') hits_b++;
+        free(r);
+    }
+    CHECK(hits_a > 0 && hits_b > 0, "both upstreams receive traffic while healthy");
+
+    /* Flip A's /health to 503; wait for parent health thread to propagate to all workers. */
+    atomic_store_explicit(g_health_a_status, 503, memory_order_release);
+    usleep(300000);
+    hits_a = 0;
+    hits_b = 0;
+    for (int i = 0; i < 24; i++) {
+        char *r = exchange(
+            HEALTH_PROXY_PORT,
+            "GET /who HTTP/1.1\r\nHost: health.test:19989\r\nConnection: close\r\n\r\n");
+        const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+        if (body && body[4] == 'A') hits_a++;
+        else if (body && body[4] == 'B') hits_b++;
+        free(r);
+    }
+    CHECK(hits_a == 0 && hits_b == 24,
+          "all forked workers stop routing to actively unhealthy upstream");
+
+    /* Recover A's /health to 200; verify traffic returns to both upstreams. */
+    atomic_store_explicit(g_health_a_status, 200, memory_order_release);
+    bool seen_a = false, seen_b = false;
+    for (int round = 0; round < 40 && !(seen_a && seen_b); round++) {
+        usleep(50000);
+        for (int i = 0; i < 4; i++) {
+            char *r = exchange(
+                HEALTH_PROXY_PORT,
+                "GET /who HTTP/1.1\r\nHost: health.test:19989\r\nConnection: close\r\n\r\n");
+            const char *body = status_is(r, 200) ? strstr(r, "\r\n\r\n") : NULL;
+            if (body && body[4] == 'A') seen_a = true;
+            else if (body && body[4] == 'B') seen_b = true;
+            free(r);
+        }
+    }
+    CHECK(seen_a && seen_b, "recovered upstream rejoins rotation across forked workers");
+}
+
 static void test_h2_upstream(void) {
     printf("HTTP/2 upstream negotiation\n");
     char *b = NULL;
@@ -1834,6 +2250,15 @@ int main(void) {
     test_body_grow();
     test_rules();
     test_load_balancing_rules();
+    test_shared_health_fork();
+
+    g_health_a_status = mmap(NULL, sizeof(*g_health_a_status), PROT_READ | PROT_WRITE,
+                             MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (g_health_a_status != MAP_FAILED) {
+        atomic_init(g_health_a_status, 200);
+    } else {
+        g_health_a_status = NULL;
+    }
 
     if (make_cert() != 0) {
         printf("  FAIL could not create a test certificate (openssl CLI)\n");
@@ -1842,6 +2267,13 @@ int main(void) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     pid_t up = spawn(run_upstream);
+    pid_t dropu = spawn(run_drop_upstream);
+    pid_t szua = spawn(run_size_upstream_a);
+    pid_t szub = spawn(run_size_upstream_b);
+    pid_t szpx = spawn(run_size_proxy);
+    pid_t hua = spawn(run_health_upstream_a);
+    pid_t hub = spawn(run_health_upstream_b);
+    pid_t hpx = spawn(run_health_proxy);
     pid_t px = spawn(run_single_port_proxy);
     pid_t mp = spawn(run_multiport_proxy);
     pid_t wsu = spawn(run_ws_upstream);
@@ -1864,12 +2296,19 @@ int main(void) {
         wait_port(TLS_PROMOTE_PORT) != 0 || wait_port(WS_UP_PORT) != 0 ||
         wait_port(WS_PROXY_PORT) != 0 || wait_port(WS_PRESERVE_PROXY_PORT) != 0 ||
         wait_port(LIMIT_PROXY_PORT) != 0 || wait_port(WS_STRICT_UP_PORT) != 0 ||
-        wait_port(SLOW_WS_UP_PORT) != 0 || wait_port(DEFER_PROXY_PORT) != 0) {
+        wait_port(SLOW_WS_UP_PORT) != 0 || wait_port(DEFER_PROXY_PORT) != 0 ||
+        wait_port(DROP_UP_PORT) != 0 || wait_port(SIZE_UP_A_PORT) != 0 ||
+        wait_port(SIZE_UP_B_PORT) != 0 || wait_port(SIZE_PROXY_PORT) != 0 ||
+        wait_port(HEALTH_UP_A_PORT) != 0 || wait_port(HEALTH_UP_B_PORT) != 0 ||
+        wait_port(HEALTH_PROXY_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
         test_end_to_end();
         test_lb_and_failover();
+        test_failover_does_not_replay();
+        test_size_limit_keeps_peer();
+        test_active_health_shared_workers();
         test_tls_levels();
         test_h2_upstream();
         test_h3_front();
@@ -1894,8 +2333,19 @@ int main(void) {
     stop_group(wss);
     stop_group(wsu);
     stop_group(px);
+    stop_group(hpx);
+    stop_group(hub);
+    stop_group(hua);
+    stop_group(szpx);
+    stop_group(szub);
+    stop_group(szua);
+    stop_group(dropu);
     stop_group(mp);
     stop_group(up);
+    if (g_health_a_status) {
+        munmap(g_health_a_status, sizeof(*g_health_a_status));
+        g_health_a_status = NULL;
+    }
     curl_global_cleanup();
     remove_cert();
 

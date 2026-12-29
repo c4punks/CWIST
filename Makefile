@@ -1355,9 +1355,12 @@ $(LIBTTAK_LIB):
 
 CJSON_HARDEN_CFLAGS = $(if $(filter Linux,$(UNAME_S)),-fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2,)
 
-$(CJSON_LIB):
+# Without ENABLE_LOCALES cJSON calls strtod() and sprintf() but assumes '.', so a
+# program that sets a decimal comma locale prints {"x":1,5} and cannot parse 0.25.
+# Depends on the Makefile so that an archive built with other flags is rebuilt.
+$(CJSON_LIB): Makefile
 	@echo "Building cJSON..."
-	$(CC) -O3 -fPIC $(CJSON_HARDEN_CFLAGS) -I$(CJSON_DIR) -c $(CJSON_DIR)/cJSON.c -o $(CJSON_DIR)/cJSON.o
+	$(CC) -O3 -fPIC $(CJSON_HARDEN_CFLAGS) -DENABLE_LOCALES -I$(CJSON_DIR) -c $(CJSON_DIR)/cJSON.c -o $(CJSON_DIR)/cJSON.o
 	$(AR) rcs $@ $(CJSON_DIR)/cJSON.o
 	@echo "cJSON Ready."
 
@@ -1500,6 +1503,7 @@ TEST_TARGETS = test_worker_affinity \
                test_reactor_timer \
                test_reactor_deferred_submit \
                test_rx_epoll \
+               test_rx_pbuf \
                test_reactor_accept \
                test_reactor_drain_chunk \
                test_latency_probe \
@@ -1566,6 +1570,7 @@ TEST_TARGETS = test_worker_affinity \
                test_migrate \
                test_json_heal \
                test_https \
+               test_https_refresh \
                test_tls_hot_reload \
                test_https_park \
                test_https_reactor \
@@ -1578,6 +1583,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http2_prebuffer \
                test_http2_lifecycle \
                test_http2_dispatch \
+               test_http2_holds \
                test_http2_h2c_pool \
                test_http3 \
                test_http3_defer \
@@ -1887,6 +1893,10 @@ test_rx_epoll: tests/test_rx_epoll.c src/sys/io/reactor.c src/sys/io/reactor_rx.
 	$(CC) $(CFLAGS) -o $@ tests/test_rx_epoll.c -pthread
 	./$@
 
+test_rx_pbuf: tests/test_rx_pbuf.c src/sys/io/reactor.c src/sys/io/reactor_rx.h
+	$(CC) $(CFLAGS) -o $@ tests/test_rx_pbuf.c -pthread
+	./$@
+
 # Multishot-accept contract test (issue #406): functional run on the default
 # backend, the knob-off arm refusal, and the forced-epoll fallback.
 test_reactor_accept: tests/test_reactor_accept.c src/sys/io/reactor.c src/sys/io/reactor_rx.h
@@ -2158,6 +2168,11 @@ test_https: $(LIB_NAME) tests/test_https.c
 	$(CC) $(CFLAGS) -o test_https tests/test_https.c $(LIB_NAME) $(LIBS)
 	./test_https
 
+test_https_refresh: $(LIB_NAME) tests/test_https_refresh.c
+	$(CC) $(CFLAGS) -o $@ tests/test_https_refresh.c $(LIB_NAME) $(LIBS)
+	./$@
+	./$@ --full-gc
+
 test_http_wave5: $(LIB_NAME) tests/test_http_wave5.c
 	$(CC) $(CFLAGS) -o test_http_wave5 tests/test_http_wave5.c $(LIB_NAME) $(LIBS)
 	./test_http_wave5
@@ -2237,6 +2252,10 @@ test_http2_lifecycle: $(LIB_NAME) tests/test_http2_lifecycle.c
 test_http2_dispatch: $(LIB_NAME) tests/test_http2_dispatch.c
 	$(CC) $(CFLAGS) -o test_http2_dispatch tests/test_http2_dispatch.c $(LIB_NAME) $(LIBS)
 	./test_http2_dispatch
+
+test_http2_holds: $(LIB_NAME) tests/test_http2_holds.c src/net/http/http2.c
+	$(CC) $(CFLAGS) -o $@ tests/test_http2_holds.c $(LIB_NAME) $(LIBS)
+	./$@
 
 test_http2_h2c_pool: $(LIB_NAME) tests/test_http2_h2c_pool.c
 	$(CC) $(CFLAGS) -o test_http2_h2c_pool tests/test_http2_h2c_pool.c $(LIB_NAME) $(LIBS)

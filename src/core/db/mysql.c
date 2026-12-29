@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #if defined(CWIST_HAS_MYSQL)
 #if defined(__has_include)
@@ -57,16 +59,32 @@ struct cwist_mysql {
 struct cwist_mysql_pool {
     char *conninfo;
     size_t size;
+    size_t idle_head;
     size_t idle_count;
     size_t in_use;
     cwist_mysql_t **conns;
     size_t *idle_slots;
     bool *leased;
     bool closing;
+    /* Process that created the pool; operations from any other process
+     * (a fork() child) fail closed before touching mutexes or sockets. */
+    pid_t owner_pid;
     _Atomic size_t acquire_refs;
     pthread_mutex_t mtx;
     pthread_cond_t cond;
 };
+
+static pthread_once_t g_mysql_lib_once = PTHREAD_ONCE_INIT;
+static int g_mysql_lib_init_rc = 0;
+
+static void mysql_lib_init_once(void) {
+    g_mysql_lib_init_rc = mysql_library_init(0, NULL, NULL);
+}
+
+static bool mysql_ensure_library_init(void) {
+    pthread_once(&g_mysql_lib_once, mysql_lib_init_once);
+    return g_mysql_lib_init_rc == 0;
+}
 
 static void mysql_set_last_error(cwist_mysql_t *mysql, const char *msg) {
     if (!mysql) return;
@@ -274,6 +292,7 @@ static bool mysql_parse_uri_query(const char *query, cwist_mysql_ssl_mode_t *ssl
 
 cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
     if (!conninfo || conninfo[0] == '\0') return NULL;
+    if (!mysql_ensure_library_init()) return NULL;
 
     cwist_mysql_t *mysql = (cwist_mysql_t *)cwist_alloc(sizeof(*mysql));
     if (!mysql) return NULL;
@@ -730,9 +749,18 @@ bool cwist_mysql_ping(cwist_mysql_t *mysql) {
     return true;
 }
 
+static void mysql_pool_idle_push_locked(cwist_mysql_pool_t *pool, size_t slot) {
+    size_t tail = pool->idle_head + pool->idle_count;
+    if (tail >= pool->size) tail -= pool->size;
+    pool->idle_slots[tail] = slot;
+    ++pool->idle_count;
+}
+
 static cwist_mysql_t *mysql_pool_acquire_locked(cwist_mysql_pool_t *pool, size_t *out_slot) {
     if (pool->closing || pool->idle_count == 0) return NULL;
-    size_t slot = pool->idle_slots[--pool->idle_count];
+    size_t slot = pool->idle_slots[pool->idle_head];
+    if (++pool->idle_head == pool->size) pool->idle_head = 0;
+    --pool->idle_count;
     pool->leased[slot] = true;
     ++pool->in_use;
     *out_slot = slot;
@@ -753,6 +781,7 @@ cwist_mysql_pool_t *cwist_mysql_pool_create(const char *conninfo, size_t size) {
     if (!pool) return NULL;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(pool);
     memset(pool, 0, sizeof(*pool));
+    pool->owner_pid = getpid();
 
     pool->conninfo = cwist_strdup(conninfo);
     pool->conns = (cwist_mysql_t **)cwist_alloc_array(size, sizeof(*pool->conns));
@@ -801,7 +830,7 @@ fail:
 }
 
 void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool) {
-    if (!pool) return;
+    if (!pool || pool->owner_pid != getpid()) return;
     pthread_mutex_lock(&pool->mtx);
     pool->closing = true;
     pthread_cond_broadcast(&pool->cond);
@@ -841,7 +870,7 @@ static bool mysql_conn_in_tx(const cwist_mysql_t *conn) {
 }
 
 cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
-    if (!pool) return NULL;
+    if (!pool || pool->owner_pid != getpid()) return NULL;
     atomic_fetch_add_explicit(&pool->acquire_refs, 1, memory_order_acquire);
     pthread_mutex_lock(&pool->mtx);
     while (!pool->closing && pool->idle_count == 0) {
@@ -867,7 +896,7 @@ cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
         mysql_abort_connection(conn);
         pthread_mutex_lock(&pool->mtx);
         pool->leased[slot] = false;
-        pool->idle_slots[pool->idle_count++] = slot;
+        mysql_pool_idle_push_locked(pool, slot);
         --pool->in_use;
         if (pool->closing) {
             pthread_cond_broadcast(&pool->cond);
@@ -881,7 +910,7 @@ cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
 }
 
 void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn) {
-    if (!pool || !conn) return;
+    if (!pool || !conn || pool->owner_pid != getpid()) return;
     pthread_mutex_lock(&pool->mtx);
     size_t slot = pool->size;
     for (size_t i = 0; i < pool->size; i++) {
@@ -926,7 +955,7 @@ void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn) {
 
     pthread_mutex_lock(&pool->mtx);
     pool->conns[slot] = conn;
-    pool->idle_slots[pool->idle_count++] = slot;
+    mysql_pool_idle_push_locked(pool, slot);
     --pool->in_use;
     if (pool->closing) {
         pthread_cond_broadcast(&pool->cond);

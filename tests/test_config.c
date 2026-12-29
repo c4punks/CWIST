@@ -96,6 +96,39 @@ int main(void) {
     for (size_t i = 0; i < 2048; i++) assert(long_value[i] == 'y');
     assert(strcmp(cwist_config_get(cfg, "after"), "loaded") == 0);
 
+    /* #1980: a UTF-8 byte order mark at the start of the file is not part of
+     * the first line. Anywhere else the same bytes are ordinary text. */
+    static const struct {
+        const char *text;
+        const char *key;
+        const char *want;
+    } bom_cases[] = {
+        {"\xEF\xBB\xBF" "bom.key=1\n", "bom.key", "1"},
+        {"\xEF\xBB\xBF" "export bom.export=2\n", "bom.export", "2"},
+        {"\xEF\xBB\xBF" "#bom.comment=3\nbom.next=4\n", "bom.next", "4"},
+        {"\xEF\xBB\xBF" "#bom.comment=3\n", "\xEF\xBB\xBF" "#bom.comment", NULL},
+        {"bom.first=5\n\xEF\xBB\xBF" "bom.second=6\n", "\xEF\xBB\xBF" "bom.second", "6"},
+        {"bom.value=\xEF\xBB\xBF" "7\n", "bom.value", "\xEF\xBB\xBF" "7"},
+        {"\xEF\xBB\xBF", "", NULL},
+        {"\xEF\xBB", "", NULL},
+    };
+    char bom_path[256];
+    assert(snprintf(bom_path, sizeof(bom_path), "%s/bom.env", directory) > 0);
+    for (size_t i = 0; i < sizeof(bom_cases) / sizeof(bom_cases[0]); i++) {
+        file = fopen(bom_path, "wb");
+        assert(file != NULL);
+        assert(fputs(bom_cases[i].text, file) >= 0);
+        assert(fclose(file) == 0);
+        cwist_config_load_file(cfg, bom_path);
+        const char *got = cwist_config_get(cfg, bom_cases[i].key);
+        const char *want = bom_cases[i].want;
+        if (want ? !got || strcmp(got, want) != 0 : got != NULL)
+            fprintf(stderr, "BOM case %zu: want %s, got %s\n", i, want ? want : "(null)",
+                    got ? got : "(null)");
+        assert(want ? got && strcmp(got, want) == 0 : got == NULL);
+    }
+    assert(unlink(bom_path) == 0);
+
     /* #1926: cwist_config_load_env must handle environ == NULL (e.g. after clearenv). */
     extern char **environ;
     char **saved_environ = environ;

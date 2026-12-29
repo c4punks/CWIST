@@ -4,14 +4,17 @@
 //! binding. CWIST's server state is process-wide, so the socket tests run
 //! one at a time under `SERIAL`.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::{middleware, App, EndpointOpts, Error, Message, Method, Value};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -20,14 +23,6 @@ fn serial() -> MutexGuard<'static, ()> {
     // SAFETY: only these tests touch the drain timeout, under SERIAL.
     unsafe { cwist_sys::g_cwist_drain_timeout_sec = 0 };
     guard
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn repo_root() -> PathBuf {
@@ -59,26 +54,18 @@ where
         setup(&mut app);
         let _ = tx.send(app.listen(port));
     });
-    let server = Server { done: rx };
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let up = if tls {
+    wait_until_up(&rx, || {
+        if tls {
             curl_tls(port, "/ping")
-                .map(|b| b == "pong")
-                .unwrap_or(false)
         } else {
             raw(
                 port,
                 "GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
             )
-            .is_some()
-        };
-        if up {
-            return server;
         }
-        assert!(Instant::now() < deadline, "server did not come up");
-        thread::sleep(Duration::from_millis(25));
-    }
+        .filter(|reply| reply.ends_with("pong"))
+    });
+    Server { done: rx }
 }
 
 fn raw(port: u16, request: &str) -> Option<String> {

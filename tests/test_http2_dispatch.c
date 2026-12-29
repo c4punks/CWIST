@@ -119,6 +119,18 @@ static void *server_main(void *arg) {
     return NULL;
 }
 
+/* A write may accept only part of the buffer, even on a blocking socket. */
+static void write_all(int fd, const void *buf, size_t len) {
+    const unsigned char *p = buf;
+    while (len) {
+        ssize_t n = write(fd, p, len);
+        if (n < 0 && errno == EINTR) continue;
+        assert(n > 0);
+        p += n;
+        len -= (size_t)n;
+    }
+}
+
 static void send_frame(int fd, uint8_t type, uint8_t flags, uint32_t sid, const void *p,
                        size_t len) {
     unsigned char hdr[9] = {(unsigned char)(len >> 16), (unsigned char)(len >> 8),
@@ -126,8 +138,8 @@ static void send_frame(int fd, uint8_t type, uint8_t flags, uint32_t sid, const 
                             flags,                      (unsigned char)((sid >> 24) & 0x7f),
                             (unsigned char)(sid >> 16), (unsigned char)(sid >> 8),
                             (unsigned char)sid};
-    assert(write(fd, hdr, 9) == 9);
-    if (len) assert(write(fd, p, len) == (ssize_t)len);
+    write_all(fd, hdr, sizeof(hdr));
+    write_all(fd, p, len);
 }
 
 static int start(server_t *srv) {
@@ -135,7 +147,7 @@ static int start(server_t *srv) {
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
     srv->fd = sv[0];
     assert(pthread_create(&srv->tid, NULL, server_main, srv) == 0);
-    assert(write(sv[1], preface, sizeof(preface) - 1) == (ssize_t)(sizeof(preface) - 1));
+    write_all(sv[1], preface, sizeof(preface) - 1);
     send_frame(sv[1], 0x4, 0, 0, NULL, 0);
     return sv[1];
 }

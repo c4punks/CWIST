@@ -338,10 +338,42 @@ static bool html_append_ok(cwist_error_t err) {
     return ok;
 }
 
+static bool html_has_tag(const cwist_html_element_t *el) {
+    return el->tag && el->tag->data && *el->tag->data && html_tag_name_is_valid(el->tag->data);
+}
+
+/**
+ * @brief First character the content of `el` renders to: 0 when it renders
+ *        nothing, '<' when it starts with a tag.
+ */
+static char html_first_char(const cwist_html_element_t *el, int depth) {
+    if (el->inner_text && el->inner_text->data) {
+        char first = *el->inner_text->data;
+        if (first != '\0') return first;
+    }
+    if (depth > CWIST_HTML_MAX_DEPTH || !el->children) return 0;
+    for (int i = 0; i < el->child_count; i++) {
+        if (!el->children[i]) continue; /* render_element() reports it */
+        if (html_has_tag(el->children[i])) return '<';
+        char c = html_first_char(el->children[i], depth + 1);
+        if (c) return c;
+    }
+    return 0;
+}
+
+/**
+ * @brief Whether the HTML parser drops a newline that directly follows the
+ *        start tag (HTML Living Standard, "in body" insertion mode).
+ */
+static bool drops_leading_newline(const char *tag) {
+    return strcasecmp(tag, "pre") == 0 || strcasecmp(tag, "textarea") == 0 ||
+           strcasecmp(tag, "listing") == 0;
+}
+
 static bool render_element(cwist_html_element_t *el, cwist_sstring *out, int depth) {
     if (!el || !out || depth > CWIST_HTML_MAX_DEPTH) return false;
 
-    if (el->tag && el->tag->data && *el->tag->data && html_tag_name_is_valid(el->tag->data)) {
+    if (html_has_tag(el)) {
         if (!html_append_ok(cwist_sstring_append(out, "<")) ||
             !html_append_ok(cwist_sstring_append(out, el->tag->data)))
             return false;
@@ -375,6 +407,14 @@ static bool render_element(cwist_html_element_t *el, cwist_sstring *out, int dep
         /* A void element cannot have content; an end tag like </br> would be
          * parsed by browsers as a second element. */
         if (is_void_element(el->tag->data)) return true;
+
+        /* The parser drops the first newline here, so give it one to drop. */
+        if (drops_leading_newline(el->tag->data)) {
+            char first = html_first_char(el, depth);
+            if ((first == '\n' || first == '\r') &&
+                !html_append_ok(cwist_sstring_append(out, "\n")))
+                return false;
+        }
 
         bool raw_text = is_raw_text_element(el->tag->data);
         if (el->inner_text && el->inner_text->data) {

@@ -6,9 +6,11 @@ import (
 	"golang.org/x/net/http2"
 )
 
-// HTTP/2 extended CONNECT (RFC 8441): CWIST advertises
-// SETTINGS_ENABLE_CONNECT_PROTOCOL=1 and validates :protocol pseudo-header
-// rules per RFC 8441 sections 3 & 4 while keeping the connection usable.
+// HTTP/2 extended CONNECT (RFC 8441) as seen by a server that does not
+// implement it. CWIST has no WebSocket over HTTP/2 and by default does not
+// send SETTINGS_ENABLE_CONNECT_PROTOCOL, so every case checks a refusal that
+// leaves the connection usable. h2spec and scripts/ci/h2probe.py
+// (case_protocol_pseudo: one extended CONNECT is reset) cover the rest.
 
 const kestrel = "Kestrel Http2WebSocketTests.cs"
 
@@ -46,41 +48,21 @@ func h2ResetThenServe(fields []field) func(string) error {
 func init() {
 	register("h2",
 		Case{ID: "h2-01", Source: kestrel + " (SETTINGS_ENABLE_CONNECT_PROTOCOL negotiation)", RFC: "RFC 8441 section 3",
-			Name: "server SETTINGS advertise SETTINGS_ENABLE_CONNECT_PROTOCOL=1", Run: func(t string) error {
+			Name: "server SETTINGS do not offer extended CONNECT it does not implement", Run: func(t string) error {
 				c, err := h2Dial(t)
 				if err != nil {
 					return err
 				}
 				defer c.Close()
-				if v, ok := c.settings[http2.SettingEnableConnectProtocol]; !ok || v != 1 {
-					return fmt.Errorf("SETTINGS_ENABLE_CONNECT_PROTOCOL=%d (present=%v), expected 1", v, ok)
+				if v, ok := c.settings[http2.SettingEnableConnectProtocol]; ok && v != 0 {
+					return fmt.Errorf("SETTINGS_ENABLE_CONNECT_PROTOCOL=%d", v)
 				}
 				return nil
 			}},
-		Case{ID: "h2-02", Source: kestrel + " HEADERS_Received_SecondRequest_ConnectProtocolReset", RFC: "RFC 8441 section 4, RFC 9113 section 8.1.1",
-			Name: "extended CONNECT gets an HTTP response and the connection keeps serving", Run: func(t string) error {
-				c, err := h2Dial(t)
-				if err != nil {
-					return err
-				}
-				defer c.Close()
-				fields := []field{{":method", "CONNECT"}, {":protocol", "websocket"}, {":scheme", "http"},
-					{":path", "/sync"}, {":authority", "x"}, {"sec-websocket-version", "13"}}
-				if err := c.Headers(1, fields, false); err != nil {
-					return err
-				}
-				r := c.Await(1)
-				if r.Status < 200 || r.Status >= 600 {
-					return fmt.Errorf("stream 1: %s, expected an HTTP response status", r)
-				}
-				if err := c.Headers(3, h2Req("GET", "/"), true); err != nil {
-					return err
-				}
-				if r := c.Await(3); r.Status != 200 {
-					return fmt.Errorf("stream 3 after extended CONNECT: %s, expected status 200", r)
-				}
-				return nil
-			}},
+		Case{ID: "h2-02", Source: kestrel + " HEADERS_Received_SecondRequest_ConnectProtocolReset", RFC: "RFC 8441 section 3, RFC 9113 section 8.1.1",
+			Name: "extended CONNECT is reset and the connection keeps serving",
+			Run: h2ResetThenServe([]field{{":method", "CONNECT"}, {":protocol", "websocket"}, {":scheme", "http"},
+				{":path", "/sync"}, {":authority", "x"}, {"sec-websocket-version", "13"}})},
 		Case{ID: "h2-03", Source: kestrel + " ProtocolWithoutCONNECTMethod_Reset", RFC: "RFC 8441 section 4, RFC 9113 section 8.3",
 			Name: ":protocol on a GET is reset", Run: h2ResetThenServe(h2Req("GET", "/", field{":protocol", "websocket"}))},
 		Case{ID: "h2-04", Source: kestrel + " ExtendedCONNECT_WithoutSchemeOrPath_Reset", RFC: "RFC 8441 section 4, RFC 9113 section 8.5",

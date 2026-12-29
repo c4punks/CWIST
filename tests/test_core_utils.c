@@ -11,7 +11,9 @@
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/query.h>
+#include <cjson/cJSON.h>
 #include <assert.h>
+#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -559,6 +561,26 @@ static void test_alloc_helpers(void) {
     assert(cwist_strndup(NULL, 3) == NULL);
 }
 
+/* The bundled cJSON reads and writes '.' whatever the process locale is. */
+static void test_cjson_decimal_locale(void) {
+    /* A decimal comma locale, when the system has one; the result must not
+     * depend on it either way. */
+    const char *names[] = {"de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "ru_RU.UTF-8"};
+    bool comma = false;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && !comma; i++)
+        comma = setlocale(LC_NUMERIC, names[i]) != NULL;
+    if (!comma) printf("  %s: no decimal comma locale, ran in the C locale only\n", __func__);
+    cJSON *doc = cJSON_Parse("{\"a\":0.25,\"b\":[-1.5e-3,2]}");
+    char *text = doc ? cJSON_PrintUnformatted(doc) : NULL;
+    setlocale(LC_NUMERIC, "C");
+    assert(doc != NULL);
+    assert(cJSON_GetObjectItem(doc, "a")->valuedouble == 0.25);
+    assert(cJSON_GetArrayItem(cJSON_GetObjectItem(doc, "b"), 0)->valuedouble == -1.5e-3);
+    assert(text != NULL && strcmp(text, "{\"a\":0.25,\"b\":[-0.0015,2]}") == 0);
+    cJSON_free(text);
+    cJSON_Delete(doc);
+}
+
 int main(void) {
     test_sstring_copy_append_trim();
     test_sstring_self_alias();
@@ -576,6 +598,7 @@ int main(void) {
     test_css_generators();
     test_binary_sstring_and_nonfinite_colors();
     test_alloc_helpers();
+    test_cjson_decimal_locale();
     printf("test_core_utils: ok\n");
     return 0;
 }

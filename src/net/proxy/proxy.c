@@ -24,6 +24,7 @@
 #include "../http/curl_global.h"
 #include "../http/tls_info.h"
 #include "../websocket/ws_utils.h"
+#include "../../core/mem/gc_internal.h"
 #include "../../sys/app/app_route_internal.h"
 
 #include <arpa/inet.h>
@@ -36,10 +37,12 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -92,13 +95,18 @@ static uint64_t proxy_monotonic_ms(void) {
 
 /* --- Rule table ------------------------------------------------------------ */
 
+typedef struct proxy_upstream_health {
+    _Atomic uint32_t consecutive_failures;
+    _Atomic uint64_t unhealthy_until_ms;
+    _Atomic bool active_unhealthy;
+} proxy_upstream_health;
+
 typedef struct proxy_upstream {
     char *target_base;   /* "http://host:port" or "https://host:port" */
     char *target_prefix; /* "" for "/", else "/v1" (no trailing slash) */
     unsigned int weight; /* >= 1 */
-    _Atomic unsigned int consecutive_failures;
-    _Atomic uint64_t unhealthy_until_ms;
-    _Atomic bool active_unhealthy;
+    size_t health_idx;
+    proxy_upstream_health local_health;
 } proxy_upstream;
 
 typedef struct proxy_rule {
@@ -118,6 +126,108 @@ static pthread_mutex_t g_proxy_rules_mu = PTHREAD_MUTEX_INITIALIZER;
 static proxy_rule *g_proxy_rules;
 static size_t g_proxy_rule_count;
 static bool g_proxy_started;
+
+/* Shared across forked worker processes via MAP_SHARED | MAP_ANONYMOUS so the
+ * parent health-check thread and worker passive circuit breakers share state.
+ * Allocated before fork() in cwist_proxy_listen(); NULL falls back to
+ * proxy_upstream.local_health. */
+static proxy_upstream_health *g_proxy_health_table;
+static size_t g_proxy_health_count;
+static size_t g_proxy_health_bytes;
+
+static proxy_upstream_health *proxy_upstream_health_ptr(proxy_upstream *u) {
+    if (g_proxy_health_table && u->health_idx < g_proxy_health_count) {
+        return &g_proxy_health_table[u->health_idx];
+    }
+    return &u->local_health;
+}
+
+static const proxy_upstream_health *proxy_upstream_health_cptr(const proxy_upstream *u) {
+    if (g_proxy_health_table && u->health_idx < g_proxy_health_count) {
+        return &g_proxy_health_table[u->health_idx];
+    }
+    return &u->local_health;
+}
+
+static bool proxy_health_table_init_locked(void) {
+    if (g_proxy_health_table) return true;
+    size_t total = 0;
+    for (size_t i = 0; i < g_proxy_rule_count; i++) {
+        if (g_proxy_rules[i].upstream_count > SIZE_MAX - total) return false;
+        total += g_proxy_rules[i].upstream_count;
+    }
+    if (total == 0) return true;
+    if (total > SIZE_MAX / sizeof(proxy_upstream_health)) return false;
+    size_t bytes = total * sizeof(proxy_upstream_health);
+    void *shared = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared == MAP_FAILED) return false;
+
+    proxy_upstream_health *table = (proxy_upstream_health *)shared;
+    size_t idx = 0;
+    for (size_t i = 0; i < g_proxy_rule_count; i++) {
+        proxy_rule *r = &g_proxy_rules[i];
+        for (size_t j = 0; j < r->upstream_count; j++) {
+            proxy_upstream *u = &r->upstreams[j];
+            u->health_idx = idx;
+            atomic_init(&table[idx].consecutive_failures,
+                        atomic_load_explicit(&u->local_health.consecutive_failures,
+                                             memory_order_relaxed));
+            atomic_init(&table[idx].unhealthy_until_ms,
+                        atomic_load_explicit(&u->local_health.unhealthy_until_ms,
+                                             memory_order_relaxed));
+            atomic_init(&table[idx].active_unhealthy,
+                        atomic_load_explicit(&u->local_health.active_unhealthy,
+                                             memory_order_relaxed));
+            idx++;
+        }
+    }
+    g_proxy_health_table = table;
+    g_proxy_health_count = total;
+    g_proxy_health_bytes = bytes;
+    return true;
+}
+
+static bool proxy_health_table_init(void) {
+    pthread_mutex_lock(&g_proxy_rules_mu);
+    bool ok = proxy_health_table_init_locked();
+    pthread_mutex_unlock(&g_proxy_rules_mu);
+    return ok;
+}
+
+static void proxy_health_table_fini_locked(void) {
+    if (!g_proxy_health_table) return;
+    for (size_t i = 0; i < g_proxy_rule_count; i++) {
+        proxy_rule *r = &g_proxy_rules[i];
+        for (size_t j = 0; j < r->upstream_count; j++) {
+            proxy_upstream *u = &r->upstreams[j];
+            if (u->health_idx < g_proxy_health_count) {
+                const proxy_upstream_health *sh = &g_proxy_health_table[u->health_idx];
+                atomic_store_explicit(
+                    &u->local_health.consecutive_failures,
+                    atomic_load_explicit(&sh->consecutive_failures, memory_order_relaxed),
+                    memory_order_relaxed);
+                atomic_store_explicit(
+                    &u->local_health.unhealthy_until_ms,
+                    atomic_load_explicit(&sh->unhealthy_until_ms, memory_order_acquire),
+                    memory_order_release);
+                atomic_store_explicit(
+                    &u->local_health.active_unhealthy,
+                    atomic_load_explicit(&sh->active_unhealthy, memory_order_acquire),
+                    memory_order_release);
+            }
+        }
+    }
+    munmap(g_proxy_health_table, g_proxy_health_bytes);
+    g_proxy_health_table = NULL;
+    g_proxy_health_count = 0;
+    g_proxy_health_bytes = 0;
+}
+
+static void proxy_health_table_fini(void) {
+    pthread_mutex_lock(&g_proxy_rules_mu);
+    proxy_health_table_fini_locked();
+    pthread_mutex_unlock(&g_proxy_rules_mu);
+}
 
 /* Snapshot of cwist_proxy taken by cwist_proxy_listen(). */
 static cwist_proxy_config g_proxy_cfg = PROXY_DEFAULTS;
@@ -288,9 +398,10 @@ static cwist_error_t proxy_add_rule(proxy_rule r, const char *origin_route, cons
     up.target_base = target_base;
     up.target_prefix = tp;
     up.weight = weight;
-    atomic_init(&up.consecutive_failures, 0);
-    atomic_init(&up.unhealthy_until_ms, 0);
-    atomic_init(&up.active_unhealthy, false);
+    up.health_idx = 0;
+    atomic_init(&up.local_health.consecutive_failures, 0);
+    atomic_init(&up.local_health.unhealthy_until_ms, 0);
+    atomic_init(&up.local_health.active_unhealthy, false);
 
     pthread_mutex_lock(&g_proxy_rules_mu);
     int16_t rc = 0;
@@ -510,28 +621,31 @@ static proxy_rule *proxy_find_rule(unsigned short port, const char *host, const 
 }
 
 static bool proxy_upstream_is_healthy(const proxy_upstream *u, uint64_t now_ms) {
-    if (atomic_load_explicit(&u->active_unhealthy, memory_order_acquire)) return false;
-    uint64_t until = atomic_load_explicit(&u->unhealthy_until_ms, memory_order_acquire);
+    const proxy_upstream_health *h = proxy_upstream_health_cptr(u);
+    if (atomic_load_explicit(&h->active_unhealthy, memory_order_acquire)) return false;
+    uint64_t until = atomic_load_explicit(&h->unhealthy_until_ms, memory_order_acquire);
     return until == 0 || now_ms >= until;
 }
 
 static void proxy_upstream_record_success(proxy_upstream *u) {
     if (!u) return;
-    atomic_store_explicit(&u->consecutive_failures, 0, memory_order_relaxed);
-    atomic_store_explicit(&u->unhealthy_until_ms, 0, memory_order_release);
+    proxy_upstream_health *h = proxy_upstream_health_ptr(u);
+    atomic_store_explicit(&h->consecutive_failures, 0, memory_order_relaxed);
+    atomic_store_explicit(&h->unhealthy_until_ms, 0, memory_order_release);
 }
 
 static void proxy_upstream_record_failure(proxy_upstream *u) {
     if (!u) return;
-    unsigned int thresh =
-        g_proxy_cfg.health_fail_threshold ? g_proxy_cfg.health_fail_threshold : 1U;
-    unsigned int fails =
-        atomic_fetch_add_explicit(&u->consecutive_failures, 1, memory_order_relaxed) + 1U;
+    proxy_upstream_health *h = proxy_upstream_health_ptr(u);
+    uint32_t thresh =
+        g_proxy_cfg.health_fail_threshold ? (uint32_t)g_proxy_cfg.health_fail_threshold : 1U;
+    uint32_t fails =
+        atomic_fetch_add_explicit(&h->consecutive_failures, 1, memory_order_relaxed) + 1U;
     if (fails >= thresh) {
         int cooldown = g_proxy_cfg.health_cooldown_ms > 0 ? g_proxy_cfg.health_cooldown_ms
                                                           : PROXY_DEFAULT_HEALTH_COOLDOWN_MS;
         uint64_t until = proxy_monotonic_ms() + (uint64_t)cooldown;
-        atomic_store_explicit(&u->unhealthy_until_ms, until, memory_order_release);
+        atomic_store_explicit(&h->unhealthy_until_ms, until, memory_order_release);
     }
 }
 
@@ -622,11 +736,33 @@ void cwist_proxy_test_record_upstream_result(unsigned short port, const char *ho
             if (strcmp(r->upstreams[i].target_base, target_base) == 0) {
                 if (ok) {
                     proxy_upstream_record_success(&r->upstreams[i]);
-                    atomic_store_explicit(&r->upstreams[i].active_unhealthy, false,
-                                          memory_order_release);
+                    proxy_upstream_health *h = proxy_upstream_health_ptr(&r->upstreams[i]);
+                    atomic_store_explicit(&h->active_unhealthy, false, memory_order_release);
                 } else {
                     proxy_upstream_record_failure(&r->upstreams[i]);
                 }
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_proxy_rules_mu);
+}
+
+bool cwist_proxy_test_init_shared_health(void) {
+    return proxy_health_table_init();
+}
+
+void cwist_proxy_test_set_active_health(unsigned short port, const char *host, const char *path,
+                                        const char *target_base, bool healthy) {
+    if (!path || !target_base) return;
+    pthread_mutex_lock(&g_proxy_rules_mu);
+    proxy_rule *r = proxy_find_rule(port, host, path, NULL, NULL);
+    if (r) {
+        for (size_t i = 0; i < r->upstream_count; i++) {
+            if (strcmp(r->upstreams[i].target_base, target_base) == 0) {
+                proxy_upstream_health *h = proxy_upstream_health_ptr(&r->upstreams[i]);
+                atomic_store_explicit(&h->active_unhealthy, !healthy, memory_order_release);
+                if (healthy) proxy_upstream_record_success(&r->upstreams[i]);
                 break;
             }
         }
@@ -1182,6 +1318,15 @@ static void proxy_compute_upstream_tls_for_url(const char *url, uint16_t front_t
     *pq_only_out = front_tls_pq;
 }
 
+/* Methods safe to send twice (RFC 9110 section 9.2.2). */
+static bool proxy_method_is_idempotent(const char *method) {
+    static const char *const idempotent[] = {"GET", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE"};
+    for (size_t i = 0; i < sizeof(idempotent) / sizeof(idempotent[0]); i++) {
+        if (strcmp(method, idempotent[i]) == 0) return true;
+    }
+    return false;
+}
+
 /* Run the upstream exchange and write the outcome into @p res. */
 static void proxy_execute(proxy_job *job, cwist_http_response *res) {
     CURL *curl = proxy_curl_thread_get();
@@ -1200,6 +1345,8 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
     }
 
     size_t cur_up_idx = job->upstream_idx;
+    size_t tried_up[4];
+    size_t tried_count = 0;
     char *cur_url = job->url;
     char *owned_retry_url = NULL;
     long cur_tls_min = job->upstream_tls_min;
@@ -1274,6 +1421,12 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, NULL);
         curl_easy_setopt(curl, CURLOPT_HEADERDATA, NULL);
 
+        /* The proxy itself stopped a response over its size limits, either in a
+         * callback or through CURLOPT_MAXFILESIZE_LARGE. The peer did answer:
+         * do not count a transport failure, and do not ask another peer. */
+        if (cc == CURLE_FILESIZE_EXCEEDED) u.too_big = true;
+        if (u.too_big) break;
+
         if (rule && cur_up_idx < rule->upstream_count) {
             if (cc == CURLE_OK && !u.bad_header && u.status >= 200 && u.status <= 999) {
                 proxy_upstream_record_success(&rule->upstreams[cur_up_idx]);
@@ -1286,10 +1439,28 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
         if (cc == CURLE_OK) break;
         if (!rule || attempt + 1 >= max_attempts) break;
 
+        /* Once any of the request went out, the peer may have acted on it: only
+         * an idempotent one may go to another peer. */
+        long sent = 0;
+        if (!proxy_method_is_idempotent(job->method) &&
+            (curl_easy_getinfo(curl, CURLINFO_REQUEST_SIZE, &sent) != CURLE_OK || sent > 0)) {
+            break;
+        }
+
         /* Transport failure before any bytes streamed to client: fail over to
-         * the next healthy peer on this route. */
+         * the next healthy peer on this route without retrying one already tried. */
+        if (tried_count < sizeof(tried_up) / sizeof(tried_up[0])) {
+            tried_up[tried_count++] = cur_up_idx;
+        }
         size_t next_idx = proxy_rule_pick_upstream(rule, cur_up_idx + 1, false);
-        if (next_idx == cur_up_idx) break;
+        bool already_tried = false;
+        for (size_t i = 0; i < tried_count; i++) {
+            if (tried_up[i] == next_idx) {
+                already_tried = true;
+                break;
+            }
+        }
+        if (already_tried) break;
         char *next_url =
             proxy_build_url_for(rule, &rule->upstreams[next_idx], job->req_path, job->req_query);
         if (!next_url) break;
@@ -1352,19 +1523,36 @@ static cwist_scheduler_t *g_proxy_sched;
 static pid_t g_proxy_sched_pid;
 static pthread_once_t g_proxy_sched_atfork_once = PTHREAD_ONCE_INIT;
 
+static pthread_mutex_t g_proxy_health_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_proxy_health_cv = PTHREAD_COND_INITIALIZER;
+static pthread_t g_proxy_health_tid;
+static bool g_proxy_health_running;
+static bool g_proxy_health_stop_req;
+static pid_t g_proxy_health_pid;
+
 static void proxy_sched_atfork_prepare(void) {
     pthread_mutex_lock(&g_proxy_sched_mu);
+    pthread_mutex_lock(&g_proxy_health_mu);
 }
 
 static void proxy_sched_atfork_parent(void) {
+    pthread_mutex_unlock(&g_proxy_health_mu);
     pthread_mutex_unlock(&g_proxy_sched_mu);
 }
 
 static void proxy_sched_atfork_child(void) {
-    /* Child inherits no scheduler threads; reset mutex and pointer state. */
+    /* Child inherits no scheduler or health-check threads. Unlock mutexes
+     * locked by the forking thread in prepare before reinitializing them. */
+    (void)pthread_mutex_unlock(&g_proxy_health_mu);
+    (void)pthread_mutex_unlock(&g_proxy_sched_mu);
     (void)pthread_mutex_init(&g_proxy_sched_mu, NULL);
+    (void)pthread_mutex_init(&g_proxy_health_mu, NULL);
+    (void)pthread_cond_init(&g_proxy_health_cv, NULL);
     g_proxy_sched = NULL;
     g_proxy_sched_pid = 0;
+    g_proxy_health_running = false;
+    g_proxy_health_stop_req = false;
+    g_proxy_health_pid = 0;
     if (g_proxy_curl_key_ready) (void)pthread_setspecific(g_proxy_curl_key, NULL);
 }
 
@@ -2227,15 +2415,18 @@ static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res
     SSL *client_ssl = tls ? tls->ssl : NULL;
 
     int err_status = CWIST_HTTP_BAD_GATEWAY;
+    bool disowned_tls =
+        (owned_tls && cwist_full_gc_enabled()) ? cwist_conn_registry_disown(owned_tls) : false;
     bool started = proxy_tunnel_start_conn(cfd, owned_tls, client_ssl, preread, preread_len, curl,
                                            up_fd, &err_status);
     if (aconn && aconn->rbuf && aconn->len > 0) {
         aconn->len = 0;
         aconn->rbuf[0] = '\0';
-    } else if (tls && tls->read_buf && tls->buf_len > 0) {
+    } else if (!owned_tls && tls && tls->read_buf && tls->buf_len > 0) {
         tls->buf_len = 0;
     }
     if (!started) {
+        if (disowned_tls) cwist_conn_registry_adopt(owned_tls);
         curl_easy_cleanup(curl);
         cwist_curl_global_release();
         const char *msg = err_status == CWIST_HTTP_SERVICE_UNAVAILABLE ? "503 Service Unavailable"
@@ -3469,11 +3660,9 @@ static void proxy_snapshot_config(void) {
 
 /* --- Active upstream health checker ----------------------------------------- */
 
-static pthread_mutex_t g_proxy_health_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_proxy_health_cv = PTHREAD_COND_INITIALIZER;
-static pthread_t g_proxy_health_tid;
-static bool g_proxy_health_running;
-static bool g_proxy_health_stop_req;
+/* g_proxy_health_{mu,cv,tid,running,stop_req,pid} are declared above alongside
+ * the atfork handlers so forked children never inherit locked mutexes or join
+ * the parent's thread ID. */
 
 static size_t proxy_health_discard_cb(void *data, size_t size, size_t nmemb, void *userp) {
     (void)data;
@@ -3522,11 +3711,12 @@ static void *proxy_health_thread(void *arg) {
                 if (cc == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
                 cwist_free(url);
 
+                proxy_upstream_health *h = proxy_upstream_health_ptr(u);
                 if (cc == CURLE_OK && code >= 200 && code < 400) {
-                    atomic_store_explicit(&u->active_unhealthy, false, memory_order_release);
+                    atomic_store_explicit(&h->active_unhealthy, false, memory_order_release);
                     proxy_upstream_record_success(u);
                 } else {
-                    atomic_store_explicit(&u->active_unhealthy, true, memory_order_release);
+                    atomic_store_explicit(&h->active_unhealthy, true, memory_order_release);
                 }
             }
         }
@@ -3557,11 +3747,13 @@ out:
 static void proxy_health_start(void) {
     if (!g_proxy_cfg.health_check_path || g_proxy_cfg.health_check_path[0] != '/') return;
     if (!cwist_proxy_path_is_safe(g_proxy_cfg.health_check_path)) return;
+    pthread_once(&g_proxy_sched_atfork_once, proxy_sched_atfork_register);
     pthread_mutex_lock(&g_proxy_health_mu);
     if (!g_proxy_health_running) {
         g_proxy_health_stop_req = false;
         if (pthread_create(&g_proxy_health_tid, NULL, proxy_health_thread, NULL) == 0) {
             g_proxy_health_running = true;
+            g_proxy_health_pid = getpid();
         }
     }
     pthread_mutex_unlock(&g_proxy_health_mu);
@@ -3569,7 +3761,10 @@ static void proxy_health_start(void) {
 
 static void proxy_health_stop(void) {
     pthread_mutex_lock(&g_proxy_health_mu);
-    if (!g_proxy_health_running) {
+    if (!g_proxy_health_running || g_proxy_health_pid != getpid()) {
+        g_proxy_health_running = false;
+        g_proxy_health_stop_req = false;
+        g_proxy_health_pid = 0;
         pthread_mutex_unlock(&g_proxy_health_mu);
         return;
     }
@@ -3580,6 +3775,7 @@ static void proxy_health_stop(void) {
     pthread_mutex_lock(&g_proxy_health_mu);
     g_proxy_health_running = false;
     g_proxy_health_stop_req = false;
+    g_proxy_health_pid = 0;
     pthread_mutex_unlock(&g_proxy_health_mu);
 }
 
@@ -3682,6 +3878,10 @@ int cwist_proxy_listen(void) {
 
     cwist_curl_global_acquire();
     cwist_app_internal_set_fallback(proxy_fallback_match, proxy_handler);
+    /* Allocate shared health table before proxy_health_start() and fork() so
+     * active probes and passive circuit breakers are shared across workers even
+     * when health_check_path is NULL. */
+    (void)proxy_health_table_init();
     proxy_health_start();
 
     int rc;
@@ -3696,6 +3896,7 @@ int cwist_proxy_listen(void) {
     cwist_proxy_transport_stop();
     cwist_app_internal_set_fallback(NULL, NULL);
     proxy_scheduler_shutdown();
+    proxy_health_table_fini();
     g_proxy_front_app_count = 0;
     proxy_clear_started();
     cwist_app_destroy(root); /* also releases detached multiport sub-apps */
@@ -3706,6 +3907,7 @@ int cwist_proxy_listen(void) {
 void cwist_proxy_reset(void) {
     proxy_scheduler_shutdown();
     pthread_mutex_lock(&g_proxy_rules_mu);
+    proxy_health_table_fini_locked();
     for (size_t i = 0; i < g_proxy_rule_count; i++) proxy_rule_free(&g_proxy_rules[i]);
     cwist_free(g_proxy_rules);
     g_proxy_rules = NULL;

@@ -7,6 +7,7 @@
 #include <cwist/security/tls/ech.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/sys/err/cwist_err.h>
+#include "../../net/http/tls_ech.h"
 #include <openssl/ssl.h>
 #include <openssl/opensslv.h>
 #include <openssl/crypto.h>
@@ -236,12 +237,8 @@ cwist_error_t cwist_app_use_ech(cwist_app *app, const char *ech_key, const char 
     OPENSSL_cleanse(priv_buf, priv_len);
     cwist_free(priv_buf);
 
-    if (loaded > 0) {
-        pthread_rwlock_wrlock(&app->ssl_ctx->ctx_lock);
-        if (app->ssl_ctx->ctx && SSL_CTX_set1_ech_keys(app->ssl_ctx->ctx, keys) == 1) {
-            err.error.err_i16 = 0;
-        }
-        pthread_rwlock_unlock(&app->ssl_ctx->ctx_lock);
+    if (loaded > 0 && cwist_https_set_ech_keys(app->ssl_ctx, keys)) {
+        err.error.err_i16 = 0;
     }
 
     SSL_ECH_KEYS_free(keys);

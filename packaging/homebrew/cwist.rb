@@ -8,8 +8,8 @@
 class Cwist < Formula
   desc "C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, PQC TLS)"
   homepage "https://github.com/c4punks/CWIST"
-  url "https://github.com/c4punks/CWIST/releases/download/v4.6.7/cwist-4.6.7.tar.gz"
-  sha256 "612bfb3cfb7bd4dddc85a8a6e98c11f0bc6289ba9ef1d40c9c7446019755161f"
+  url "https://github.com/c4punks/CWIST/releases/download/v4.7.0/cwist-4.7.0.tar.gz"
+  sha256 "c799de676507a9d1c1a1e6e81a3c4de195023ab4fdbcf9119dd1305f28f06db2"
   # The framework itself is MIT; the vendored components it statically links
   # are Apache-2.0 (BoringSSL, cnats), MIT (lsquic, cJSON,
   # multipart-parser-c), BSD-2-Clause, BSD-3-Clause (libttak, uriparser,
@@ -31,8 +31,8 @@ class Cwist < Formula
   uses_from_macos "curl"
 
   def install
-    system "make", "-j#{ENV.make_jobs}", "CWIST_SQLITE_FTS5=1", "VERSION=4.6.7"
-    system "make", "install", "PREFIX=#{prefix}", "CWIST_SQLITE_FTS5=1", "VERSION=4.6.7"
+    system "make", "-j#{ENV.make_jobs}", "CWIST_SQLITE_FTS5=1", "VERSION=4.7.0"
+    system "make", "install", "PREFIX=#{prefix}", "CWIST_SQLITE_FTS5=1", "VERSION=4.7.0"
   end
 
   test do

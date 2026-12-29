@@ -5,13 +5,16 @@
 //! CWIST's server and shutdown state are process-wide, so these tests run
 //! one at a time under `SERIAL`.
 
+mod common;
+
+use common::{free_port, wait_until_up};
 use cwist::{App, Error};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -26,14 +29,6 @@ fn serial() -> MutexGuard<'static, ()> {
     guard
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 /// Counts how many times the value it is moved into is dropped.
 struct DropCounter(Arc<AtomicUsize>);
 
@@ -45,7 +40,7 @@ impl Drop for DropCounter {
 
 /// Builds an app on a new thread (App is not Send), registers `/ping` plus
 /// whatever `setup` adds, and listens; the result arrives on the channel.
-fn serve<F>(port: u16, setup: F) -> mpsc::Receiver<Result<(), Error>>
+fn start<F>(port: u16, setup: F) -> mpsc::Receiver<Result<(), Error>>
 where
     F: FnOnce(&mut App) + Send + 'static,
 {
@@ -80,15 +75,13 @@ fn http_get(port: u16, path: &str) -> Option<(u16, String)> {
     Some((status, body))
 }
 
-fn wait_until_up(port: u16) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if http_get(port, "/ping").is_some() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(25));
-    }
-    false
+fn serve<F>(port: u16, setup: F) -> mpsc::Receiver<Result<(), Error>>
+where
+    F: FnOnce(&mut App) + Send + 'static,
+{
+    let done = start(port, setup);
+    wait_until_up(&done, || http_get(port, "/ping"));
+    done
 }
 
 fn finished(rx: &mpsc::Receiver<Result<(), Error>>) -> Result<(), Error> {
@@ -111,7 +104,6 @@ fn listen_serves_until_shutdown_is_requested() {
         .unwrap();
     });
 
-    assert!(wait_until_up(port), "server did not come up");
     assert_eq!(http_get(port, "/users/7"), Some((200, "user 7".to_owned())));
     assert_eq!(http_get(port, "/missing").map(|(s, _)| s), Some(404));
     assert_eq!(
@@ -142,7 +134,6 @@ fn a_handler_can_stop_its_own_server() {
         })
         .unwrap();
     });
-    assert!(wait_until_up(port));
     assert_eq!(http_get(port, "/stop"), Some((200, "bye".to_owned())));
     assert_eq!(finished(&done), Ok(()));
 }
@@ -152,7 +143,6 @@ fn a_second_listen_while_serving_is_rejected() {
     let _serial = serial();
     let port = free_port();
     let done = serve(port, |_| {});
-    assert!(wait_until_up(port));
 
     let drops = Arc::new(AtomicUsize::new(0));
     let guard = DropCounter(Arc::clone(&drops));
@@ -178,7 +168,6 @@ fn the_process_can_serve_again_after_a_shutdown() {
     for round in 0..2 {
         let port = free_port();
         let done = serve(port, |_| {});
-        assert!(wait_until_up(port), "round {round}: server did not come up");
         cwist::shutdown();
         assert_eq!(finished(&done), Ok(()), "round {round}");
     }
@@ -188,7 +177,7 @@ fn the_process_can_serve_again_after_a_shutdown() {
 fn a_shutdown_requested_before_listen_makes_it_return_at_once() {
     let _serial = serial();
     cwist::shutdown();
-    let done = serve(free_port(), |_| {});
+    let done = start(free_port(), |_| {});
     assert_eq!(finished(&done), Ok(()));
 }
 
@@ -215,7 +204,6 @@ fn completing_after_the_server_stopped_closes_the_connection() {
         .unwrap();
     });
 
-    assert!(wait_until_up(port));
     let mut answered = start_get(port, "/defer");
     let first = rx
         .recv_timeout(Duration::from_secs(5))
@@ -242,6 +230,15 @@ fn completing_after_the_server_stopped_closes_the_connection() {
 }
 
 #[test]
+#[should_panic(expected = "listen failed: Listen { port: 12345 }")]
+fn a_listen_error_takes_precedence_over_a_ready_probe() {
+    // Another process may be answering on the port that listen failed to bind.
+    let (tx, done) = mpsc::channel();
+    tx.send(Err(Error::Listen { port: 12345 })).unwrap();
+    wait_until_up(&done, || Some(()));
+}
+
+#[test]
 fn listening_on_a_busy_port_is_an_error() {
     let _serial = serial();
     let holder = TcpListener::bind("0.0.0.0:0").unwrap();
@@ -253,7 +250,6 @@ fn listening_on_a_busy_port_is_an_error() {
     // A failed start leaves nothing behind: the next server works.
     let port = free_port();
     let done = serve(port, |_| {});
-    assert!(wait_until_up(port));
     cwist::shutdown();
     assert_eq!(finished(&done), Ok(()));
 }
@@ -308,7 +304,6 @@ fn compression_leaves_a_deferred_response_alone() {
         .unwrap();
     });
 
-    assert!(wait_until_up(port));
     let (plain_head, _) = get_accepting_gzip(port, "/plain");
     let (deferred_head, deferred_body) = get_accepting_gzip(port, "/defer");
     // Stop the server before asserting, so a failure cannot leave it running.
@@ -341,8 +336,6 @@ fn async_handler_completes_from_another_thread() {
         })
         .unwrap();
     });
-
-    assert!(wait_until_up(port));
 
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
@@ -401,7 +394,6 @@ fn dropping_an_unanswered_async_response_answers_500() {
         .unwrap();
     });
 
-    assert!(wait_until_up(port));
     assert_eq!(
         http_get(port, "/drop"),
         Some((500, "Internal Server Error".to_owned()))
@@ -459,7 +451,6 @@ fn a_deferred_response_is_read_only_for_the_handler_and_middleware() {
         .unwrap();
     });
 
-    assert!(wait_until_up(port));
     let response = raw_get(port, "/defer");
     // Stop the server before asserting, so a failure here cannot leave it
     // running for the next test.
@@ -495,7 +486,6 @@ fn completing_after_a_timeout_returns_false() {
         .unwrap();
     });
 
-    assert!(wait_until_up(port));
     let response = raw_get(port, "/slow");
     assert!(response.starts_with("HTTP/1.1 504"), "{response}");
 
@@ -531,7 +521,6 @@ fn builtin_rate_limit_answers_429_over_tcp() {
             .unwrap();
     });
 
-    assert!(wait_until_up(port));
     // The readiness probes went through the limiter too; start from a full
     // bucket. SAFETY: the bucket table is guarded by CWIST's own lock.
     unsafe { cwist_sys::cwist_mw_rate_limit_reset() };

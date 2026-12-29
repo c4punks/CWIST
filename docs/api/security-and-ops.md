@@ -110,7 +110,7 @@ int cwist_config_get_int(cwist_config *cfg, const char *key, int default_val);
 bool cwist_config_get_bool(cwist_config *cfg, const char *key, bool default_val);
 void cwist_config_set(cwist_config *cfg, const char *key, const char *value);
 ```
-`cwist_config_load_file()` parses `.env` files (`KEY=value`, optional leading `export `, quoted values without escape processing, `#` comments at start of value or after whitespace). Unreadable files are ignored without error.
+`cwist_config_load_file()` parses `.env` files (`KEY=value`, optional leading `export `, quoted values without escape processing, `#` comments at start of value or after whitespace). A UTF-8 byte order mark at the start of the file is ignored. Unreadable files are ignored without error.
 
 ## Big Dumb Reply (BDR) Response Cache
 
@@ -218,7 +218,7 @@ void cwist_app_enable_openapi(cwist_app *app, const char *json_path,
 void cwist_openapi_annotate(cwist_app *app, const char *method, const char *path,
                             const char *summary, const char *tags);
 ```
-`cwist_app_enable_openapi()` registers `GET json_path` (default `"/openapi.json"`) to generate an OpenAPI 3.1 document from the live route table (converting `:id` segments to `{id}` parameters). A second call on the same `app` is ignored. `cwist_openapi_annotate()` attaches a `summary` and comma-separated `tags` to an operation after OpenAPI is enabled.
+`cwist_app_enable_openapi()` registers `GET json_path` (default `"/openapi.json"`) to generate an OpenAPI 3.1 document from the live route table (converting `:id` segments to `{id}` parameters). Routes that differ only in parameter names, such as `/users/:id` and `/users/:uid`, share one path item and its parameter names. A second call on the same `app` is ignored. `cwist_openapi_annotate()` attaches a `summary` and comma-separated `tags` to an operation after OpenAPI is enabled.
 
 ## Sequenced Fragmentation and Authenticated Envelopes
 
