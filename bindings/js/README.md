@@ -29,10 +29,10 @@ app.listen(8080).then((port) => console.log(`listening on port ${port}`));
 
 - Node.js 22 or newer on Linux or macOS, and what `node-gyp` needs to build
   an addon (Python 3, make, a C compiler).
-- CWIST 4.7 or newer installed with `make install` and found by `pkg-config`.
-  Its bundled libraries must be position-independent, which they are when the
-  Makefile sets `CMAKE_POSITION_INDEPENDENT_CODE`. Otherwise the linker stops
-  with "recompile with -fPIC".
+- CWIST 4.7 or newer, but below 5, installed with `make install` and found by
+  `pkg-config`. Its bundled libraries must be position-independent, which they
+  are when the Makefile sets `CMAKE_POSITION_INDEPENDENT_CODE`. Otherwise the
+  linker stops with "recompile with -fPIC".
 
 ```sh
 make && make install PREFIX=$HOME/.local

@@ -29,6 +29,7 @@ function request(target, method = 'GET') {
 before(async () => {
   fs.writeFileSync(path.join(dir, 'hello.txt'), 'from a file');
   fs.writeFileSync(path.join(dir, '.secret'), 'hidden');
+  fs.writeFileSync(`${dir}.txt`, 'outside');
   app.use((req, res, next) => {
     res.set('X-Order', 'first');
     next();
@@ -71,6 +72,7 @@ before(async () => {
 after(async () => {
   await app.close();
   fs.rmSync(dir, { recursive: true });
+  fs.rmSync(`${dir}.txt`);
 });
 
 test('middleware runs in order, before the handler', async () => {
@@ -134,7 +136,9 @@ test('static files', async () => {
   const cached = await request('/cached/hello.txt');
   assert.equal(cached.headers['cache-control'], 'public, max-age=60');
   assert.equal((await request('/files/.secret')).status, 404);
-  assert.equal((await request('/files/../package.json')).body.includes('cwist'), false);
+  const outside = path.basename(`${dir}.txt`);
+  assert.equal((await request(`/files/../${outside}`)).status, 404);
+  assert.equal((await request(`/files/%2e%2e%2f${outside}`)).status, 403);
 });
 
 test('arguments are checked', () => {
