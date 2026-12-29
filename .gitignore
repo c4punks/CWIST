@@ -6,6 +6,9 @@ tutorials/*/build/
 build-tutorials/
 bindings/rust/target/
 bindings/rust/Cargo.lock
+.dub/
+dub.selections.json
+cwist-test-library
 bindings/d/.dub/
 bindings/d/cwist-test-library
 bindings/d/tests/.dub/

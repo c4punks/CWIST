@@ -1,0 +1,42 @@
+{
+  "name": "cwist",
+  "description": "D bindings for the CWIST C web framework (ImportC raw API plus an idiomatic layer)",
+  "authors": [
+    "CWIST contributors"
+  ],
+  "copyright": "Copyright © 2026, CWIST contributors",
+  "homepage": "https://github.com/c4punks/CWIST",
+  "license": "MIT",
+  "targetType": "library",
+  "toolchainRequirements": {
+    "frontend": ">=2.106"
+  },
+  "sourcePaths": [
+    "bindings/d/source"
+  ],
+  "importPaths": [
+    "bindings/d/source"
+  ],
+  "preGenerateCommands": [
+    "sh \"$PACKAGE_DIR/bindings/d/tools/cwist-flags.sh\" \"$PACKAGE_DIR/.dub/cwist\""
+  ],
+  "dflags": [
+    "@$PACKAGE_DIR/.dub/cwist/cwist-dflags.rsp"
+  ],
+  "lflags": [
+    "@$PACKAGE_DIR/.dub/cwist/cwist-lflags.rsp"
+  ],
+  "buildTypes": {
+    "unittest": {
+      "buildOptions": [
+        "unittests",
+        "debugMode",
+        "debugInfo"
+      ],
+      "dflags": [
+        "-checkaction=context",
+        "-allinst"
+      ]
+    }
+  }
+}
