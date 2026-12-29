@@ -446,7 +446,7 @@ static const char *parse_value(const char *p, const cJSON *variables, cJSON **ou
             gql_add_error(errors, "Internal memory error parsing variable name");
             return p;
         }
-        if (!skip_var_copy && variables && cJSON_IsObject(variables)) {
+        if ((!skip_var_copy || dup_budget) && variables && cJSON_IsObject(variables)) {
             cJSON *v = cJSON_GetObjectItemCaseSensitive(variables, var_name);
             if (v) {
                 if (dup_budget) {
@@ -460,7 +460,7 @@ static const char *parse_value(const char *p, const cJSON *variables, cJSON **ou
                     }
                     *dup_budget -= nodes;
                 }
-                val = cJSON_Duplicate(v, true);
+                if (!skip_var_copy) val = cJSON_Duplicate(v, true);
             }
         }
         if (!val) val = cJSON_CreateNull();
@@ -842,10 +842,17 @@ static bool gql_add_or_merge(cJSON *parent, const char *key, cJSON *value, unsig
         cJSON_Delete(value);
         return true;
     }
-    if (!value->string) value->string = cwist_strdup(key);
-    if (!value->string) {
-        cJSON_Delete(value);
-        return false;
+    if (!value->string || strcmp(value->string, key) != 0) {
+        size_t key_len = strlen(key) + 1;
+        char *key_copy = (char *)cJSON_malloc(key_len);
+        if (!key_copy) {
+            cJSON_Delete(value);
+            return false;
+        }
+        memcpy(key_copy, key, key_len);
+        if (!(value->type & cJSON_StringIsConst) && value->string) cJSON_free(value->string);
+        value->string = key_copy;
+        value->type &= ~cJSON_StringIsConst;
     }
     if (cJSON_ReplaceItemViaPointer(parent, existing, value)) return true;
     cJSON_Delete(value);
@@ -1043,8 +1050,8 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
                 cJSON *selected = budget_ok ? cJSON_CreateObject() : NULL;
                 if (selected) {
                     p = parse_selection_set(p, schema_fields, op_type, variables, selected, errors,
-                                            source_val, depth + 1, total_fields, dup_budget,
-                                            validate_only);
+                                            source_val, depth + 1, total_fields,
+                                            included ? dup_budget : NULL, validate_only);
                 } else {
                     if (budget_ok)
                         gql_add_error(errors, "Internal memory error building selection");
@@ -1277,17 +1284,18 @@ cwist_error_t cwist_graphql_execute(cwist_graphql_schema_t *schema, const char *
             if (!validated) {
                 gql_add_error(errors, "Internal memory error validating query");
             } else {
+                size_t dup_budget = CWIST_GRAPHQL_MAX_DUP_NODES;
                 size_t total_fields = 0;
-                const char *end =
-                    parse_selection_set(selected.selection, target_schema, selected.type, variables,
-                                        validated, errors, NULL, 1, &total_fields, NULL, true);
+                const char *end = parse_selection_set(selected.selection, target_schema,
+                                                      selected.type, variables, validated, errors,
+                                                      NULL, 1, &total_fields, &dup_budget, true);
                 /* selected.end is the byte after the closing brace; what may
                  * follow it (ignored tokens, another operation) was already
                  * checked by gql_select_operation(). */
                 if (end != selected.end)
                     gql_add_error(errors, "Unexpected trailing content after operation");
                 if (cJSON_GetArraySize(errors) == 0) {
-                    size_t dup_budget = CWIST_GRAPHQL_MAX_DUP_NODES;
+                    dup_budget = CWIST_GRAPHQL_MAX_DUP_NODES;
                     total_fields = 0;
                     (void)parse_selection_set(selected.selection, target_schema, selected.type,
                                               variables, data, errors, NULL, 1, &total_fields,
