@@ -1207,12 +1207,17 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
         }
         /* Echo the status code (first 2 bytes) back before closing, unless
          * this Close answers one we sent: RFC 6455 section 5.5.1 asks for a
-         * Close in response only when none was sent before (#1586). */
-        if (!ws->closed)
-            ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, payload, (payload_len >= 2) ? 2 : 0);
+         * Close in response only when none was sent before (#1586). When the
+         * echo or preceding outbound frames remain parked for write readiness,
+         * defer teardown until ws_async_write_ready() drains the queue. */
+        int close_rc = 0;
+        if (!ws->closed) {
+            close_rc = ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, payload,
+                                            (payload_len >= 2) ? 2 : 0);
+        }
         cwist_free(payload);
         ws->closed = true;
-        ws->terminate_pending = true;
+        if (close_rc != 0 || !ws->write_armed) ws->terminate_pending = true;
         return 0;
     }
     if (opcode == CWIST_WS_FRAME_PING && !ws->closed) {
@@ -1415,10 +1420,9 @@ static void ws_async_read_ready(int fd, void *ctx) {
      * worker. Feed after each chunk so invalid or oversized frames are
      * rejected immediately instead of growing the stash until EAGAIN. */
     size_t drained = 0;
-    while (drained < WS_ASYNC_READ_BUDGET) {
+    while (!ws->closed && !ws->terminate_pending && drained < WS_ASYNC_READ_BUDGET) {
         if (ws->stash_len >= WS_ASYNC_MAX_STASH_BYTES) {
             cwist_websocket_async_close_code(ws, 1009);
-            err = true;
             break;
         }
         size_t want = sizeof(buf);
@@ -1432,14 +1436,13 @@ static void ws_async_read_ready(int fd, void *ctx) {
             drained += (size_t)n;
             if (!ws_async_stash_append(ws, (const uint8_t *)buf, (size_t)n)) {
                 cwist_websocket_async_close_code(ws, 1009);
-                err = true;
                 break;
             }
             if (ws_async_feed(ws) != 0) {
-                err = true;
+                if (!ws->closed) err = true;
                 break;
             }
-            if (ws->terminate_pending) break;
+            if (ws->closed || ws->terminate_pending) break;
             continue;
         }
         if (n == 0) {
@@ -1569,16 +1572,15 @@ static cwist_websocket_async *ws_async_attach_common(int fd, void *tls,
         }
     }
     bool fail = false;
-    if (initial_len > 0) {
+    if (initial_len > 0 && !ws->closed && !ws->terminate_pending) {
         if (!ws_async_stash_append(ws, initial, initial_len)) fail = true;
-        if (!fail && ws_async_feed(ws) != 0) fail = true;
+        if (!fail && ws_async_feed(ws) != 0 && !ws->closed) fail = true;
     }
     /* TLS may already hold decrypted records that no fd event will report:
      * read them before the first reactor wait. */
-    while (tls && !fail && !ws->terminate_pending) {
+    while (tls && !fail && !ws->closed && !ws->terminate_pending) {
         if (ws->stash_len >= WS_ASYNC_MAX_STASH_BYTES) {
             cwist_websocket_async_close_code(ws, 1009);
-            fail = true;
             break;
         }
         uint8_t buf[WS_ASYNC_READ_CHUNK];
@@ -1587,7 +1589,14 @@ static cwist_websocket_async *ws_async_attach_common(int fd, void *tls,
         if (want > stash_room) want = stash_room;
         ssize_t n = ws_async_io_recv(ws, buf, want);
         if (n > 0) {
-            if (!ws_async_stash_append(ws, buf, (size_t)n) || ws_async_feed(ws) != 0) fail = true;
+            if (!ws_async_stash_append(ws, buf, (size_t)n)) {
+                cwist_websocket_async_close_code(ws, 1009);
+                break;
+            }
+            if (ws_async_feed(ws) != 0) {
+                if (!ws->closed) fail = true;
+                break;
+            }
             continue;
         }
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;

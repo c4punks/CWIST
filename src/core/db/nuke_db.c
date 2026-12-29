@@ -46,19 +46,84 @@
 static cwist_nuke_db_t g_nuke = {0};
 static pthread_t g_sync_thread = 0;
 static bool g_sync_thread_valid = false;
-static pthread_mutex_t g_sync_thread_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_sync_wait_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_sync_wait_cond;
+static bool g_sync_wait_cond_ready = false;
+static bool g_sync_requested = false;
+static bool g_sync_stop = false;
+static bool g_sync_thread_started = false;
 static _Atomic bool g_running = false; /* read by the sync thread, written by init/close */
 static _Atomic bool g_is_disk_mode = false; /* mirrors g_nuke.is_disk_mode for lock-free reads */
+static _Atomic pid_t g_owner_pid = 0;
 static pthread_mutex_t g_nuke_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_lifecycle_lock = PTHREAD_MUTEX_INITIALIZER;
-static sigset_t g_sigset;
-static sigset_t g_saved_sigmask;
-static bool g_sigmask_saved = false;
-static pthread_t g_init_thread = 0;
 static pthread_once_t g_atexit_once = PTHREAD_ONCE_INIT;
+static pthread_once_t g_atfork_once = PTHREAD_ONCE_INIT;
+
+/* Retained in forked children solely so LeakSanitizer does not report inherited
+ * parent allocations as leaked when a child exits without closing parent handles.
+ * volatile + used prevent dead-store elimination under -O2/-O3 and LTO. */
+#if defined(__GNUC__) || defined(__clang__)
+#define CWIST_NUKE_LSAN_ROOT __attribute__((used))
+#else
+#define CWIST_NUKE_LSAN_ROOT
+#endif
+static CWIST_NUKE_LSAN_ROOT sqlite3 *volatile g_fork_detached_disk_db = NULL;
+static CWIST_NUKE_LSAN_ROOT sqlite3 *volatile g_fork_detached_mem_db = NULL;
+static CWIST_NUKE_LSAN_ROOT char *volatile g_fork_detached_disk_path = NULL;
 
 static void nuke_register_atexit(void) {
     atexit(cwist_nuke_close);
+}
+
+static void nuke_atfork_child(void) {
+    g_fork_detached_disk_db = g_nuke.disk_db;
+    g_fork_detached_mem_db = g_nuke.mem_db;
+    g_fork_detached_disk_path = g_nuke.disk_path;
+    memset(&g_nuke, 0, sizeof(g_nuke));
+    g_sync_thread = 0;
+    g_sync_thread_valid = false;
+    g_sync_stop = false;
+    g_sync_requested = false;
+    g_sync_thread_started = false;
+    g_sync_wait_cond_ready = false;
+    atomic_store_explicit(&g_running, false, memory_order_release);
+    atomic_store_explicit(&g_is_disk_mode, false, memory_order_release);
+    atomic_store_explicit(&g_owner_pid, 0, memory_order_release);
+    (void)pthread_mutex_init(&g_sync_wait_lock, NULL);
+    (void)pthread_mutex_init(&g_nuke_lock, NULL);
+    (void)pthread_mutex_init(&g_lifecycle_lock, NULL);
+}
+
+static void nuke_register_atfork(void) {
+    pthread_atfork(NULL, NULL, nuke_atfork_child);
+}
+
+static bool nuke_cond_init(pthread_cond_t *cond) {
+#if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
+    return pthread_cond_init(cond, NULL) == 0;
+#else
+    pthread_condattr_t attr;
+    if (pthread_condattr_init(&attr) != 0) return false;
+    bool ok = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) == 0 &&
+              pthread_cond_init(cond, &attr) == 0;
+    pthread_condattr_destroy(&attr);
+    return ok;
+#endif
+}
+
+static void nuke_deadline_after_ms(struct timespec *ts, int ms) {
+#if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
+    clock_gettime(CLOCK_REALTIME, ts);
+#else
+    clock_gettime(CLOCK_MONOTONIC, ts);
+#endif
+    ts->tv_sec += ms / 1000;
+    ts->tv_nsec += (long)(ms % 1000) * 1000000L;
+    if (ts->tv_nsec >= 1000000000L) {
+        ts->tv_sec++;
+        ts->tv_nsec -= 1000000000L;
+    }
 }
 
 #if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__APPLE__)
@@ -250,13 +315,14 @@ static void nuke_switch_to_disk(void) {
  */
 static int nuke_commit_hook(void *arg) {
     CWIST_UNUSED(arg);
-    if (g_running && !atomic_load_explicit(&g_is_disk_mode, memory_order_acquire)) {
-        pthread_mutex_lock(&g_sync_thread_lock);
-        if (g_sync_thread_valid) {
-            // Send signal to wake up sync thread
-            pthread_kill(g_sync_thread, SIGUSR2);
+    if (atomic_load_explicit(&g_running, memory_order_acquire) &&
+        !atomic_load_explicit(&g_is_disk_mode, memory_order_acquire)) {
+        pthread_mutex_lock(&g_sync_wait_lock);
+        if (g_sync_thread_valid && g_sync_wait_cond_ready) {
+            g_sync_requested = true;
+            pthread_cond_signal(&g_sync_wait_cond);
         }
-        pthread_mutex_unlock(&g_sync_thread_lock);
+        pthread_mutex_unlock(&g_sync_wait_lock);
     }
     return 0;
 }
@@ -332,21 +398,25 @@ static void nuke_cleanup_internal(void) {
  * @brief Stop the sync thread, flush state, and tear down the global NUKE context.
  */
 void cwist_nuke_close(void) {
+    pid_t owner = atomic_load_explicit(&g_owner_pid, memory_order_acquire);
+    if (owner != 0 && owner != getpid()) {
+        return;
+    }
     pthread_mutex_lock(&g_lifecycle_lock);
     if (!atomic_exchange(&g_running, false)) {
         pthread_mutex_unlock(&g_lifecycle_lock);
         return;
     }
 
-    // Wake up the sync thread if it's sleeping/waiting
-    pthread_mutex_lock(&g_sync_thread_lock);
+    pthread_mutex_lock(&g_sync_wait_lock);
     bool has_thread = g_sync_thread_valid;
     pthread_t tid = g_sync_thread;
-    if (has_thread) {
-        pthread_kill(tid, SIGUSR1);
-        g_sync_thread_valid = false;
+    g_sync_stop = true;
+    if (g_sync_wait_cond_ready) {
+        pthread_cond_broadcast(&g_sync_wait_cond);
     }
-    pthread_mutex_unlock(&g_sync_thread_lock);
+    g_sync_thread_valid = false;
+    pthread_mutex_unlock(&g_sync_wait_lock);
 
     if (has_thread) {
         pthread_join(tid, NULL);
@@ -356,72 +426,64 @@ void cwist_nuke_close(void) {
     cwist_nuke_sync();
     nuke_cleanup_internal();
 
-    if (g_sigmask_saved) {
-        if (pthread_equal(pthread_self(), g_init_thread)) {
-            pthread_sigmask(SIG_SETMASK, &g_saved_sigmask, NULL);
-        }
-        g_sigmask_saved = false;
+    pthread_mutex_lock(&g_sync_wait_lock);
+    if (g_sync_wait_cond_ready) {
+        pthread_cond_destroy(&g_sync_wait_cond);
+        g_sync_wait_cond_ready = false;
     }
+    g_sync_stop = false;
+    g_sync_requested = false;
+    g_sync_thread_started = false;
+    pthread_mutex_unlock(&g_sync_wait_lock);
+    atomic_store_explicit(&g_owner_pid, 0, memory_order_release);
     pthread_mutex_unlock(&g_lifecycle_lock);
 }
 
 /**
- * @brief Background sync thread that handles periodic checkpoints and signal-driven flushes.
+ * @brief Background sync thread that handles periodic checkpoints and commit-driven flushes.
  * @param arg Unused thread argument.
  * @return Always NULL for pthread compatibility.
  */
 static void *sync_thread_func(void *arg) {
     CWIST_UNUSED(arg);
-    struct timespec timeout;
-    int signum;
 
-    while (g_running) {
-        timeout.tv_sec = g_nuke.sync_interval_ms / 1000;
-        timeout.tv_nsec = (g_nuke.sync_interval_ms % 1000) * 1000000;
+    pthread_mutex_lock(&g_sync_wait_lock);
+    g_sync_thread_started = true;
+    pthread_cond_broadcast(&g_sync_wait_cond);
+    pthread_mutex_unlock(&g_sync_wait_lock);
 
-        // Wait for signals (INT, TERM, USR1, USR2) or Timeout
-#if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__APPLE__)
-#define sigtimedwait bsd_sigtimedwait
-#endif
+    for (;;) {
+        bool do_sync = false;
+        bool timed_out = false;
 
-        signum = sigtimedwait(&g_sigset, NULL, &timeout);
-
-        if (signum > 0) {
-            if (signum == SIGUSR1) {
-                // Requested to stop via cwist_nuke_close
+        pthread_mutex_lock(&g_sync_wait_lock);
+        while (!g_sync_stop && !g_sync_requested &&
+               atomic_load_explicit(&g_running, memory_order_acquire)) {
+            struct timespec deadline;
+            nuke_deadline_after_ms(&deadline, g_nuke.sync_interval_ms > 0 ? g_nuke.sync_interval_ms : 1000);
+            int rc = pthread_cond_timedwait(&g_sync_wait_cond, &g_sync_wait_lock, &deadline);
+            if (rc == ETIMEDOUT) {
+                timed_out = true;
                 break;
             }
+        }
+        if (g_sync_stop || !atomic_load_explicit(&g_running, memory_order_acquire)) {
+            pthread_mutex_unlock(&g_sync_wait_lock);
+            break;
+        }
+        if (g_sync_requested) {
+            g_sync_requested = false;
+            do_sync = true;
+        }
+        pthread_mutex_unlock(&g_sync_wait_lock);
 
-            if (signum == SIGUSR2) {
-                // Immediate sync requested via commit hook
-                cwist_nuke_sync();
-                continue;
-            }
-
-            // Handle termination signals (SIGINT, SIGTERM).
-            // Sync state without closing live handles while other threads may still use them.
-            printf("\n[NukeDB] Intercepted Signal %d. Saving data...\n", signum);
-
+        if (do_sync) {
             cwist_nuke_sync();
-            g_running = false;
-
-            // Unblock the signal first
-            sigset_t s;
-            sigemptyset(&s);
-            sigaddset(&s, signum);
-            pthread_sigmask(SIG_UNBLOCK, &s, NULL);
-
-            // Restore default handler and re-raise
-            signal(signum, SIG_DFL);
-            raise(signum);
-            return NULL;
-        } else { // Timeout (EAGAIN) or Interruption
-            if (errno == EAGAIN && g_running && g_nuke.auto_sync) {
-                if (cwist_is_ram_critical(CWIST_MIB(128))) {
-                    nuke_switch_to_disk();
-                } else {
-                    cwist_nuke_sync();
-                }
+        } else if (timed_out && g_nuke.auto_sync) {
+            if (cwist_is_ram_critical(CWIST_MIB(128))) {
+                nuke_switch_to_disk();
+            } else {
+                cwist_nuke_sync();
             }
         }
     }
@@ -517,38 +579,44 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
         sqlite3_commit_hook(g_nuke.mem_db, nuke_commit_hook, NULL);
     }
 
-    atomic_store(&g_running, true);
-
-    // 4. Setup Signal Interception
-    sigemptyset(&g_sigset);
-    sigaddset(&g_sigset, SIGINT);
-    sigaddset(&g_sigset, SIGTERM);
-    sigaddset(&g_sigset, SIGUSR1);
-    sigaddset(&g_sigset, SIGUSR2);
-
-    sigset_t saved;
-    sigemptyset(&saved);
-    if (pthread_sigmask(SIG_BLOCK, &g_sigset, &saved) == 0) {
-        g_saved_sigmask = saved;
-        g_init_thread = pthread_self();
-        g_sigmask_saved = true;
-    } else {
-        g_sigmask_saved = false;
+    // 4. Initialize portable condvar wakeup (no process-wide sigmask hijacking)
+    pthread_mutex_lock(&g_sync_wait_lock);
+    g_sync_stop = false;
+    g_sync_requested = false;
+    g_sync_thread_started = false;
+    bool cond_ok = nuke_cond_init(&g_sync_wait_cond);
+    g_sync_wait_cond_ready = cond_ok;
+    pthread_mutex_unlock(&g_sync_wait_lock);
+    if (!cond_ok) {
+        nuke_cleanup_internal();
+        pthread_mutex_unlock(&g_lifecycle_lock);
+        return CWIST_NUKE_ERR_GENERIC;
     }
 
-    // 5. Start Sync/Signal Thread
-    pthread_mutex_lock(&g_sync_thread_lock);
+    pthread_once(&g_atfork_once, nuke_register_atfork);
+    atomic_store_explicit(&g_owner_pid, getpid(), memory_order_release);
+    atomic_store_explicit(&g_running, true, memory_order_release);
+
+    // 5. Start Sync Thread and wait until startup completes so an immediate fork()
+    // cannot inherit an in-flight pthread creation lock.
+    pthread_mutex_lock(&g_sync_wait_lock);
     int create_rc = pthread_create(&g_sync_thread, NULL, sync_thread_func, NULL);
     if (create_rc == 0) {
         g_sync_thread_valid = true;
-    }
-    pthread_mutex_unlock(&g_sync_thread_lock);
-    if (create_rc != 0) {
-        atomic_store(&g_running, false);
-        if (g_sigmask_saved) {
-            pthread_sigmask(SIG_SETMASK, &g_saved_sigmask, NULL);
-            g_sigmask_saved = false;
+        while (!g_sync_thread_started) {
+            pthread_cond_wait(&g_sync_wait_cond, &g_sync_wait_lock);
         }
+    }
+    pthread_mutex_unlock(&g_sync_wait_lock);
+    if (create_rc != 0) {
+        atomic_store_explicit(&g_running, false, memory_order_release);
+        atomic_store_explicit(&g_owner_pid, 0, memory_order_release);
+        pthread_mutex_lock(&g_sync_wait_lock);
+        if (g_sync_wait_cond_ready) {
+            pthread_cond_destroy(&g_sync_wait_cond);
+            g_sync_wait_cond_ready = false;
+        }
+        pthread_mutex_unlock(&g_sync_wait_lock);
         nuke_cleanup_internal();
         pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;

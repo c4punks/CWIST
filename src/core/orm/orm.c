@@ -521,6 +521,7 @@ static char *cwist_orm_json_to_sql_literal(const cwist_orm_t *orm, const cJSON *
             snprintf(buf, sizeof(buf), "%.0f", value);
         } else {
             snprintf(buf, sizeof(buf), "%.17g", value);
+            cwist_number_use_dot(buf);
         }
         return strdup(buf);
     }

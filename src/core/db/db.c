@@ -191,6 +191,7 @@ cwist_error_t cwist_db_serialize(cwist_db *db, void **out, size_t *out_len) {
     }
     memcpy(copy, image, (size_t)size);
     sqlite3_free(image);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
 
     *out = copy;
     *out_len = (size_t)size;

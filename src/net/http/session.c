@@ -770,6 +770,21 @@ size_t cwist_session_revocation_set_max(size_t max_entries) {
  * arguments or allocation failure. Caller must free with
  * cwist_session_destroy().
  */
+static char *session_effective_cookie_name_locked(const cwist_app *app) {
+    if (!app || !app->session_name || !app->session_name[0]) return NULL;
+    const char *base = app->session_name;
+    if (app->use_ssl && strncasecmp(base, "__Host-", 7) != 0 &&
+        strncasecmp(base, "__Secure-", 9) != 0) {
+        size_t base_len = strlen(base);
+        char *host_name = cwist_alloc(7 + base_len + 1);
+        if (!host_name) return NULL;
+        memcpy(host_name, "__Host-", 7);
+        memcpy(host_name + 7, base, base_len + 1);
+        return host_name;
+    }
+    return cwist_strdup(base);
+}
+
 cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
                                      cwist_http_response *res) {
     if (!app || !req || !res) return NULL;
@@ -801,6 +816,7 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
         return NULL;
     }
     session->revocation = NULL;
+    session->session_id = NULL;
     session->modified = false;
     session->invalidated = false;
     session->loaded = false;
@@ -967,7 +983,7 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
          * __Secure- name needs Secure, and some browsers keep a cookie whose
          * deletion does not match its Path/Secure attributes (#957). */
         pthread_mutex_lock(&g_session_config_lock);
-        char *del_name = session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+        char *del_name = session_effective_cookie_name_locked(session->app);
         pthread_mutex_unlock(&g_session_config_lock);
         if (!del_name) return -1;
         size_t del_len = strlen(del_name) + 64;
@@ -994,7 +1010,7 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     if (!session->session_id) return -1;
 
     pthread_mutex_lock(&g_session_config_lock);
-    char *commit_name = session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+    char *commit_name = session_effective_cookie_name_locked(session->app);
     int commit_max_age = session->app->session_max_age;
     pthread_mutex_unlock(&g_session_config_lock);
     if (!commit_name) return -1;

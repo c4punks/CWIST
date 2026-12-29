@@ -485,7 +485,7 @@ static const char *parse_arguments(const char *p, const cJSON *variables, cJSON 
                 cJSON_Delete(args);
                 return p;
             }
-            if (!skip_var_copy && variables && cJSON_IsObject(variables)) {
+            if ((!skip_var_copy || dup_budget) && variables && cJSON_IsObject(variables)) {
                 cJSON *v = cJSON_GetObjectItemCaseSensitive(variables, var_name);
                 if (v) {
                     if (dup_budget) {
@@ -501,7 +501,7 @@ static const char *parse_arguments(const char *p, const cJSON *variables, cJSON 
                         }
                         *dup_budget -= nodes;
                     }
-                    val = cJSON_Duplicate(v, true);
+                    if (!skip_var_copy) val = cJSON_Duplicate(v, true);
                 }
             }
             if (!val) val = cJSON_CreateNull();
@@ -656,10 +656,15 @@ static bool gql_add_or_merge(cJSON *parent, const char *key, cJSON *value, unsig
         cJSON_Delete(value);
         return true;
     }
-    if (!value->string) value->string = cwist_strdup(key);
-    if (!value->string) {
-        cJSON_Delete(value);
-        return false;
+    if (!value->string || strcmp(value->string, key) != 0) {
+        char *dup_key = cwist_strdup(key);
+        if (!dup_key) {
+            cJSON_Delete(value);
+            return false;
+        }
+        if (value->string && !(value->type & cJSON_StringIsConst)) cJSON_free(value->string);
+        value->string = dup_key;
+        value->type &= ~cJSON_StringIsConst;
     }
     if (cJSON_ReplaceItemViaPointer(parent, existing, value)) return true;
     cJSON_Delete(value);

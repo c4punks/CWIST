@@ -1823,15 +1823,19 @@ static cwist_error_t cwist_app_refresh_https_context(cwist_app *app) {
         return err;
     }
 
-    if (app->ssl_ctx) {
-        cwist_https_destroy_context(app->ssl_ctx);
-        app->ssl_ctx = NULL;
-    }
-
     cwist_https_options options = {.enable_http2 = app->use_https2,
                                    .enable_http3 = app->use_https3};
-    return cwist_https_init_context_with_options(&app->ssl_ctx, app->cert_path, app->key_path,
-                                                 &options, app);
+    cwist_https_context *next = NULL;
+    err = cwist_https_init_context_with_options(&next, app->cert_path, app->key_path,
+                                                &options, app);
+    if (!cwist_error_is_ok(&err)) {
+        return err;
+    }
+    if (app->ssl_ctx) {
+        cwist_https_destroy_context(app->ssl_ctx);
+    }
+    app->ssl_ctx = next;
+    return err;
 }
 
 static void static_ssl_http1_handler(cwist_https_connection *conn, void *ctx);
@@ -2310,6 +2314,12 @@ cwist_error_t cwist_app_use_https(cwist_app *app, const char *cert_path, const c
 void cwist_app_use_pqc_layer(cwist_app *app, bool enabled) {
     if (!app) return;
     app->pqc_layer_enabled = enabled;
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+    if (app->use_ssl && app->cert_path && app->key_path) {
+        cwist_error_t err = cwist_app_refresh_https_context(app);
+        cwist_error_dispose(&err);
+    }
+#endif
 }
 
 void cwist_app_set_tls_groups(cwist_app *app, const char *groups) {
@@ -2321,6 +2331,12 @@ void cwist_app_set_tls_groups(cwist_app *app, const char *groups) {
     if (groups) {
         app->tls_groups = cwist_strdup(groups);
     }
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+    if (app->use_ssl && app->cert_path && app->key_path) {
+        cwist_error_t err = cwist_app_refresh_https_context(app);
+        cwist_error_dispose(&err);
+    }
+#endif
 }
 
 cwist_error_t cwist_app_use_https2(cwist_app *app, bool enabled) {
@@ -4679,6 +4695,17 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
                 !res->use_file_stream && !res->stream_mode &&
                 (endpoint_fixed || duration_ms > threshold) && !app_bdr_response_is_private(res)) {
                 bdr_learned = cwist_http_stringify_response(res);
+                if (bdr_learned) {
+                    if (endpoint_fixed) {
+                        cwist_bdr_put_fixed(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
+                                            bdr_learned->size);
+                    } else {
+                        cwist_bdr_put(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
+                                      bdr_learned->size);
+                    }
+                    cwist_sstring_destroy(bdr_learned);
+                    bdr_learned = NULL;
+                }
             }
         }
 
@@ -4688,20 +4715,9 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
                                      ? cwist_http_send_response_head(client_fd, res)
                                      : cwist_http_send_response(client_fd, res);
         if (send_err.error.err_i16 < 0) {
-            if (bdr_learned) cwist_sstring_destroy(bdr_learned);
             cwist_http_response_destroy(res);
             cwist_http_request_destroy(req);
             return APP_SERVE_CLOSE;
-        }
-
-        if (bdr_learned) {
-            if (endpoint_fixed) {
-                cwist_bdr_put_fixed(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
-                                    bdr_learned->size);
-            } else {
-                cwist_bdr_put(app->bdr_ctx, "GET", bdr_key, bdr_learned->data, bdr_learned->size);
-            }
-            cwist_sstring_destroy(bdr_learned);
         }
         // ------------------------------
     }

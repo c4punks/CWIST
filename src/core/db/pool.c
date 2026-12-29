@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 struct cwist_db_pool {
     char *path;
@@ -18,6 +19,7 @@ struct cwist_db_pool {
     size_t *idle_slots;
     bool *leased;
     bool closing;
+    pid_t owner_pid;
     _Atomic size_t acquire_refs;
     pthread_mutex_t mtx;
     pthread_cond_t cond;
@@ -121,6 +123,7 @@ cwist_db_pool_t *cwist_db_pool_create(const char *path, size_t max_conns) {
     mutex_ready = true;
     if (!pool_cond_init(&pool->cond)) goto fail;
     cond_ready = true;
+    pool->owner_pid = getpid();
     pool->max_conns = max_conns;
     for (size_t i = 0; i < max_conns; ++i) {
         /* cwist_db_open reports failures on the JSON channel, not INT16. */
@@ -171,7 +174,7 @@ static void pool_acquire_leave_locked(cwist_db_pool_t *pool) {
  * @return Leased connection to pass to cwist_db_pool_release(), or NULL if the pool is NULL or
  * closing. Thread-safe; the caller must not use the connection after releasing it. */
 cwist_db *cwist_db_pool_acquire(cwist_db_pool_t *pool) {
-    if (!pool) return NULL;
+    if (!pool || pool->owner_pid != getpid()) return NULL;
     atomic_fetch_add_explicit(&pool->acquire_refs, 1, memory_order_acquire);
     pthread_mutex_lock(&pool->mtx);
     while (!pool->closing && pool->idle_count == 0) pthread_cond_wait(&pool->cond, &pool->mtx);
@@ -187,7 +190,7 @@ cwist_db *cwist_db_pool_acquire(cwist_db_pool_t *pool) {
  * @return Leased connection to pass to cwist_db_pool_release(), or NULL on invalid arguments,
  *         on timeout, or if the pool is closing. Thread-safe. */
 cwist_db *cwist_db_pool_acquire_timeout(cwist_db_pool_t *pool, int timeout_ms) {
-    if (!pool || timeout_ms < 0) return NULL;
+    if (!pool || timeout_ms < 0 || pool->owner_pid != getpid()) return NULL;
     struct timespec deadline;
     pool_deadline_after_ms(&deadline, timeout_ms);
     atomic_fetch_add_explicit(&pool->acquire_refs, 1, memory_order_acquire);
@@ -207,7 +210,7 @@ cwist_db *cwist_db_pool_acquire_timeout(cwist_db_pool_t *pool, int timeout_ms) {
  *             and still be leased. Invalid or already-released connections are ignored.
  * Thread-safe. */
 void cwist_db_pool_release(cwist_db_pool_t *pool, cwist_db *conn) {
-    if (!pool || !conn) return;
+    if (!pool || !conn || pool->owner_pid != getpid()) return;
     pthread_mutex_lock(&pool->mtx);
     size_t slot = conn->pool_slot;
     if (slot < pool->max_conns && pool->conns[slot] == conn && pool->leased[slot] &&
@@ -240,7 +243,7 @@ size_t cwist_db_pool_in_use(cwist_db_pool_t *pool) {
  * @retval false The wait timed out with connections still leased; the pool is left alive and
  * closing, so further acquires fail and the caller must retry the destroy. Thread-safe. */
 bool cwist_db_pool_destroy_timeout(cwist_db_pool_t *pool, int timeout_ms) {
-    if (!pool || timeout_ms < -1) return false;
+    if (!pool || timeout_ms < -1 || pool->owner_pid != getpid()) return false;
     pthread_mutex_lock(&pool->mtx);
     pool->closing = true;
     pthread_cond_broadcast(&pool->cond);

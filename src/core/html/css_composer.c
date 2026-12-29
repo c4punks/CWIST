@@ -4,6 +4,7 @@
  */
 
 #include <cwist/core/html/css_composer.h>
+#include "../utils/number_internal.h"
 #include <cwist/core/mem/alloc.h>
 #include "../utils/number_internal.h"
 #include <stdint.h>
@@ -216,6 +217,16 @@ cwist_sstring *cwist_css_generate_variables(const cwist_css_config *cfg) {
     get_shifted_hex(cfg->secondary_color, cfg->is_dark_mode ? 0.1f : -0.1f, s_hover);
     get_shifted_hex(cfg->secondary_color, cfg->is_dark_mode ? 0.15f : -0.15f, s_active);
 
+    const float px[] = {cfg->roundness_px * 0.5f,    cfg->roundness_px,
+                        cfg->roundness_px * 1.5f,    cfg->spacing_base_px,
+                        cfg->spacing_base_px * 2.0f, cfg->spacing_base_px * 4.0f,
+                        cfg->spacing_base_px * 8.0f};
+    char len[sizeof(px) / sizeof(px[0])][64];
+    for (size_t i = 0; i < sizeof(px) / sizeof(px[0]); i++) {
+        snprintf(len[i], sizeof(len[i]), "%.1f", px[i]);
+        cwist_number_use_dot(len[i]);
+    }
+
     char buf[1024];
     snprintf(buf, sizeof(buf),
              ":root {\n"
@@ -229,20 +240,18 @@ cwist_sstring *cwist_css_generate_variables(const cwist_css_config *cfg) {
              "  --bg-surface: %s;\n"
              "  --text-main: %s;\n"
              "  --text-muted: %s;\n"
-             "  --radius-sm: %.1fpx;\n"
-             "  --radius-md: %.1fpx;\n"
-             "  --radius-lg: %.1fpx;\n"
-             "  --space-1: %.1fpx;\n"
-             "  --space-2: %.1fpx;\n"
-             "  --space-4: %.1fpx;\n"
-             "  --space-8: %.1fpx;\n"
+             "  --radius-sm: %spx;\n"
+             "  --radius-md: %spx;\n"
+             "  --radius-lg: %spx;\n"
+             "  --space-1: %spx;\n"
+             "  --space-2: %spx;\n"
+             "  --space-4: %spx;\n"
+             "  --space-8: %spx;\n"
              "}\n",
              p_hex, p_hover, p_active, s_hex, s_hover, s_active,
              cfg->is_dark_mode ? "#121212" : "#FFFFFF", cfg->is_dark_mode ? "#1E1E1E" : "#F3F4F6",
              cfg->is_dark_mode ? "#F9FAFB" : "#111827", cfg->is_dark_mode ? "#9CA3AF" : "#6B7280",
-             cfg->roundness_px * 0.5f, cfg->roundness_px, cfg->roundness_px * 1.5f,
-             cfg->spacing_base_px, cfg->spacing_base_px * 2.0f, cfg->spacing_base_px * 4.0f,
-             cfg->spacing_base_px * 8.0f);
+             len[0], len[1], len[2], len[3], len[4], len[5], len[6]);
 
     if (!append_ok(css, buf)) {
         cwist_sstring_destroy(css);
