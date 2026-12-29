@@ -75,6 +75,9 @@ jobs:
           npx --yes "node-gyp@$NODE_GYP_VERSION" rebuild
           npm test
 
+      - name: Smoke-test the hello example
+        run: bash scripts/ci/hello_smoke.sh example/js-hello/server.js "CWIST JS"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 26

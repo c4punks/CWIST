@@ -572,7 +572,8 @@ Runnable demos under [example/](example/): a [minimal server](example/simple-ser
 [WebSocket Othello game](example/othello-web), [WebRTC](example/webrtc),
 [WebTransport](example/webtransport), the WASM hosts
 ([Service Worker](example/wasm-service-worker), [wasip2](example/wasip2-kv)),
-[Rust](example/rust-hello), [Zig](example/zig-hello) and [D](example/d-hello) hello-worlds, and the
+[Rust](example/rust-hello), [Zig](example/zig-hello), [D](example/d-hello) and
+[JavaScript](example/js-hello) hello-worlds, and the
 [rps-showcase](example/rps-showcase) throughput demo. The
 [examples table](docs/README.md#4-runnable-examples) lists them all.
 
