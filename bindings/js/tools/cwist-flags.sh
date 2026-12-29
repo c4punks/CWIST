@@ -17,14 +17,15 @@ case "$mode" in
         # cwist.pc names curl and nghttp2 as plain -l flags; their own
         # pkg-config files supply the directory when it is not a default one
         # (Homebrew on macOS). Optional: without them the library must be on
-        # a default path.
+        # a default path. They come after the directories of CWIST: one that
+        # also holds an OpenSSL must not replace the bundled BoringSSL.
         dirs=""
         for dep in libcurl libnghttp2; do
             if pkg-config --exists "$dep"; then
                 dirs="$dirs $(pkg-config --libs-only-L "$dep")"
             fi
         done
-        echo "$dirs $(pkg-config --static --libs cwist)"
+        echo "$(pkg-config --static --libs cwist) $dirs"
         ;;
     *)
         echo "cwist-flags.sh: unknown mode $mode" >&2
