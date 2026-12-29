@@ -61,6 +61,8 @@ typedef struct js_app {
     atomic_bool returned;
     atomic_uint queued;
     atomic_size_t tls_open; /* Exchanges with by_writer that are not completed. */
+    pthread_mutex_t lock;   /* Guards open and the links of its exchanges. */
+    struct exchange *open;  /* Exchanges without an answer. */
     msg listening;
     msg closed;
 } js_app;
@@ -80,7 +82,7 @@ typedef struct exchange {
     msg head;
     js_app *app;
     cwist_async *async;
-    bool answered;
+    struct exchange *next, **link; /* In js_app.open; link is NULL once answered. */
     bool by_writer; /* HTTP/1.1 over TLS: completing it writes to the socket. */
     int fd;
     uint32_t route;
@@ -137,6 +139,7 @@ static void app_ref(js_app *app) {
 static void app_unref(js_app *app) {
     if (atomic_fetch_sub(&app->refs, 1) != 1) return;
     cwist_app_destroy(app->app); /* Releases every route context. */
+    pthread_mutex_destroy(&app->lock);
     free(app);
 }
 
@@ -376,23 +379,70 @@ static void writers_close(js_app *app) {
 
 /* --- Answers -------------------------------------------------------------- */
 
+/* JavaScript, or the end of the server, answers an exchange: the first one that
+ * takes it off the list of open ones. */
+
+static void exchange_open(exchange *ex) {
+    js_app *app = ex->app;
+    pthread_mutex_lock(&app->lock);
+    ex->next = app->open;
+    ex->link = &app->open;
+    if (ex->next) ex->next->link = &ex->next;
+    app->open = ex;
+    pthread_mutex_unlock(&app->lock);
+}
+
+/* With the lock of the app held. False when it was already answered. */
+static bool exchange_take(exchange *ex) {
+    if (!ex->link) return false;
+    *ex->link = ex->next;
+    if (ex->next) ex->next->link = ex->link;
+    ex->link = NULL;
+    return true;
+}
+
+/* Complete an exchange after the end of the server. */
+static void complete_late(js_app *app, cwist_async *async, bool by_writer, int fd,
+                          cwist_http_response *res, cwist_http_status_t status) {
+    if (by_writer) shutdown(fd, SHUT_RDWR); /* Fail the write instead of waiting for it. */
+    complete(async, res, status);
+    if (by_writer) atomic_fetch_sub(&app->tls_open, 1);
+}
+
 /* Complete the exchange, see complete(). Takes @p res. False when it was
- * already answered. JavaScript thread. */
+ * already answered. */
 static bool exchange_answer(exchange *ex, cwist_http_response *res, cwist_http_status_t status) {
-    if (ex->answered) {
+    pthread_mutex_lock(&ex->app->lock);
+    bool first = exchange_take(ex);
+    pthread_mutex_unlock(&ex->app->lock);
+    if (!first) {
         if (res) cwist_http_response_destroy(res);
-        return false;
-    }
-    ex->answered = true;
-    if (!ex->by_writer) {
+    } else if (!ex->by_writer) {
         complete(ex->async, res, status);
     } else if (!writers_push(ex, res, status)) {
-        /* The server is gone. Fail the write instead of waiting for it. */
-        shutdown(ex->fd, SHUT_RDWR);
-        complete(ex->async, res, status);
-        atomic_fetch_sub(&ex->app->tls_open, 1);
+        complete_late(ex->app, ex->async, true, ex->fd, res, status);
     }
-    return true;
+    return first;
+}
+
+/* The server has returned: end the connections of the requests that JavaScript
+ * has not answered. A later answer finds the exchange taken, so it cannot reach
+ * the client through the next server. */
+static void exchanges_abort(js_app *app) {
+    for (;;) {
+        pthread_mutex_lock(&app->lock);
+        exchange *ex = app->open;
+        if (!ex) break;
+        exchange_take(ex);
+        cwist_async *async = cwist_async_retain(ex->async);
+        bool by_writer = ex->by_writer;
+        int fd = ex->fd;
+        pthread_mutex_unlock(&app->lock);
+        /* From here on JavaScript may free ex. */
+        complete_late(app, async, by_writer, fd, NULL, CWIST_HTTP_SERVICE_UNAVAILABLE);
+        cwist_async_release(async);
+    }
+    pthread_mutex_unlock(&app->lock);
 }
 
 /* Drop the exchange. One that was never answered is answered here with
@@ -445,6 +495,7 @@ static void forward(route *r, cwist_http_request *req, cwist_http_response *res)
     /* Completion drops the first reference; this one is the exchange's. */
     ex->async = cwist_async_retain(async);
     if (by_writer) atomic_fetch_add(&app->tls_open, 1);
+    exchange_open(ex);
     if (napi_call_threadsafe_function(app->tsfn, ex, napi_tsfn_nonblocking) != napi_ok) {
         atomic_fetch_sub(&app->queued, 1);
         exchange_destroy(ex, CWIST_HTTP_SERVICE_UNAVAILABLE); /* Node is exiting. */
@@ -488,6 +539,7 @@ static void *watcher_main(void *arg) {
     }
     pthread_join(app->server, NULL);
     if (app->tls) writers_close(app);
+    exchanges_abort(app);
     (void)napi_call_threadsafe_function(app->tsfn, &app->closed, napi_tsfn_nonblocking);
     return NULL;
 }
@@ -643,6 +695,7 @@ static napi_value create_app(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist_app_create failed");
     }
     atomic_init(&app->refs, 1);
+    pthread_mutex_init(&app->lock, NULL);
     app->listening.kind = MSG_LISTENING;
     app->closed.kind = MSG_CLOSED;
     napi_value handle;

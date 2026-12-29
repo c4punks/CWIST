@@ -96,7 +96,8 @@ app.reloadTls('/etc/ssl/site/fullchain.pem', '/etc/ssl/site/key.pem');
   `listen(port, { signals: false })` both signals are left to the application,
   which can call `close()` itself.
 - `close()` waits for open requests, at most `drainTimeout` seconds, an option
-  of `listen`. The default is `CWIST_DRAIN_TIMEOUT`, or 5.
+  of `listen`. The default is `CWIST_DRAIN_TIMEOUT`, or 5. The connections of
+  requests without an answer are closed then, and later answers are dropped.
 - An idle keep-alive connection can delay `close()` by up to twice
   `drainTimeout`, because CWIST closes those in a periodic sweep.
 - With HTTPS, a response on HTTP/1.1 that is ready after the stop began is sent

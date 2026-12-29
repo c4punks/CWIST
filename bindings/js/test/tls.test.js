@@ -290,6 +290,41 @@ test('drainTimeout limits the wait, and a late answer is dropped', async (t) => 
   }
 });
 
+test('close() ends the connections of requests without an answer', async (t) => {
+  for (const [name, setup, module] of [['HTTP', '', 'http'], ['HTTPS', TLS, 'https']]) {
+    await t.test(name, async () => {
+      const { error, stdout } = await run(`
+        process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+        const { get, Agent } = require('node:${module}');
+        const agent = new Agent({ keepAlive: true });
+        const app = cwist.createApp();
+        ${setup}
+        const open = [];
+        app.get('/open', (req, res) => open.push(res));
+        app.get('/', (req, res) => res.send('up'));
+        const request = (port, path) => new Promise((resolve) => {
+          get({ port, path, agent }, (res) => res.on('data', (c) => resolve(String(c))))
+            .on('error', (e) => resolve(e.code));
+        });
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        (async () => {
+          const old = request(await app.listen(0, { drainTimeout: 0 }), '/open');
+          while (!open.length) await wait(5);
+          await app.close();
+          console.log('OLD', await Promise.race([old, wait(1000)]));
+          const port = await app.listen(0, { drainTimeout: 0 });
+          open[0].send('late');
+          console.log('NEW', await request(port, '/'), await Promise.race([old, wait(300)]));
+          agent.destroy();
+          await app.close();
+        })();
+      `);
+      assert.equal(error, null);
+      assert.match(stdout, /OLD ECONNRESET\n(.*\n)*NEW up ECONNRESET\n/);
+    });
+  }
+});
+
 test('close() does not wait for a TLS client that never reads', async () => {
   const { error, stdout } = await run(`
     const tls = require('node:tls');
