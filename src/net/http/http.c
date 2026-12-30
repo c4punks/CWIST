@@ -1306,21 +1306,32 @@ static void http_reap_sweep_cb(void *ctx) {
                                 draining ? 100000ull : http_reap_interval_us());
 }
 
-/** Pool teardown, after every worker thread joined: forget the lists so a
- * connection released later (close_orphan) never walks freed worker state.
- * Only shells whose initial arm failed (reap_dead) are released here; any
- * other connection may still be owned by a deferred cwist_async, whose
- * completion closes its fd and releases it exactly once (#1522). Idle
- * keep-alive connections were already closed by the drain sweep. */
+/** Pool teardown, after every worker thread joined and its reactor was
+ * destroyed: forget the lists so a connection released later (close_orphan)
+ * never walks freed worker state. Release shells whose initial arm failed
+ * (reap_dead) as well as connections still armed in the destroyed reactor
+ * (reap_waiting, e.g. when shutdown skipped the drain sweep); any other
+ * connection may still be owned by a deferred cwist_async, whose completion
+ * closes its fd and releases it exactly once (#1522). */
 static void http_reap_teardown(http_thread_worker_t *w) {
     http_reap_drain_incoming(w);
     cwist_http_async_conn_t *c = w->reap_head;
     while (c) {
         cwist_http_async_conn_t *next = c->reap_next;
-        if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
-            if (!c->https_conn && c->fd >= 0) {
-                if (c->reactor) cwist_reactor_rx_release(c->reactor, c->fd);
-                close(c->fd);
+        bool dead = __atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE);
+        bool waiting = __atomic_load_n(&c->reap_waiting, __ATOMIC_ACQUIRE);
+        if (dead || waiting) {
+            if (dead) {
+                if (!c->https_conn && c->fd >= 0) {
+                    if (c->reactor) cwist_reactor_rx_release(c->reactor, c->fd);
+                    close(c->fd);
+                    c->fd = -1;
+                }
+            } else {
+                if (c->fd >= 0 && c->reactor) cwist_reactor_rx_release(c->reactor, c->fd);
+                if (!http_async_close_https(c) && c->fd >= 0) {
+                    close(c->fd);
+                }
                 c->fd = -1;
             }
             http_async_conn_release(c);
