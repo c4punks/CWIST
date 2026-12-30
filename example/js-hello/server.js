@@ -15,6 +15,6 @@ app.get('/', (req, res) => res.send('Hello, World!'));
 app.get('/users/:id', (req, res) => res.send(`user ${req.params.id}`));
 
 // PORT overrides the default 8080.
-app.listen(Number(process.env.PORT ?? 8080)).then((port) => {
+app.listen(Number(process.env.PORT || 8080)).then((port) => {
   console.log(`Listening on http://127.0.0.1:${port} (press Ctrl-C to stop)`);
 });

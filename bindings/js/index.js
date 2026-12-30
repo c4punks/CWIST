@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { isMainThread } = require('node:worker_threads');
 
 const native = loadNative();
 
@@ -27,6 +28,7 @@ const BAD_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 // CWIST writes these itself from the body and the connection.
 const FRAMING = new Set(['content-length', 'transfer-encoding', 'connection']);
 const EMPTY = Buffer.alloc(0);
+const STOP_SIGNALS = ['SIGTERM', 'SIGINT'];
 
 function headerName(name) {
   if (typeof name !== 'string' || !TOKEN.test(name)) {
@@ -95,8 +97,20 @@ class Request {
   }
 }
 
+/** Sends a plain 500 instead of `res`, unless that was sent. */
+let sendFailure;
+
 /** The answer to one request. It may be sent after the handler returned. */
 class Response {
+  static {
+    sendFailure = (res) => {
+      if (res.#sent) return;
+      res.#status = 500;
+      res.#headers.clear();
+      Response.prototype.send.call(res, 'Internal Server Error');
+    };
+  }
+
   #handle;
   #status = 200;
   #headers = new Map(); // lower-case name -> [name, value, name, value, ...]
@@ -181,11 +195,9 @@ class Response {
 }
 
 /** Answers 500 for a handler that failed. The error goes to stderr, not to the client. */
-function fail(handle, res, error) {
+function fail(res, error) {
   console.error(error);
-  if (res.sent) return;
-  const body = Buffer.from('Internal Server Error');
-  native.respond(handle, 500, ['Content-Type', 'text/plain; charset=utf-8'], body);
+  sendFailure(res);
 }
 
 /** Calls `fn` and sends what it throws, or its rejected promise, to `failed`. */
@@ -204,6 +216,12 @@ function checkPath(pathname) {
   }
 }
 
+/** Absolute path of a file that can be read; throws the error of `fs` for others. */
+function readable(file) {
+  fs.accessSync(file, fs.constants.R_OK);
+  return path.resolve(file);
+}
+
 function checkHandler(handler) {
   if (typeof handler !== 'function') throw new TypeError('the handler must be a function');
 }
@@ -214,6 +232,7 @@ class App {
   #handlers = []; // { handler, status }
   #middleware = [];
   #onError;
+  #protocol; // undefined, 'https' or 'http2'
   #state = 'idle'; // idle -> starting -> running -> idle
   #ready;
   #closed = Promise.resolve();
@@ -254,7 +273,7 @@ class App {
   /**
    * Sets the handler for a status CWIST answers itself: 404 for an unknown
    * path, 405 for a known path with another method. The response starts with
-   * that status.
+   * that status, and for 405 with the Allow header.
    */
   onStatus(status, handler) {
     if (status !== 404 && status !== 405) {
@@ -299,18 +318,75 @@ class App {
   }
 
   /**
+   * Serves HTTPS instead of HTTP, with the PEM files `certificate` (the chain)
+   * and `key`. `http2: true` also offers HTTP/2 to clients.
+   */
+  useHttps(certificate, key, { http2 = false } = {}) {
+    if (typeof http2 !== 'boolean') throw new TypeError('http2 must be a boolean');
+    if (this.#protocol === 'https') {
+      throw new Error('HTTPS is already enabled; reloadTls() replaces the certificate');
+    }
+    this.#checkProtocol();
+    native.useHttps(this.#native, readable(certificate), readable(key), http2);
+    this.#protocol = 'https';
+    return this;
+  }
+
+  /**
+   * Replaces the certificate and key of `useHttps`, also while the server runs.
+   * Open connections keep the old certificate. When the new files cannot be
+   * used it throws, and the old ones stay.
+   */
+  reloadTls(certificate, key) {
+    if (this.#protocol !== 'https') throw new Error('HTTPS is not enabled');
+    native.reloadTls(this.#native, readable(certificate), readable(key));
+    return this;
+  }
+
+  /** Also accepts HTTP/2 without TLS (h2c). For HTTPS, see `useHttps`. */
+  useHttp2() {
+    if (this.#protocol === 'http2') return this;
+    this.#checkProtocol();
+    native.useHttp2(this.#native);
+    this.#protocol = 'http2';
+    return this;
+  }
+
+  #checkProtocol() {
+    if (this.#protocol) throw new Error('useHttps() and useHttp2() exclude each other');
+  }
+
+  /**
    * Starts the server on `port` (0 picks a free one). Resolves with the port
    * once connections are accepted; rejects when the port cannot be bound.
+   *
+   * `drainTimeout` is how many seconds a stop waits for open requests.
+   * SIGTERM and SIGINT stop the server like `close()`, unless `signals` is
+   * false or the server runs in a worker thread.
    */
-  listen(port) {
+  listen(port, { drainTimeout, signals = true } = {}) {
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       return Promise.reject(new RangeError(`invalid port: ${port}`));
+    }
+    if (typeof signals !== 'boolean') {
+      return Promise.reject(new TypeError('signals must be a boolean'));
+    }
+    if (drainTimeout !== undefined &&
+        !(Number.isInteger(drainTimeout) && drainTimeout >= 0 && drainTimeout <= 3600)) {
+      return Promise.reject(new RangeError(`invalid drainTimeout: ${drainTimeout}`));
     }
     if (this.#state !== 'idle') return Promise.reject(new Error('the app is already listening'));
     const ready = deferred();
     const closed = deferred();
+    // The addon stops the server on a signal and passes it on to Node. Node
+    // installs its handler with the first listener, which would replace that of
+    // the addon, so add one before. In a worker, signals belong to the main thread.
+    const handle = signals && isMainThread;
+    const stop = () => void this.close();
+    const forget = () => STOP_SIGNALS.forEach((name) => process.removeListener(name, stop));
+    if (handle) STOP_SIGNALS.forEach((name) => process.on(name, stop));
     try {
-      native.listen(this.#native, port, (event, ...args) => {
+      native.listen(this.#native, port, handle, drainTimeout ?? -1, (event, ...args) => {
         if (event === 'request') {
           this.#dispatch(...args);
         } else if (event === 'listening') {
@@ -318,11 +394,13 @@ class App {
           ready.resolve(args[0]);
         } else {
           this.#state = 'idle';
+          forget();
           ready.reject(new Error(`cannot listen on port ${port}`)); // No-op after "listening".
           closed.resolve();
         }
       });
     } catch (error) {
+      forget();
       return Promise.reject(error);
     }
     this.#state = 'starting';
@@ -332,8 +410,8 @@ class App {
   }
 
   /**
-   * Stops accepting connections, waits for open requests (up to
-   * CWIST_DRAIN_TIMEOUT seconds) and resolves when the server has stopped.
+   * Stops accepting connections, waits for open requests (up to the
+   * `drainTimeout` of `listen`) and resolves when the server has stopped.
    */
   async close() {
     if (this.#state === 'starting') await this.#ready.catch(() => {});
@@ -341,26 +419,28 @@ class App {
     await this.#closed;
   }
 
-  /** Resolves when the server has stopped, by close(), SIGTERM or SIGINT. */
+  /** Resolves when the server has stopped, by close() or a signal. */
   get closed() {
     return this.#closed;
   }
 
-  #dispatch(handle, id, method, pathname, query, version, headers, params, body) {
+  #dispatch(handle, id, method, pathname, query, version, headers, params, body, allow) {
     const { handler, status } = this.#handlers[id];
     const req = new Request(method, pathname, query, version, headers, params, body);
     const res = new Response(handle).status(status);
+    if (allow) res.set('Allow', allow);
     const failed = (error) => {
-      if (!this.#onError || res.sent) return fail(handle, res, error);
+      if (!this.#onError || res.sent) return fail(res, error);
       res.status(500);
-      guard(() => this.#onError(error, req, res), (again) => fail(handle, res, again));
+      guard(() => this.#onError(error, req, res), (again) => fail(res, again));
     };
     const step = (index) => {
       const middleware = this.#middleware[index];
       if (!middleware) return guard(() => handler(req, res), failed);
       let called = false;
       const next = (error) => {
-        if (called) throw new Error('next() was called twice');
+        // Not thrown: next() may run in a callback, where nothing catches it.
+        if (called) return failed(new Error('next() was called twice'));
         called = true;
         if (error !== undefined) failed(error);
         else step(index + 1);

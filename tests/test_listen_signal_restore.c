@@ -5,7 +5,8 @@
  * The process installs its own SIGTERM and SIGINT handlers first. While the
  * server runs, a SIGTERM must stop it gracefully (CWIST's handler); once
  * cwist_app_listen_ex() has returned, both signals must reach the process's
- * own handlers again instead of being swallowed as a shutdown request.
+ * own handlers again instead of being swallowed as a shutdown request. With
+ * g_cwist_handle_signals at 0 the process keeps its handlers all the time.
  *
  * The server runs in-process on a thread so the signals reach both sides.
  */
@@ -164,6 +165,33 @@ static void test_every_round_restores(void) {
     printf("Passed every listen restores the previous handlers\n");
 }
 
+static void test_signals_left_to_the_process(void) {
+    g_own_term = g_own_int = 0;
+    g_cwist_handle_signals = 0;
+    cwist_app *app = cwist_app_create();
+    REQUIRE(app);
+    cwist_app_get(app, "/ok", ok_handler);
+    serve_args args = {app, pick_free_port(), -1};
+    REQUIRE(args.port > 0);
+    pthread_t thread;
+    REQUIRE(pthread_create(&thread, NULL, serve, &args) == 0);
+    wait_until_up(args.port);
+    REQUIRE(own_handlers_installed());
+    REQUIRE(raise(SIGTERM) == 0);
+    REQUIRE(raise(SIGINT) == 0);
+    REQUIRE(g_own_term == 1 && g_own_int == 1);
+    REQUIRE(atomic_load(&g_cwist_running) == 1);
+    wait_until_up(args.port);
+    cwist_shutdown_request();
+    REQUIRE(pthread_join(thread, NULL) == 0);
+    REQUIRE(args.rc == 0);
+    REQUIRE(own_handlers_installed());
+    cwist_app_destroy(app);
+    cwist_shutdown_reset();
+    g_cwist_handle_signals = 1;
+    printf("Passed a server that leaves the signals to the process\n");
+}
+
 static void test_install_and_restore_directly(void) {
     /* Restoring without an install changes nothing. */
     cwist_shutdown_restore_handlers();
@@ -204,6 +232,7 @@ int main(void) {
     install_own_handlers();
     test_signal_stops_the_server_then_handlers_come_back();
     test_every_round_restores();
+    test_signals_left_to_the_process();
     test_install_and_restore_directly();
     test_concurrent_install_restore();
     printf("All listen signal handler tests passed.\n");

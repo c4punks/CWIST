@@ -35,10 +35,20 @@ extern int g_cwist_udp_fd;
 extern int g_cwist_drain_timeout_sec;
 
 /**
+ * @brief Whether servers handle SIGTERM and SIGINT, 1 by default.
+ *
+ * Set it to 0 before cwist_app_listen_ex() to leave both signals to a host that
+ * handles them itself, such as a language runtime. The host then stops the
+ * server with cwist_shutdown_request().
+ */
+extern int g_cwist_handle_signals;
+
+/**
  * @brief Install SIGTERM and SIGINT handlers for graceful shutdown.
  *
  * The handlers in place before the first install are saved for
- * cwist_shutdown_restore_handlers().
+ * cwist_shutdown_restore_handlers(). Does nothing while
+ * g_cwist_handle_signals is 0.
  */
 void cwist_shutdown_install_handlers(void);
 

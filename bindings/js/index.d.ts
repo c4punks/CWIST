@@ -5,7 +5,7 @@ export class Request {
   private constructor();
   readonly method: string;
   readonly path: string;
-  /** For example "HTTP/1.1". */
+  /** "HTTP/1.0", "HTTP/1.1" or "HTTP/2". */
   readonly httpVersion: string;
   /** Values of the `:name` segments of the route. */
   readonly params: Record<string, string>;
@@ -56,6 +56,21 @@ export type ErrorHandler = (error: unknown, req: Request, res: Response) => unkn
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
 
+export interface ListenOptions {
+  /**
+   * Seconds a stop waits for open requests, 0 to 3600. The default is
+   * CWIST_DRAIN_TIMEOUT from the environment, or 5.
+   */
+  drainTimeout?: number;
+  /**
+   * By default SIGTERM and SIGINT stop the server like `close()`. Listeners
+   * of the application for them are called too. False leaves both signals to
+   * the application. A server in a worker thread always leaves them to the main
+   * thread.
+   */
+  signals?: boolean;
+}
+
 /** A CWIST application: routes and one HTTP server. */
 export class App {
   /** Adds a route. `path` may hold `:name` segments. */
@@ -77,7 +92,8 @@ export class App {
   onError(handler: ErrorHandler): this;
   /**
    * Sets the handler for a status CWIST answers itself: 404 for an unknown
-   * path, 405 for a known path with another method.
+   * path, 405 for a known path with another method. The response starts with
+   * that status, and for 405 with the `Allow` header.
    */
   onStatus(status: 404 | 405, handler: Handler): this;
   /**
@@ -86,16 +102,29 @@ export class App {
    */
   static(prefix: string, directory: string, options?: { cacheControl?: string }): this;
   /**
+   * Serves HTTPS instead of HTTP, with the PEM files `certificate` (the chain)
+   * and `key`. `http2: true` also offers HTTP/2 to clients.
+   */
+  useHttps(certificate: string, key: string, options?: { http2?: boolean }): this;
+  /**
+   * Replaces the certificate and key of `useHttps`, also while the server runs.
+   * Open connections keep the old certificate. When the new files cannot be
+   * used it throws, and the old ones stay.
+   */
+  reloadTls(certificate: string, key: string): this;
+  /** Also accepts HTTP/2 without TLS (h2c). For HTTPS, see `useHttps`. */
+  useHttp2(): this;
+  /**
    * Starts the server on `port` (0 picks a free one). Resolves with the port
    * once connections are accepted; rejects when the port cannot be bound.
    */
-  listen(port: number): Promise<number>;
+  listen(port: number, options?: ListenOptions): Promise<number>;
   /**
-   * Stops accepting connections, waits for open requests (up to
-   * CWIST_DRAIN_TIMEOUT seconds) and resolves when the server has stopped.
+   * Stops accepting connections, waits for open requests (up to the
+   * `drainTimeout` of `listen`) and resolves when the server has stopped.
    */
   close(): Promise<void>;
-  /** Resolves when the server has stopped, by close(), SIGTERM or SIGINT. */
+  /** Resolves when the server has stopped, by close() or a signal. */
   readonly closed: Promise<void>;
 }
 
