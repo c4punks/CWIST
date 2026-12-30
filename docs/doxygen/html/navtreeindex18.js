@@ -1,5 +1,7 @@
 var NAVTREEINDEX18 =
 {
+"da/d46/structcwist__migration__t.html#ab5671599e792c956fb272ca0f2c30f32":[127,0,64,1],
+"da/d48/md_docs_2tutorials_2nats-integration.html":[121],
 "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md1464":[121,0],
 "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md1465":[121,1],
 "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md1466":[121,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX18 =
 "da/dc5/md_docs_2api_2grpc.html#autotoc_md184":[6,3],
 "da/dc5/md_docs_2api_2grpc.html#autotoc_md185":[6,3,0],
 "da/dc5/md_docs_2api_2grpc.html#autotoc_md186":[6,3,1],
-"da/dc5/md_docs_2api_2grpc.html#autotoc_md187":[6,3,2],
-"da/dc5/md_docs_2api_2grpc.html#autotoc_md188":[6,4],
-"da/dc7/net_2graphql_2graphql__ws_8h.html":[128,0,1,0,2,1,1]
+"da/dc5/md_docs_2api_2grpc.html#autotoc_md187":[6,3,2]
 };
