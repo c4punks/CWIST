@@ -54,7 +54,7 @@ typedef struct js_app {
     msg closed;
 } js_app;
 
-/* Context of one route. The C app owns it. */
+/* Context of one route or error handler. The C app owns it. */
 typedef struct route {
     js_app *app;
     uint32_t id;
@@ -237,9 +237,8 @@ static void answer_now(cwist_http_response *res, cwist_http_status_t status) {
     (void)cwist_http_response_set_body(res, reason, reason ? strlen(reason) : 0);
 }
 
-/* Route handler, on a CWIST thread. */
-static void on_request(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
-    route *r = (route *)user_ctx;
+/* Hand a request to JavaScript handler @p r, on a CWIST thread. */
+static void forward(route *r, cwist_http_request *req, cwist_http_response *res) {
     js_app *app = r->app;
     if (atomic_fetch_add(&app->queued, 1) >= MAX_QUEUED) {
         atomic_fetch_sub(&app->queued, 1);
@@ -260,6 +259,16 @@ static void on_request(void *user_ctx, cwist_http_request *req, cwist_http_respo
         atomic_fetch_sub(&app->queued, 1);
         exchange_destroy(ex, CWIST_HTTP_SERVICE_UNAVAILABLE); /* Node is exiting. */
     }
+}
+
+static void on_request(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
+    forward((route *)user_ctx, req, res);
+}
+
+static void on_status(void *user_ctx, cwist_http_request *req, cwist_http_response *res,
+                      cwist_http_status_t status) {
+    (void)status; /* Each status has its own handler id. */
+    forward((route *)user_ctx, req, res);
 }
 
 /* --- Server threads ------------------------------------------------------- */
@@ -481,6 +490,50 @@ static napi_value add_route(napi_env env, napi_callback_info info) {
     return NULL;
 }
 
+/* onStatus(app, status, id): handler for an error CWIST itself answers. */
+static napi_value add_status(napi_env env, napi_callback_info info) {
+    napi_value argv[3];
+    if (!get_args(env, info, 3, argv)) return NULL;
+    js_app *app = get_external(env, argv[0]);
+    int32_t status = 0;
+    uint32_t id = 0;
+    if (!app) return NULL;
+    if (app->serving) return throw_error(env, "handlers cannot be added while the server runs");
+    NAPI_OK(env, napi_get_value_int32(env, argv[1], &status));
+    NAPI_OK(env, napi_get_value_uint32(env, argv[2], &id));
+    route *r = malloc(sizeof(*r));
+    if (!r) return throw_error(env, "cwist: out of memory");
+    *r = (route){app, id};
+    if (take_error(cwist_app_register_error_handler_ex(app->app, (cwist_http_status_t)status,
+                                                       on_status, r, free))) {
+        return throw_error(env, "cwist_app_register_error_handler_ex failed");
+    }
+    return NULL;
+}
+
+/* static(app, prefix, directory, cacheControl): an empty cacheControl keeps
+ * CWIST's default. */
+static napi_value add_static(napi_env env, napi_callback_info info) {
+    napi_value argv[4];
+    if (!get_args(env, info, 4, argv)) return NULL;
+    js_app *app = get_external(env, argv[0]);
+    if (!app) return NULL;
+    if (app->serving) return throw_error(env, "directories cannot be added while the server runs");
+    char *prefix = get_string(env, argv[1], false);
+    char *directory = prefix ? get_string(env, argv[2], false) : NULL;
+    char *cache = directory ? get_string(env, argv[3], true) : NULL;
+    if (cache) {
+        cwist_error_t err = cache[0]
+                                ? cwist_app_static_with_cache(app->app, prefix, directory, cache)
+                                : cwist_app_static(app->app, prefix, directory);
+        if (take_error(err)) throw_error(env, "CWIST rejected the static directory");
+    }
+    free(cache);
+    free(directory);
+    free(prefix);
+    return NULL;
+}
+
 /* listen(app, port, callback): callback(event, ...) gets "listening" with the
  * port, "request" for each request, and "close" with the result, last. */
 static napi_value start_listening(napi_env env, napi_callback_info info) {
@@ -585,6 +638,8 @@ static napi_value init(napi_env env, napi_value exports) {
     const napi_property_descriptor functions[] = {
         {"createApp", NULL, create_app, NULL, NULL, NULL, napi_enumerable, NULL},
         {"route", NULL, add_route, NULL, NULL, NULL, napi_enumerable, NULL},
+        {"onStatus", NULL, add_status, NULL, NULL, NULL, napi_enumerable, NULL},
+        {"static", NULL, add_static, NULL, NULL, NULL, napi_enumerable, NULL},
         {"listen", NULL, start_listening, NULL, NULL, NULL, napi_enumerable, NULL},
         {"shutdown", NULL, request_shutdown, NULL, NULL, NULL, napi_enumerable, NULL},
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},
