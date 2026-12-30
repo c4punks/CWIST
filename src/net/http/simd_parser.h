@@ -287,10 +287,10 @@ static inline const char *cwist_simd_find_crlfcrlf(const char *buf, size_t len) 
         vuint8m1_t v1 = __riscv_vle8_v_u8m1((const uint8_t *)(buf + i + 1), vl);
         vuint8m1_t v2 = __riscv_vle8_v_u8m1((const uint8_t *)(buf + i + 2), vl);
         vuint8m1_t v3 = __riscv_vle8_v_u8m1((const uint8_t *)(buf + i + 3), vl);
-        vbool8_t m = __riscv_vmand_mm(__riscv_vmseq_vx_u8m1_b8(v0, (uint8_t)'\r', vl),
+        vbool8_t m = __riscv_vmand_mm_b8(__riscv_vmseq_vx_u8m1_b8(v0, (uint8_t)'\r', vl),
                                       __riscv_vmseq_vx_u8m1_b8(v1, (uint8_t)'\n', vl), vl);
-        m = __riscv_vmand_mm(m, __riscv_vmseq_vx_u8m1_b8(v2, (uint8_t)'\r', vl), vl);
-        m = __riscv_vmand_mm(m, __riscv_vmseq_vx_u8m1_b8(v3, (uint8_t)'\n', vl), vl);
+        m = __riscv_vmand_mm_b8(m, __riscv_vmseq_vx_u8m1_b8(v2, (uint8_t)'\r', vl), vl);
+        m = __riscv_vmand_mm_b8(m, __riscv_vmseq_vx_u8m1_b8(v3, (uint8_t)'\n', vl), vl);
         long first = __riscv_vfirst_m_b8(m, vl);
         if (first >= 0) {
             return buf + i + first;
