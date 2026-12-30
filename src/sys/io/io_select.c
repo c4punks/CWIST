@@ -34,6 +34,7 @@ struct cwist_io_queue {
     pthread_mutex_t sleep_lock;
     pthread_cond_t sleep_cond;
     size_t waiters; /* guarded by sleep_lock */
+    size_t capacity;
 };
 
 /**
@@ -131,11 +132,10 @@ static bool cwist_queue_wait(cwist_io_queue *q) {
 
 /**
  * @brief Allocate a queue instance and install its sentinel node.
- * @param capacity Requested capacity hint. Currently unused by the select fallback.
- * @return Queue handle, or NULL when allocation or synchronization setup fails.
+ * @param capacity Maximum jobs allowed. [ 0 = unbounded ]
+ * @return Queue handle, or NULL when initialization or allocation or synchronization setup fails.
  */
 cwist_io_queue *cwist_io_queue_create(size_t capacity) {
-    (void)capacity;
     cwist_io_queue *q = cwist_alloc(sizeof(*q));
     if (!q) return NULL;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(q);
@@ -148,6 +148,7 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
 
     q->head = stub;
     q->tail = stub;
+    q->capacity = capacity;
     atomic_init(&q->pending_jobs, 0);
     atomic_store_explicit(&q->running, true, memory_order_release);
     q->waiters = 0;
@@ -169,19 +170,43 @@ fail_head:
     cwist_free(q);
     return NULL;
 }
+/**
+ * @brief Reserve one pending job slot using a CAS loop (unbounded when capacity is 0).
+ * @param q Queue to reserve a slot in.
+ * @return true when a slot was reserved or false when the queue is at capacity.
+ */
+
+static bool cwist_io_queue_reserve_slot(cwist_io_queue *q) {
+    if (q->capacity == 0) {
+        atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+        return true;
+    }
+
+    size_t cur = atomic_load_explicit(&q->pending_jobs, memory_order_acquire);
+    for (;;) {
+        if (cur >= q->capacity) return false;
+        if (atomic_compare_exchange_weak_explicit(
+                &q->pending_jobs, &cur, cur + 1,
+                memory_order_acq_rel, memory_order_acquire)) {
+            return true;
+        }
+    }
+}
 
 /**
  * @brief Submit a callback for asynchronous execution by the queue runner.
  * @param q Queue that should own the job.
  * @param func Callback to execute.
  * @param arg User payload forwarded to @p func.
- * @return true on success, or false when the queue is shutting down or OOM.
+ * @return true on success, or false when the queue is full or shutting down or OOM.
  */
+
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
     if (!q || !func) return false;
     /* Count the job before checking running, so a runner that sees
      * running == false and pending_jobs == 0 knows no submit is in flight. */
-    atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+    if (!cwist_io_queue_reserve_slot(q))
+        return false;
     if (!atomic_load_explicit(&q->running, memory_order_acquire)) {
         atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         return false;
