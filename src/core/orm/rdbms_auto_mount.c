@@ -3,6 +3,7 @@
  * @brief Automatic RDBMS provider detection and runtime mounting.
  */
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -127,13 +128,32 @@ static bool probe_postgresql(int sock) {
  * @return Detected provider (MYSQL or MARIADB) or UNKNOWN.
  */
 static cwist_rdbms_provider_t classify_mysql(const char *buf, size_t len) {
-    if (len < 5) return CWIST_RDBMS_NONE;
+    /* MySQL HandshakeV10 greeting packet: 3-byte LE payload length (>= 3),
+     * sequence_id == 0x00, protocol_version == 0x0a, and a non-empty
+     * NUL-terminated printable ASCII server_version string. */
+    if (!buf || len < 7) return CWIST_RDBMS_NONE;
 
-    unsigned char protocol = (unsigned char)buf[4];
-    if (protocol != 0x0a) return CWIST_RDBMS_NONE;
+    uint32_t payload_len = (uint32_t)(unsigned char)buf[0] |
+                           ((uint32_t)(unsigned char)buf[1] << 8) |
+                           ((uint32_t)(unsigned char)buf[2] << 16);
+    if (payload_len < 3) return CWIST_RDBMS_NONE;
+    if ((unsigned char)buf[3] != 0x00 || (unsigned char)buf[4] != 0x0a) return CWIST_RDBMS_NONE;
 
-    /* Look for "MariaDB" in the server version string that follows */
-    for (size_t i = 5; i + 6 < len; ++i) {
+    size_t max_end = len;
+    if ((size_t)payload_len < max_end - 4) {
+        max_end = 4 + (size_t)payload_len;
+    }
+
+    size_t ver_end = 5;
+    while (ver_end < max_end && buf[ver_end] != '\0') {
+        unsigned char c = (unsigned char)buf[ver_end];
+        if (c < 0x20 || c > 0x7e) return CWIST_RDBMS_NONE;
+        ver_end++;
+    }
+    if (ver_end == 5 || ver_end >= max_end) return CWIST_RDBMS_NONE;
+
+    /* Look for "MariaDB" only inside the server_version string. */
+    for (size_t i = 5; i + 7 <= ver_end; ++i) {
         if (memcmp(&buf[i], "MariaDB", 7) == 0) return CWIST_RDBMS_MARIADB;
     }
     return CWIST_RDBMS_MYSQL;
