@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -187,10 +188,32 @@ function fail(handle, res, error) {
   native.respond(handle, 500, ['Content-Type', 'text/plain; charset=utf-8'], body);
 }
 
+/** Calls `fn` and sends what it throws, or its rejected promise, to `failed`. */
+function guard(fn, failed) {
+  try {
+    const result = fn();
+    if (typeof result?.then === 'function') result.then(undefined, failed);
+  } catch (error) {
+    failed(error);
+  }
+}
+
+function checkPath(pathname) {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/') || pathname.includes('\0')) {
+    throw new TypeError(`invalid path: ${JSON.stringify(pathname)}`);
+  }
+}
+
+function checkHandler(handler) {
+  if (typeof handler !== 'function') throw new TypeError('the handler must be a function');
+}
+
 /** A CWIST application: routes and one HTTP server. */
 class App {
   #native = native.createApp();
-  #handlers = [];
+  #handlers = []; // { handler, status }
+  #middleware = [];
+  #onError;
   #state = 'idle'; // idle -> starting -> running -> idle
   #ready;
   #closed = Promise.resolve();
@@ -199,12 +222,59 @@ class App {
   route(method, pathname, handler) {
     const verb = String(method).toUpperCase();
     if (!METHODS.includes(verb)) throw new TypeError(`unsupported method: ${method}`);
-    if (typeof pathname !== 'string' || !pathname.startsWith('/') || pathname.includes('\0')) {
-      throw new TypeError(`invalid path: ${JSON.stringify(pathname)}`);
-    }
-    if (typeof handler !== 'function') throw new TypeError('the handler must be a function');
+    checkPath(pathname);
+    checkHandler(handler);
     native.route(this.#native, verb, pathname, this.#handlers.length);
-    this.#handlers.push(handler);
+    this.#handlers.push({ handler, status: 200 });
+    return this;
+  }
+
+  /**
+   * Adds a middleware, `(req, res, next)`. All of them run in the order they
+   * were added, before the handler of every route and of `onStatus`. The chain
+   * stops at one that does not call `next()`. `next(error)` fails the request.
+   */
+  use(middleware) {
+    checkHandler(middleware);
+    this.#middleware.push(middleware);
+    return this;
+  }
+
+  /**
+   * Sets the handler, `(error, req, res)`, for what a middleware or handler
+   * throws or rejects with. Without one the client gets a plain 500 and the
+   * error is written to stderr. The response starts with status 500.
+   */
+  onError(handler) {
+    checkHandler(handler);
+    this.#onError = handler;
+    return this;
+  }
+
+  /**
+   * Sets the handler for a status CWIST answers itself: 404 for an unknown
+   * path, 405 for a known path with another method. The response starts with
+   * that status.
+   */
+  onStatus(status, handler) {
+    if (status !== 404 && status !== 405) {
+      throw new RangeError(`CWIST does not answer ${status} for a request; use 404 or 405`);
+    }
+    checkHandler(handler);
+    native.onStatus(this.#native, status, this.#handlers.length);
+    this.#handlers.push({ handler, status });
+    return this;
+  }
+
+  /**
+   * Serves the files of `directory` below `prefix`. CWIST does it without
+   * calling JavaScript, so middleware does not run for them.
+   */
+  static(prefix, directory, { cacheControl = '' } = {}) {
+    checkPath(prefix);
+    if (!fs.statSync(directory).isDirectory()) throw new Error(`not a directory: ${directory}`);
+    headerValue('Cache-Control', cacheControl);
+    native.static(this.#native, prefix, path.resolve(directory), cacheControl);
     return this;
   }
 
@@ -277,16 +347,27 @@ class App {
   }
 
   #dispatch(handle, id, method, pathname, query, version, headers, params, body) {
-    const res = new Response(handle);
-    try {
-      const req = new Request(method, pathname, query, version, headers, params, body);
-      const result = this.#handlers[id](req, res);
-      if (typeof result?.then === 'function') {
-        result.then(undefined, (error) => fail(handle, res, error));
-      }
-    } catch (error) {
-      fail(handle, res, error);
-    }
+    const { handler, status } = this.#handlers[id];
+    const req = new Request(method, pathname, query, version, headers, params, body);
+    const res = new Response(handle).status(status);
+    const failed = (error) => {
+      if (!this.#onError || res.sent) return fail(handle, res, error);
+      res.status(500);
+      guard(() => this.#onError(error, req, res), (again) => fail(handle, res, again));
+    };
+    const step = (index) => {
+      const middleware = this.#middleware[index];
+      if (!middleware) return guard(() => handler(req, res), failed);
+      let called = false;
+      const next = (error) => {
+        if (called) throw new Error('next() was called twice');
+        called = true;
+        if (error !== undefined) failed(error);
+        else step(index + 1);
+      };
+      guard(() => middleware(req, res, next), failed);
+    };
+    step(0);
   }
 }
 
