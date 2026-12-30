@@ -191,6 +191,7 @@ int main(void) {
             _exit(1);
         }
         cwist_app_static(app, "/static", tmpdir);
+        cwist_app_static_with_cache(app, "/default-cache", tmpdir, NULL);
         cwist_app_ws(app, "/ws", ws_noop);
         g_cwist_drain_timeout_sec = 1;
         int rc = cwist_app_listen(app, TEST_PORT);
@@ -229,6 +230,22 @@ int main(void) {
         close(fd);
     } else {
         fprintf(stderr, "FAIL: Could not connect for normal request\n");
+        failures++;
+    }
+
+    /* cwist_app_static_with_cache() with a NULL directive uses the default. */
+    fd = connect_to_server();
+    if (fd >= 0) {
+        send_request(fd, "GET /default-cache/index.html HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        read_response(fd, buf, sizeof(buf));
+        if (!response_has_code(buf, "200") ||
+            !response_has_header(buf, "Cache-Control: max-age=3600\r\n")) {
+            fprintf(stderr, "FAIL: NULL cache_control did not use the default, got:\n%s\n", buf);
+            failures++;
+        }
+        close(fd);
+    } else {
+        fprintf(stderr, "FAIL: Could not connect for default cache test\n");
         failures++;
     }
 
