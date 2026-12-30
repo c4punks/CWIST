@@ -3077,6 +3077,20 @@ cwist_scheduler_t *cwist_app_get_scheduler(cwist_app *app) {
  * @return Tagged CWIST error describing success or failure.
  */
 cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const char *directory) {
+    return cwist_app_static_with_cache(app, url_prefix, directory, NULL);
+}
+
+/**
+ * @brief Register a filesystem directory with a custom Cache-Control header.
+ * @param app Application being configured.
+ * @param url_prefix Request-path prefix such as "/static".
+ * @param directory Filesystem directory that backs the mapping.
+ * @param cache_control Value for the Cache-Control header (e.g. "public, max-age=86400"),
+ *        or NULL for the default "max-age=3600".
+ * @return Tagged CWIST error describing success or failure.
+ */
+cwist_error_t cwist_app_static_with_cache(cwist_app *app, const char *url_prefix,
+                                          const char *directory, const char *cache_control) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
     if (!app || !url_prefix || !directory) {
         err.error.err_i16 = -1;
@@ -3106,59 +3120,8 @@ cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const cha
 
     entry->url_prefix = normalized;
     entry->fs_root = resolved;
-    entry->cache_control = NULL;
-    if (cwist_full_gc_enabled()) {
-        cwist_gc_scope_disown(entry);
-        cwist_gc_scope_disown(normalized);
-    }
-    entry->next = app->static_dirs;
-    app->static_dirs = entry;
-
-    err.error.err_i16 = 0;
-    return err;
-}
-
-/**
- * @brief Register a filesystem directory with a custom Cache-Control header.
- * @param app Application being configured.
- * @param url_prefix Request-path prefix such as "/static".
- * @param directory Filesystem directory that backs the mapping.
- * @param cache_control Value for the Cache-Control header (e.g. "public, max-age=86400").
- * @return Tagged CWIST error describing success or failure.
- */
-cwist_error_t cwist_app_static_with_cache(cwist_app *app, const char *url_prefix,
-                                          const char *directory, const char *cache_control) {
-    cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!app || !url_prefix || !directory || !cache_control) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    char *normalized = cwist_normalize_prefix(url_prefix);
-    if (!normalized) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    char *resolved = cwist_normalize_directory(directory);
-    if (!resolved) {
-        cwist_free(normalized);
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    cwist_static_dir *entry = (cwist_static_dir *)cwist_alloc(sizeof(cwist_static_dir));
-    if (!entry) {
-        cwist_free(normalized);
-        cwist_free(resolved);
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    entry->url_prefix = normalized;
-    entry->fs_root = resolved;
-    entry->cache_control = cwist_strdup(cache_control);
-    if (!entry->cache_control) {
+    entry->cache_control = cache_control ? cwist_strdup(cache_control) : NULL;
+    if (cache_control && !entry->cache_control) {
         cwist_free(normalized);
         cwist_free(resolved);
         cwist_free(entry);
@@ -3168,7 +3131,7 @@ cwist_error_t cwist_app_static_with_cache(cwist_app *app, const char *url_prefix
     if (cwist_full_gc_enabled()) {
         cwist_gc_scope_disown(entry);
         cwist_gc_scope_disown(normalized);
-        cwist_gc_scope_disown(entry->cache_control);
+        if (entry->cache_control) cwist_gc_scope_disown(entry->cache_control);
     }
     entry->next = app->static_dirs;
     app->static_dirs = entry;
