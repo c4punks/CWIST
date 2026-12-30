@@ -201,11 +201,11 @@ static void donor_exit(bool scheduler) {
     init(&f);
     pthread_t consumer, donor;
     if (scheduler) {
-        f.scheduler = cwist_scheduler_create(1, 8);
+        f.scheduler = cwist_scheduler_create(1, JOBS);
         CHECK(f.scheduler != NULL);
         CHECK(cwist_scheduler_submit(f.scheduler, blocked_job, &f));
     } else {
-        f.queue = cwist_io_queue_create(8);
+        f.queue = cwist_io_queue_create(JOBS);
         CHECK(f.queue != NULL);
         CHECK(cwist_io_queue_submit(f.queue, blocked_job, &f));
         CHECK(pthread_create(&consumer, NULL, run_queue, &f) == 0);
