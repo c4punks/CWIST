@@ -170,12 +170,12 @@ fail_head:
     cwist_free(q);
     return NULL;
 }
+
 /**
  * @brief Reserve one pending job slot using a CAS loop (unbounded when capacity is 0).
  * @param q Queue to reserve a slot in.
  * @return true when a slot was reserved or false when the queue is at capacity.
  */
-
 static bool cwist_io_queue_reserve_slot(cwist_io_queue *q) {
     if (q->capacity == 0) {
         atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
@@ -185,9 +185,8 @@ static bool cwist_io_queue_reserve_slot(cwist_io_queue *q) {
     size_t cur = atomic_load_explicit(&q->pending_jobs, memory_order_acquire);
     for (;;) {
         if (cur >= q->capacity) return false;
-        if (atomic_compare_exchange_weak_explicit(
-                &q->pending_jobs, &cur, cur + 1,
-                memory_order_acq_rel, memory_order_acquire)) {
+        if (atomic_compare_exchange_weak_explicit(&q->pending_jobs, &cur, cur + 1,
+                                                  memory_order_acq_rel, memory_order_acquire)) {
             return true;
         }
     }
@@ -198,15 +197,13 @@ static bool cwist_io_queue_reserve_slot(cwist_io_queue *q) {
  * @param q Queue that should own the job.
  * @param func Callback to execute.
  * @param arg User payload forwarded to @p func.
- * @return true on success, or false when the queue is full or shutting down or OOM.
+ * @return true on success, or false when the queue is full, shutting down, or OOM.
  */
-
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
     if (!q || !func) return false;
     /* Count the job before checking running, so a runner that sees
      * running == false and pending_jobs == 0 knows no submit is in flight. */
-    if (!cwist_io_queue_reserve_slot(q))
-        return false;
+    if (!cwist_io_queue_reserve_slot(q)) return false;
     if (!atomic_load_explicit(&q->running, memory_order_acquire)) {
         atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         return false;

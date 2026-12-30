@@ -26,7 +26,8 @@ typedef struct cwist_scheduler cwist_scheduler_t;
  * @param worker_count   Number of worker threads; 0 is treated as 1, it
  *                       is not an error. (cwist_app_use_scheduler() does
  *                       reject 0.)
- * @param queue_capacity Capacity hint forwarded to the underlying io queue.
+ * @param queue_capacity Maximum queued pending jobs forwarded to the underlying
+ *                       io queue (0 = unbounded).
  * @return Scheduler handle, or NULL on failure.
  */
 cwist_scheduler_t *cwist_scheduler_create(size_t worker_count, size_t queue_capacity);
@@ -41,7 +42,8 @@ void cwist_scheduler_destroy(cwist_scheduler_t *s);
 
 /**
  * @brief Submit a job to be executed as soon as a worker is available.
- * @return true on success, false when the scheduler is stopping or OOM.
+ * @return true on success, false when the queue is full, the scheduler is
+ *         stopping, or OOM.
  */
 bool cwist_scheduler_submit(cwist_scheduler_t *s, cwist_job_func func, void *arg);
 

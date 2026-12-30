@@ -23,6 +23,7 @@
 
 struct cwist_io_queue {
     int kq_fd;
+    size_t capacity;
     atomic_bool running;
     /* Jobs accepted by submit and not yet taken by a runner. */
     atomic_size_t pending_jobs;
@@ -30,11 +31,10 @@ struct cwist_io_queue {
 
 /**
  * @brief Allocate a kqueue-backed IO queue wrapper.
- * @param capacity Capacity hint accepted for interface parity and currently unused.
+ * @param capacity Maximum queued pending jobs (0 = unbounded).
  * @return Queue handle, or NULL when kqueue setup fails.
  */
 cwist_io_queue *cwist_io_queue_create(size_t capacity) {
-    (void)capacity;
     cwist_io_queue *q = cwist_alloc(sizeof(cwist_io_queue));
     if (!q) return NULL;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(q);
@@ -56,9 +56,31 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
         cwist_free(q);
         return NULL;
     }
+    q->capacity = capacity;
     atomic_init(&q->running, true);
     atomic_init(&q->pending_jobs, 0);
     return q;
+}
+
+/**
+ * @brief Reserve one pending job slot using a CAS loop (unbounded when capacity is 0).
+ * @param q Queue to reserve a slot in.
+ * @return true when a slot was reserved or false when the queue is at capacity.
+ */
+static bool cwist_io_queue_reserve_slot(cwist_io_queue *q) {
+    if (q->capacity == 0) {
+        atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+        return true;
+    }
+
+    size_t cur = atomic_load_explicit(&q->pending_jobs, memory_order_acquire);
+    for (;;) {
+        if (cur >= q->capacity) return false;
+        if (atomic_compare_exchange_weak_explicit(&q->pending_jobs, &cur, cur + 1,
+                                                  memory_order_acq_rel, memory_order_acquire)) {
+            return true;
+        }
+    }
 }
 
 /**
@@ -74,7 +96,7 @@ struct job_wrapper {
  * @param q Kqueue-backed queue handle.
  * @param func Callback to execute when the event is consumed.
  * @param arg User payload forwarded to @p func.
- * @return true on success, false when the queue is stopping, OOM, or event
+ * @return true on success, false when the queue is full, stopping, OOM, or event
  *         registration fails.
  */
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
@@ -82,7 +104,7 @@ bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
 
     /* Count the job before checking running, so a runner that sees
      * running == false and pending_jobs == 0 knows no submit is in flight. */
-    atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+    if (!cwist_io_queue_reserve_slot(q)) return false;
     if (!atomic_load_explicit(&q->running, memory_order_acquire)) {
         atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         return false;
