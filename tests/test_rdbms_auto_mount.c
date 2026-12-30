@@ -207,6 +207,7 @@ typedef struct {
     uint16_t port;
     const unsigned char *banner;
     size_t banner_len;
+    size_t split_at;
     atomic_int stop;
     pthread_t thread;
 } banner_mock;
@@ -221,8 +222,17 @@ static void *banner_mock_run(void *arg) {
         int fd = accept(mock->listen_fd, NULL, NULL);
         if (fd < 0) break;
         if (!sent_banner && mock->banner && mock->banner_len > 0) {
-            ssize_t sent = send(fd, mock->banner, mock->banner_len, MSG_NOSIGNAL);
-            assert(sent == (ssize_t)mock->banner_len);
+            if (mock->split_at > 0 && mock->split_at < mock->banner_len) {
+                ssize_t sent1 = send(fd, mock->banner, mock->split_at, MSG_NOSIGNAL);
+                assert(sent1 == (ssize_t)mock->split_at);
+                usleep(20000);
+                ssize_t sent2 = send(fd, mock->banner + mock->split_at,
+                                     mock->banner_len - mock->split_at, MSG_NOSIGNAL);
+                assert(sent2 == (ssize_t)(mock->banner_len - mock->split_at));
+            } else {
+                ssize_t sent = send(fd, mock->banner, mock->banner_len, MSG_NOSIGNAL);
+                assert(sent == (ssize_t)mock->banner_len);
+            }
             sent_banner = true;
         } else {
             char probe[64];
@@ -234,8 +244,9 @@ static void *banner_mock_run(void *arg) {
     return NULL;
 }
 
-static cwist_rdbms_provider_t probe_with_banner(const unsigned char *banner, size_t banner_len) {
-    banner_mock mock = {.banner = banner, .banner_len = banner_len};
+static cwist_rdbms_provider_t probe_with_banner_split(const unsigned char *banner,
+                                                      size_t banner_len, size_t split_at) {
+    banner_mock mock = {.banner = banner, .banner_len = banner_len, .split_at = split_at};
     mock.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     assert(mock.listen_fd >= 0);
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
@@ -250,6 +261,10 @@ static cwist_rdbms_provider_t probe_with_banner(const unsigned char *banner, siz
     atomic_store(&mock.stop, 1);
     assert(pthread_join(mock.thread, NULL) == 0);
     return got;
+}
+
+static cwist_rdbms_provider_t probe_with_banner(const unsigned char *banner, size_t banner_len) {
+    return probe_with_banner_split(banner, banner_len, 0);
 }
 
 static void test_mysql_handshake_classification(void) {
@@ -283,6 +298,9 @@ static void test_mysql_handshake_classification(void) {
         0x08, 0x00, 0x00, 0x01, 0x0a, '8', '.', '0', '\0',
     };
     assert(probe_with_banner(bad_seq_pkt, sizeof(bad_seq_pkt)) == CWIST_RDBMS_NONE);
+
+    /* Split MySQL greeting before the version NUL must accumulate and pass. */
+    assert(probe_with_banner_split(mysql_pkt, sizeof(mysql_pkt), 7) == CWIST_RDBMS_MYSQL);
 
     /* Unterminated server version string must be rejected. */
     static const unsigned char unterminated_pkt[] = {

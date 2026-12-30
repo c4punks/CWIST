@@ -12,6 +12,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include <cwist/sys/app/app.h>
 #include <cwist/core/log.h>
@@ -123,21 +124,39 @@ static bool probe_postgresql(int sock) {
 /**
  * @brief Inspect a MySQL/MariaDB handshake initiation packet.
  *
- * @param buf  Received bytes.
- * @param len  Number of valid bytes in @p buf.
- * @return Detected provider (MYSQL or MARIADB) or UNKNOWN.
+ * @param buf       Received bytes.
+ * @param len       Number of valid bytes in @p buf.
+ * @param buf_cap   Total capacity of @p buf.
+ * @param need_more Optional output set to true when @p buf is a valid but
+ *                  incomplete prefix and more bytes may complete the greeting.
+ * @return Detected provider (MYSQL or MARIADB) or NONE.
  */
-static cwist_rdbms_provider_t classify_mysql(const char *buf, size_t len) {
+static cwist_rdbms_provider_t classify_mysql(const char *buf, size_t len, size_t buf_cap,
+                                             bool *need_more) {
+    if (need_more) *need_more = false;
     /* MySQL HandshakeV10 greeting packet: 3-byte LE payload length (>= 3),
      * sequence_id == 0x00, protocol_version == 0x0a, and a non-empty
      * NUL-terminated printable ASCII server_version string. */
-    if (!buf || len < 7) return CWIST_RDBMS_NONE;
+    if (!buf || len == 0) return CWIST_RDBMS_NONE;
+    if (len < 4) {
+        if (need_more && len < buf_cap) *need_more = true;
+        return CWIST_RDBMS_NONE;
+    }
 
     uint32_t payload_len = (uint32_t)(unsigned char)buf[0] |
                            ((uint32_t)(unsigned char)buf[1] << 8) |
                            ((uint32_t)(unsigned char)buf[2] << 16);
     if (payload_len < 3) return CWIST_RDBMS_NONE;
-    if ((unsigned char)buf[3] != 0x00 || (unsigned char)buf[4] != 0x0a) return CWIST_RDBMS_NONE;
+    if ((unsigned char)buf[3] != 0x00) return CWIST_RDBMS_NONE;
+    if (len < 5) {
+        if (need_more && len < buf_cap) *need_more = true;
+        return CWIST_RDBMS_NONE;
+    }
+    if ((unsigned char)buf[4] != 0x0a) return CWIST_RDBMS_NONE;
+    if (len < 6) {
+        if (need_more && len < buf_cap) *need_more = true;
+        return CWIST_RDBMS_NONE;
+    }
 
     size_t max_end = len;
     if ((size_t)payload_len < max_end - 4) {
@@ -150,13 +169,36 @@ static cwist_rdbms_provider_t classify_mysql(const char *buf, size_t len) {
         if (c < 0x20 || c > 0x7e) return CWIST_RDBMS_NONE;
         ver_end++;
     }
-    if (ver_end == 5 || ver_end >= max_end) return CWIST_RDBMS_NONE;
+    if (ver_end == 5) return CWIST_RDBMS_NONE;
+    if (ver_end >= max_end) {
+        bool payload_complete = (size_t)payload_len <= len - 4;
+        if (need_more && !payload_complete && len < buf_cap) *need_more = true;
+        return CWIST_RDBMS_NONE;
+    }
 
     /* Look for "MariaDB" only inside the server_version string. */
     for (size_t i = 5; i + 7 <= ver_end; ++i) {
         if (memcmp(&buf[i], "MariaDB", 7) == 0) return CWIST_RDBMS_MARIADB;
     }
     return CWIST_RDBMS_MYSQL;
+}
+
+static uint64_t rdbms_monotonic_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static bool rdbms_set_remaining_rcvtimeo(int sock, uint64_t deadline_ms) {
+    uint64_t now_ms = rdbms_monotonic_ms();
+    if (now_ms >= deadline_ms) return false;
+    uint64_t rem_ms = deadline_ms - now_ms;
+    struct timeval rem = {
+        .tv_sec = (time_t)(rem_ms / 1000u),
+        .tv_usec = (suseconds_t)((rem_ms % 1000u) * 1000u),
+    };
+    (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &rem, sizeof(rem));
+    return true;
 }
 
 static int rdbms_connect_localhost(const struct sockaddr_in *addr, const struct timeval *tv) {
@@ -213,13 +255,27 @@ cwist_rdbms_provider_t cwist_rdbms_probe_port(int port) {
     }
 
     char buf[512];
-    ssize_t n = rdbms_recv_retry(sock, buf, sizeof(buf), 0);
-    if (n > 0) {
-        cwist_rdbms_provider_t p = classify_mysql(buf, (size_t)n);
+    size_t total = 0;
+    uint64_t deadline_ms = rdbms_monotonic_ms() + 2000u;
+    ssize_t n = 0;
+    for (;;) {
+        if (!rdbms_set_remaining_rcvtimeo(sock, deadline_ms)) {
+            n = -1;
+            errno = EAGAIN;
+            break;
+        }
+        n = rdbms_recv_retry(sock, buf + total, sizeof(buf) - total, 0);
+        if (n <= 0) break;
+        total += (size_t)n;
+        bool need_more = false;
+        cwist_rdbms_provider_t p = classify_mysql(buf, total, sizeof(buf), &need_more);
         if (p != CWIST_RDBMS_NONE) {
             close(sock);
             return p;
         }
+        if (!need_more || total >= sizeof(buf)) break;
+    }
+    if (total > 0) {
         /* Data was received but did not look like MySQL; could be noise.
          * Close and re-probe on a fresh socket below. */
         close(sock);
