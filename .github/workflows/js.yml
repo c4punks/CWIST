@@ -1,0 +1,88 @@
+name: "JavaScript bindings"
+
+# bindings/js: build and install CWIST, build the Node-API addon against the
+# installed headers and archives, and run the tests with real sockets on the
+# oldest and the newest supported Node.js line. Linux and macOS (issue #2043).
+
+on:
+  push:
+    branches: [main, master, dev]
+  pull_request:
+    branches: [main, master, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_GYP_VERSION: 13.2.0
+
+jobs:
+  js:
+    name: js (${{ matrix.os }})
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
+          sudo apt-get install -y cmake pkg-config \
+            libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
+
+      - name: Install build dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake pkg-config curl nghttp2 brotli zstd
+
+      - name: API coverage gate
+        run: |
+          python3 scripts/ci/check_binding_coverage.py js
+          python3 scripts/ci/test_check_binding_coverage.py
+
+      - name: Build and install CWIST
+        shell: bash
+        env:
+          PERF_STACK_FLAGS: ${{ runner.os == 'macOS' && '-O2 -g -pipe' || '' }}
+          PKG_CONFIG_PATH: ${{ runner.os == 'macOS' && '/opt/homebrew/opt/curl/lib/pkgconfig' || '' }}
+        run: |
+          if [ -z "$PERF_STACK_FLAGS" ]; then unset PERF_STACK_FLAGS; fi
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          make -j"$jobs"
+          make install PREFIX="$RUNNER_TEMP/cwist"
+          pkgconfig="$RUNNER_TEMP/cwist/lib/pkgconfig"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            pkgconfig="$pkgconfig:/opt/homebrew/opt/curl/lib/pkgconfig"
+          fi
+          echo "PKG_CONFIG_PATH=$pkgconfig" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build and test on Node.js 22
+        shell: bash
+        run: |
+          cd bindings/js
+          npx --yes "node-gyp@$NODE_GYP_VERSION" rebuild
+          npm test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      # The addon is not rebuilt: Node-API keeps one binary working on later
+      # Node.js versions.
+      - name: Test the same addon on Node.js 26
+        shell: bash
+        run: |
+          cd bindings/js
+          npm test

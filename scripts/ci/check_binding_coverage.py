@@ -12,10 +12,11 @@ longer in the baseline, also fails, so the list never goes stale.
 for a declaration of each function in the headers it reached. The binding
 jobs then check the same thing with their real toolchain (D ImportC, Zig
 translate-c, Rust bindgen), which also catches declarations a translator
-drops.
+drops. The JavaScript binding is C and includes the headers directly, so its
+compiler already checks every call.
 
-Usage: python3 scripts/ci/check_binding_coverage.py {d,zig} [repo_root]
-       python3 scripts/ci/check_binding_coverage.py --list {d,zig}
+Usage: python3 scripts/ci/check_binding_coverage.py {d,js,zig} [repo_root]
+       python3 scripts/ci/check_binding_coverage.py --list {d,js,zig}
          (print the reachable function names, one per line)
 
 The same rule holds one level up, for the idiomatic layer: every reachable
@@ -36,6 +37,7 @@ from pathlib import Path
 
 BINDINGS = {
     "d": ("bindings/d/source/cwist/c.c", "bindings/d/api-unbound.txt"),
+    "js": ("bindings/js/src/cwist.h", "bindings/js/api-unbound.txt"),
     "zig": ("bindings/zig/src/cwist.h", "bindings/zig/api-unbound.txt"),
 }
 
@@ -43,6 +45,8 @@ BINDINGS = {
 WRAPPERS = {
     "d": ("bindings/d/source/cwist", "*.d", (),
           re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b"), "bindings/d/api-unwrapped.txt"),
+    "js": ("bindings/js/src", "*.c", (),
+           re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\("), "bindings/js/api-unwrapped.txt"),
     "zig": ("bindings/zig/src", "*.zig", ("coverage.zig", "c_atomic.zig", "socket_test.zig"),
             re.compile(r"\bc(?:_atomic)?\.([A-Za-z_][A-Za-z0-9_]*)\b"),
             "bindings/zig/api-unwrapped.txt"),
