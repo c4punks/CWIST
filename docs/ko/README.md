@@ -55,6 +55,7 @@ CWIST를 배우고 사용하고 확장하는 데 필요한 문서를 권장하�
 | 예제 | 보여 주는 내용 |
 |---------|--------------|
 | [simple-server](../../example/simple-server) | 최소 HTTP 서버 |
+| [rust-hello](../../example/rust-hello), [zig-hello](../../example/zig-hello), [d-hello](../../example/d-hello), [js-hello](../../example/js-hello) | 언어 바인딩으로 만든 hello world 서버 |
 | [stm32](../../example/stm32) | raw lwIP 위에서 동작하는 NUCLEO-H743ZI2 베어메탈 HTTP |
 | [http](../../example/http) | 단계별 HTTP 기능 |
 | [db](../../example/db), [db-crypt](../../example/db-crypt) | SQLite 연동, 투명한 컬럼 암호화 |

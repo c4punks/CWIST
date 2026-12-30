@@ -13,6 +13,7 @@ const app = createApp();
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cwist-js-'));
 let port;
 let handled = 0;
+let broken;
 
 function request(target, method = 'GET') {
   return new Promise((resolve, reject) => {
@@ -28,6 +29,7 @@ function request(target, method = 'GET') {
 before(async () => {
   fs.writeFileSync(path.join(dir, 'hello.txt'), 'from a file');
   fs.writeFileSync(path.join(dir, '.secret'), 'hidden');
+  fs.writeFileSync(`${dir}.txt`, 'outside');
   app.use((req, res, next) => {
     res.set('X-Order', 'first');
     next();
@@ -39,6 +41,7 @@ before(async () => {
     if (req.query.has('error')) return next(new Error('from next'));
     if (req.query.has('throw')) throw new Error('from middleware');
     if (req.query.has('twice')) next();
+    if (req.query.has('late')) setTimeout(next, 20);
     next();
   });
   app.onError((error, req, res) => {
@@ -57,7 +60,8 @@ before(async () => {
   app.get('/fails', async () => {
     throw new Error('from handler');
   });
-  app.get('/broken', () => {
+  app.get('/broken', (req, res) => {
+    broken = res;
     throw new Error('broken handler');
   });
   app.static('/files', dir);
@@ -68,6 +72,7 @@ before(async () => {
 after(async () => {
   await app.close();
   fs.rmSync(dir, { recursive: true });
+  fs.rmSync(`${dir}.txt`);
 });
 
 test('middleware runs in order, before the handler', async () => {
@@ -99,7 +104,17 @@ test('an error handler that throws still answers 500', async (t) => {
   const logged = t.mock.method(console, 'error', () => {});
   const res = await request('/broken');
   assert.deepEqual([res.status, res.body], [500, 'Internal Server Error']);
+  assert.equal(res.headers['x-order'], undefined);
   assert.equal(logged.mock.callCount(), 1);
+  assert.deepEqual([broken.sent, broken.statusCode], [true, 500]);
+  assert.throws(() => broken.send('again'), /already sent/);
+});
+
+test('a second next() after the answer is only logged', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  assert.equal((await request('/ok?late')).body, 'ok');
+  await sleep(100);
+  assert.match(String(logged.mock.calls[0]?.arguments[0]), /next\(\) was called twice/);
 });
 
 test('onStatus answers unknown paths, after the middleware', async () => {
@@ -121,7 +136,9 @@ test('static files', async () => {
   const cached = await request('/cached/hello.txt');
   assert.equal(cached.headers['cache-control'], 'public, max-age=60');
   assert.equal((await request('/files/.secret')).status, 404);
-  assert.equal((await request('/files/../package.json')).body.includes('cwist'), false);
+  const outside = path.basename(`${dir}.txt`);
+  assert.equal((await request(`/files/../${outside}`)).status, 404);
+  assert.equal((await request(`/files/%2e%2e%2f${outside}`)).status, 403);
 });
 
 test('arguments are checked', () => {

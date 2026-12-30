@@ -37,6 +37,19 @@ function script(code) {
   return ['-e', `const cwist = require(${file});\n${code}`];
 }
 
+/** Waits until `child` has printed `pattern`. Fails when it ends without that. */
+function printed(child, pattern) {
+  return new Promise((resolve, reject) => {
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      out += chunk;
+      const match = pattern.exec(out);
+      if (match) resolve(match);
+    });
+    child.on('close', () => reject(new Error(`no ${pattern} in the output: ${out}`)));
+  });
+}
+
 before(async () => {
   app.get('/hello', (req, res) => res.send('Hello, World!'));
   app.get('/users/:id/posts/:post', (req, res) => res.json(req.params));
@@ -282,6 +295,74 @@ test('process.exit() works while requests are open', async () => {
   assert.deepEqual([code, signal], [7, null]);
 });
 
+test('a 405 of onStatus lists the allowed methods', async () => {
+  const run = await new Promise((resolve) => {
+    execFile(process.execPath, script(`
+      const app = cwist.createApp();
+      const handler = (req, res) => res.send('ok');
+      app.get('/items', handler).put('/items', handler).put('/other', handler);
+      app.onStatus(405, (req, res) => {
+        if (req.path === '/other') res.set('Allow', 'NONE');
+        res.json({ allow: res.get('Allow') });
+      });
+      app.onStatus(404, (req, res) => res.json({ allow: String(res.get('Allow')) }));
+      app.listen(0).then(async (port) => {
+        for (const path of ['/items', '/other', '/none']) {
+          const res = await fetch('http://127.0.0.1:' + port + path, { method: 'POST' });
+          console.log('ALLOW', res.status, res.headers.get('allow'), (await res.json()).allow);
+        }
+        await app.close();
+      });
+    `), { timeout: 30000 }, (error, stdout) => resolve({ error, stdout }));
+  });
+  assert.equal(run.error, null);
+  const [items, other, none] = run.stdout.match(/ALLOW .*/g);
+  assert.match(items, /^ALLOW 405 (?=.*GET)(?=.*PUT)(.+) \1$/);
+  assert.equal(other, 'ALLOW 405 NONE NONE');
+  assert.equal(none, 'ALLOW 404 null undefined');
+});
+
+test('large bodies do not pile up while JavaScript is busy', async () => {
+  const run = await new Promise((resolve) => {
+    execFile(process.execPath, script(`
+      const { Worker } = require('node:worker_threads');
+      const app = cwist.createApp().post('/', (req, res) => res.send(String(req.body.length)));
+      app.listen(0).then((port) => {
+        const refused = new Int32Array(new SharedArrayBuffer(4));
+        const worker = new Worker(\`
+          const http = require('node:http');
+          const { parentPort, workerData: { port, refused } } = require('node:worker_threads');
+          const body = Buffer.alloc(9 << 20);
+          const post = () => new Promise((resolve) => {
+            http.request({ port, method: 'POST', agent: false }, (res) => {
+              if (res.statusCode === 503) {
+                Atomics.store(refused, 0, 1);
+                Atomics.notify(refused, 0);
+              }
+              res.resume().on('end', () => resolve(res.statusCode));
+            }).on('error', (e) => resolve(e.code)).end(body);
+          });
+          Promise.all(Array.from({ length: 32 }, post)).then(async (first) =>
+            parentPort.postMessage({ first, then: await post() }));
+        \`, { eval: true, workerData: { port, refused } });
+        worker.on('message', async ({ first, then }) => {
+          // Some uploads end with ECONNRESET on a busy macOS, also without a limit.
+          const known = [200, 503, 'ECONNRESET'].map((s) => first.filter((f) => f === s).length);
+          console.log('STATUS', ...known, then, first.join());
+          await app.close();
+        });
+        // Block the JavaScript thread of the server until a request is refused.
+        console.log('BLOCKED', Atomics.wait(refused, 0, 0, 15000));
+      });
+    `), { timeout: 60000 }, (error, stdout) => resolve({ error, stdout }));
+  });
+  assert.equal(run.error, null);
+  assert.match(run.stdout, /BLOCKED (ok|not-equal)/);
+  const [ok, refused, reset, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
+  assert.ok(ok > 0 && refused > 0 && then === 200, run.stdout);
+  assert.equal(ok + refused + reset, 32, run.stdout);
+});
+
 test('SIGTERM stops the server and lets the process end', async () => {
   const child = spawn(process.execPath, script(`
     const app = cwist.createApp().get('/', (req, res) => res.send('up'));
@@ -296,4 +377,75 @@ test('SIGTERM stops the server and lets the process end', async () => {
   const [code, signal] = await once(child, 'exit');
   assert.deepEqual([code, signal], [0, null]);
   assert.match(out, /CLOSED/);
+});
+
+test('SIGTERM closes the port while JavaScript is busy', async () => {
+  const child = spawn(process.execPath, script(`
+    const app = cwist.createApp().get('/', (req, res) => res.send('up'));
+    app.listen(0, { drainTimeout: 1 }).then((port) => {
+      console.log('PORT', port);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+      console.log('AWAKE');
+    });
+  `), { stdio: ['ignore', 'pipe', 'inherit'], timeout: 30000, killSignal: 'SIGKILL' });
+  const exit = once(child, 'exit');
+  let out = '';
+  child.stdout.on('data', (chunk) => (out += chunk));
+  const target = Number((await printed(child, /PORT (\d+)\n/))[1]);
+  const refused = () => new Promise((resolve) => {
+    const socket = net.connect(target, '127.0.0.1', () => resolve(socket.destroy() && false));
+    socket.on('error', () => resolve(true));
+  });
+  assert.equal(await refused(), false);
+  child.kill('SIGTERM');
+  while (!(await refused())) await sleep(10);
+  assert.doesNotMatch(out, /AWAKE/);
+  assert.deepEqual(await exit, [0, null]);
+});
+
+test('SIGTERM and SIGINT can arrive at the same time', async () => {
+  const child = spawn(process.execPath, script(`
+    const app = cwist.createApp();
+    app.get('/', (req, res) => {
+      console.log('READY');
+      process.stdin.once('data', () => res.send('up')).resume();
+    });
+    app.listen(0, { drainTimeout: 60 }).then(async (port) => {
+      console.log('GOT', await (await fetch('http://127.0.0.1:' + port)).text());
+      await app.closed;
+      process.stdin.destroy();
+    });
+  `), { stdio: ['pipe', 'pipe', 'inherit'], timeout: 30000, killSignal: 'SIGKILL' });
+  const exit = once(child, 'exit');
+  let out = '';
+  child.stdout.on('data', (chunk) => (out += chunk));
+  await printed(child, /READY/);
+  for (let i = 0; i < 20000; i++) child.kill(i % 2 ? 'SIGTERM' : 'SIGINT');
+  child.stdin.write('answer');
+  assert.deepEqual(await exit, [0, null]);
+  assert.match(out, /GOT up/);
+});
+
+test('a server in a worker thread leaves the signals to the main thread', async () => {
+  const run = await new Promise((resolve) => {
+    execFile(process.execPath, script(`
+      const { Worker } = require('node:worker_threads');
+      const worker = new Worker(\`
+        const { parentPort, workerData } = require('node:worker_threads');
+        const app = require(workerData).createApp().get('/', (req, res) => res.send('up'));
+        app.listen(0).then((port) => parentPort.postMessage(port));
+        parentPort.on('message', () => app.close().then(() => process.exit()));
+      \`, { eval: true, workerData: ${JSON.stringify(path.join(__dirname, '..'))} });
+      worker.on('message', (port) => {
+        process.on('SIGTERM', async () => {
+          console.log('SIGTERM', await (await fetch('http://127.0.0.1:' + port)).text());
+          worker.postMessage('close');
+        });
+        process.kill(process.pid, 'SIGTERM');
+      });
+      worker.on('exit', () => process.exit());
+    `), { timeout: 30000, killSignal: 'SIGKILL' }, (error, stdout) => resolve({ error, stdout }));
+  });
+  assert.equal(run.error, null);
+  assert.match(run.stdout, /SIGTERM up/);
 });

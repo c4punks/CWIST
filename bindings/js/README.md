@@ -3,8 +3,8 @@
 JavaScript bindings for CWIST, built on Node-API. HTTP parsing, routing and
 socket I/O run in C on CWIST's threads; handlers are ordinary JavaScript
 functions and run on the JavaScript thread. The binding is experimental: it
-covers routes, middleware, static files, requests, responses and the server,
-and its API may change.
+covers routes, middleware, static files, requests, responses and the server
+with HTTP/1.1, HTTP/2 and TLS, and its API may change.
 
 ```js
 const { createApp } = require('cwist');
@@ -29,10 +29,10 @@ app.listen(8080).then((port) => console.log(`listening on port ${port}`));
 
 - Node.js 22 or newer on Linux or macOS, and what `node-gyp` needs to build
   an addon (Python 3, make, a C compiler).
-- CWIST 4.7 or newer installed with `make install` and found by `pkg-config`.
-  Its bundled libraries must be position-independent, which they are when the
-  Makefile sets `CMAKE_POSITION_INDEPENDENT_CODE`. Otherwise the linker stops
-  with "recompile with -fPIC".
+- CWIST 4 from the same checkout or newer, installed with `make install` and
+  found by `pkg-config`. Its bundled libraries must be position-independent,
+  which they are when the Makefile sets `CMAKE_POSITION_INDEPENDENT_CODE`.
+  Otherwise the linker stops with "recompile with -fPIC".
 
 ```sh
 make && make install PREFIX=$HOME/.local
@@ -46,7 +46,7 @@ cd bindings/js && npm install && npm test
 
 | Object | Members |
 |---|---|
-| `App` (`createApp()`) | `get`, `post`, `put`, `delete`, `patch`, `route(method, path, handler)`, `use(middleware)`, `onError(handler)`, `onStatus(status, handler)`, `static(prefix, directory, options)`, `listen(port)`, `close()`, `closed` |
+| `App` (`createApp()`) | `get`, `post`, `put`, `delete`, `patch`, `route(method, path, handler)`, `use(middleware)`, `onError(handler)`, `onStatus(status, handler)`, `static(prefix, directory, options)`, `useHttps(certificate, key, options)`, `reloadTls(certificate, key)`, `useHttp2()`, `listen(port, options)`, `close()`, `closed` |
 | `Request` | `method`, `path`, `httpVersion`, `params`, `query` (`URLSearchParams`), `headers`, `get(name)`, `body` (`Buffer`), `text()`, `json()` |
 | `Response` | `status(code)`, `set(name, value)`, `append(name, value)`, `get(name)`, `send(body)`, `json(value)`, `sent`, `statusCode` |
 
@@ -61,17 +61,51 @@ cd bindings/js && npm install && npm test
 - CWIST writes `Content-Length`, `Transfer-Encoding` and `Connection` itself,
   so `set` refuses them.
 
+## HTTPS and HTTP/2
+
+```js
+app.useHttps('/etc/ssl/site/fullchain.pem', '/etc/ssl/site/key.pem', { http2: true });
+app.listen(443);
+
+// After the certificate was renewed:
+app.reloadTls('/etc/ssl/site/fullchain.pem', '/etc/ssl/site/key.pem');
+```
+
+- `useHttps` takes the paths of PEM files. The server then speaks HTTPS only.
+  With `http2: true` a client can choose HTTP/2 during the TLS handshake;
+  `req.httpVersion` tells which one it chose.
+- `reloadTls` works while the server runs. Open connections keep the old
+  certificate, new ones get the new one. If the files cannot be used, it throws
+  and the old certificate stays.
+- `useHttp2` is for HTTP/2 without TLS (h2c), for example behind a proxy.
+  HTTP/1.1 clients still work on the same port. It cannot be combined with
+  `useHttps`.
+- Responses on HTTP/1.1 over TLS are written by up to 256 threads, one for each
+  response that is being written. A client that does not read holds one of them
+  until CWIST's write timeout.
+
 ## Server behaviour
 
 - One server per process: CWIST keeps the listening socket and the shutdown
   flag per process. A second `listen` rejects until the first server stopped.
   The server runs in one process; it does not fork workers.
 - The server listens on all interfaces.
-- While it runs, SIGTERM and SIGINT stop it gracefully, and handlers added with
-  `process.on` for these signals are not called. `app.closed` resolves when the
-  server has stopped, and the earlier handlers are back in place.
-- `close()` waits for open requests, at most `CWIST_DRAIN_TIMEOUT` seconds
-  (default 5). CWIST closes idle keep-alive connections in a periodic sweep, so
-  one of them can delay `close()` by a few seconds.
-- At most 65536 requests wait for the JavaScript thread; more are answered with
-  503.
+- While it runs, SIGTERM and SIGINT stop it like `close()`. Listeners that the
+  application adds with `process.on` for these signals are called too.
+  `app.closed` resolves when the server has stopped. With
+  `listen(port, { signals: false })` both signals are left to the application,
+  which can call `close()` itself.
+- A server in a worker thread leaves both signals to the main thread, the only one
+  that gets them from Node. Add a listener there that tells the worker to call
+  `close()`; without one, the signal ends the process.
+- `close()` waits for open requests, at most `drainTimeout` seconds, an option
+  of `listen`. The default is `CWIST_DRAIN_TIMEOUT`, or 5. The connections of
+  requests without an answer are closed then, and later answers are dropped.
+- An idle keep-alive connection can delay `close()` by up to twice
+  `drainTimeout`, because CWIST closes those in a periodic sweep.
+- With HTTPS, a response on HTTP/1.1 that is ready after the stop began is sent
+  once CWIST's own drain is over, and `close()` waits for it, at most
+  `drainTimeout` more. CWIST cuts off a response that is only partly written
+  when the stop begins.
+- At most 65536 requests, with at most 256 MiB of bodies, wait for the
+  JavaScript thread; more are answered with 503.

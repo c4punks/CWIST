@@ -55,6 +55,7 @@ Self-contained demos under [`example/`](../example/):
 | Example | Demonstrates |
 |---------|--------------|
 | [simple-server](../example/simple-server) | Minimal HTTP server |
+| [rust-hello](../example/rust-hello), [zig-hello](../example/zig-hello), [d-hello](../example/d-hello), [js-hello](../example/js-hello) | Hello world through the language bindings |
 | [stm32](../example/stm32) | NUCLEO-H743ZI2 bare-metal HTTP over raw lwIP |
 | [http](../example/http) | Step-by-step HTTP features |
 | [db](../example/db) / [db-crypt](../example/db-crypt) | SQLite integration, transparent column encryption |
