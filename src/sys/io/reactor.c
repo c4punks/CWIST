@@ -1647,7 +1647,7 @@ cwist_reactor_t *cwist_reactor_create(void) {
     }
 
     if (r->impl.use_epoll) {
-        r->impl.epoll_fd = epoll_create1(0);
+        r->impl.epoll_fd = epoll_create1(EPOLL_CLOEXEC);
         if (r->impl.epoll_fd < 0) {
             pthread_mutex_destroy(&r->impl.sq_lock);
             pthread_mutex_destroy(&r->wake_lock);
@@ -1664,6 +1664,10 @@ cwist_reactor_t *cwist_reactor_create(void) {
         cwist_free(r);
         return NULL;
     }
+    {
+        int kq_fl = fcntl(r->impl.kq_fd, F_GETFD, 0);
+        if (kq_fl >= 0) (void)fcntl(r->impl.kq_fd, F_SETFD, kq_fl | FD_CLOEXEC);
+    }
 #endif
     atomic_init(&r->post_head, NULL);
 #ifdef __linux__
@@ -1678,6 +1682,8 @@ cwist_reactor_t *cwist_reactor_create(void) {
             for (int i = 0; i < 2; i++) {
                 int fl = fcntl(pfds[i], F_GETFL, 0);
                 if (fl >= 0) fcntl(pfds[i], F_SETFL, fl | O_NONBLOCK);
+                int fd_fl = fcntl(pfds[i], F_GETFD, 0);
+                if (fd_fl >= 0) (void)fcntl(pfds[i], F_SETFD, fd_fl | FD_CLOEXEC);
             }
             r->wake_fd = pfds[0];
             atomic_init(&r->wake_wr, pfds[1]);
