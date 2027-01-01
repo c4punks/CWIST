@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isMainThread } = require('node:worker_threads');
 
+const { formatCookie, parseCookies } = require('./lib/cookie');
 const native = require('./lib/native');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
@@ -36,6 +37,7 @@ class Request {
   #query;
   #pairs;
   #headers;
+  #cookies;
 
   constructor(method, pathname, rawQuery, version, headers, params, body) {
     this.method = method;
@@ -69,6 +71,11 @@ class Request {
   /** Header `name` in any case, or undefined. */
   get(name) {
     return this.headers[String(name).toLowerCase()];
+  }
+
+  /** Cookies by name, percent-decoded. The first one of a name wins. */
+  get cookies() {
+    return (this.#cookies ??= parseCookies(this.headers.cookie));
   }
 
   /** Body as UTF-8 text. */
@@ -138,6 +145,18 @@ class Response {
     if (old) old.push(...pair);
     else this.#headers.set(key, pair);
     return this;
+  }
+
+  /** Adds a cookie. The value is percent-encoded; `path` is "/" by default. */
+  cookie(name, value, options) {
+    if (value === undefined || value === null) throw new TypeError('the cookie needs a value');
+    return this.append('Set-Cookie', formatCookie(name, value, options));
+  }
+
+  /** Deletes a cookie. `path` and `domain` must be those it was set with. */
+  clearCookie(name, { path, domain, httpOnly, secure, sameSite } = {}) {
+    const options = { path, domain, httpOnly, secure, sameSite };
+    return this.append('Set-Cookie', formatCookie(name, null, options));
   }
 
   /** First value of a header set on this response, or undefined. */

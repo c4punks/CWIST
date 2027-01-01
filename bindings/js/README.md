@@ -47,8 +47,8 @@ cd bindings/js && npm install && npm test
 | Object | Members |
 |---|---|
 | `App` (`createApp()`) | `get`, `post`, `put`, `delete`, `patch`, `route(method, path, handler)`, `use(middleware)`, `onError(handler)`, `onStatus(status, handler)`, `static(prefix, directory, options)`, `useHttps(certificate, key, options)`, `reloadTls(certificate, key)`, `useHttp2()`, `listen(port, options)`, `close()`, `closed` |
-| `Request` | `method`, `path`, `httpVersion`, `params`, `query` (`URLSearchParams`), `headers`, `get(name)`, `body` (`Buffer`), `text()`, `json()` |
-| `Response` | `status(code)`, `set(name, value)`, `append(name, value)`, `get(name)`, `send(body)`, `json(value)`, `sent`, `statusCode` |
+| `Request` | `method`, `path`, `httpVersion`, `params`, `query` (`URLSearchParams`), `headers`, `get(name)`, `cookies`, `body` (`Buffer`), `text()`, `json()` |
+| `Response` | `status(code)`, `set(name, value)`, `append(name, value)`, `get(name)`, `cookie(name, value, options)`, `clearCookie(name, options)`, `send(body)`, `json(value)`, `sent`, `statusCode` |
 
 - A handler may answer at once, after an `await`, or from a callback. When it
   throws or its promise rejects, the client gets 500 and the error is written
@@ -58,6 +58,9 @@ cd bindings/js && npm install && npm test
   CWIST and skip it.
 - A handler that never answers leaves its request open. When the garbage
   collector frees the `Response`, CWIST answers 500.
+- `res.cookie` percent-encodes the value and `req.cookies` decodes it. CWIST
+  checks the options, so a `__Host-` name or `sameSite: 'None'` without `secure`
+  throws.
 - CWIST writes `Content-Length`, `Transfer-Encoding` and `Connection` itself,
   so `set` refuses them.
 

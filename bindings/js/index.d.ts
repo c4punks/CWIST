@@ -14,12 +14,32 @@ export class Request {
   readonly query: URLSearchParams;
   /** Headers by lower-case name. Repeated ones are joined with ", " ("; " for Cookie). */
   readonly headers: Record<string, string | undefined>;
+  /** Cookies by name, percent-decoded. The first one of a name wins. */
+  readonly cookies: Record<string, string | undefined>;
   /** Header `name` in any case. */
   get(name: string): string | undefined;
   /** Body as UTF-8 text. */
   text(): string;
   /** Body parsed as JSON. Throws SyntaxError when it is not JSON. */
   json(): unknown;
+}
+
+export interface CookieOptions {
+  /** "/" by default. */
+  path?: string;
+  domain?: string;
+  httpOnly?: boolean;
+  secure?: boolean;
+  /** "None" needs `secure`. */
+  sameSite?: 'Strict' | 'Lax' | 'None';
+}
+
+export interface SetCookieOptions extends CookieOptions {
+  /** Lifetime in seconds, more than 0. Without it and `expires` the cookie ends with the session. */
+  maxAge?: number;
+  expires?: Date;
+  /** Needs `secure`. */
+  partitioned?: boolean;
 }
 
 /** The answer to one request. It may be sent after the handler returned. */
@@ -34,6 +54,10 @@ export class Response {
   set(name: string, value: string | number): this;
   /** Adds one more value for a header, such as a second Set-Cookie. */
   append(name: string, value: string | number): this;
+  /** Adds a cookie. The value is percent-encoded. Throws TypeError for options CWIST refuses. */
+  cookie(name: string, value: string | number | boolean, options?: SetCookieOptions): this;
+  /** Deletes a cookie. `path` and `domain` must be those it was set with. */
+  clearCookie(name: string, options?: CookieOptions): this;
   /** First value of a header set on this response. */
   get(name: string): string | undefined;
   /**

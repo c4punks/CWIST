@@ -998,7 +998,8 @@ static napi_value init(napi_env env, napi_value exports) {
         {"shutdown", NULL, request_shutdown, NULL, NULL, NULL, napi_enumerable, NULL},
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},
     };
-    if (!define_functions(env, exports, functions, sizeof(functions) / sizeof(functions[0]))) {
+    if (!define_functions(env, exports, functions, sizeof(functions) / sizeof(functions[0])) ||
+        !register_cookie(env, exports)) {
         return throw_error(env, "cwist: cannot define the functions of the addon");
     }
     return exports;
