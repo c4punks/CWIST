@@ -17,12 +17,13 @@
  * must not be forked once it runs, and in that mode a cleartext response is
  * written by the reactor, so a slow client cannot block the JavaScript thread.
  *
- * Only the functions exported at the end of this file are visible to
- * index.js, which checks argument types and ranges before calling them.
+ * Only the functions exported at the end of this file, and by the register_*()
+ * functions of the other files, are visible to JavaScript. index.js and lib/
+ * check argument types and ranges before calling them.
  */
 #include <node_api.h>
 
-#include "cwist.h"
+#include "util.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -105,24 +106,6 @@ typedef struct exchange {
 static atomic_bool g_server_active;
 
 /* --- Errors --------------------------------------------------------------- */
-
-static napi_value throw_error(napi_env env, const char *message) {
-    bool pending = false;
-    napi_is_exception_pending(env, &pending);
-    if (!pending) napi_throw_error(env, NULL, message);
-    return NULL;
-}
-
-#define NAPI_OK(env, call) \
-    do { \
-        if ((call) != napi_ok) return throw_error((env), "cwist: Node-API call failed: " #call); \
-    } while (0)
-
-static bool take_error(cwist_error_t err) {
-    bool failed = !cwist_error_is_ok(&err);
-    cwist_error_dispose(&err);
-    return failed;
-}
 
 /* Like take_error(), and throws @p what with the reason the TLS layer gives. */
 static bool throw_tls_error(napi_env env, cwist_error_t err, const char *what) {
@@ -743,42 +726,6 @@ static void on_message(napi_env env, napi_value callback, void *context, void *d
 
 /* --- Exported functions --------------------------------------------------- */
 
-static bool get_args(napi_env env, napi_callback_info info, size_t want, napi_value *argv) {
-    size_t argc = want;
-    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc < want) {
-        throw_error(env, "cwist: wrong number of arguments");
-        return false;
-    }
-    return true;
-}
-
-static void *get_external(napi_env env, napi_value value) {
-    void *data = NULL;
-    if (napi_get_value_external(env, value, &data) != napi_ok || !data) {
-        throw_error(env, "cwist: not a native handle");
-        return NULL;
-    }
-    return data;
-}
-
-/* Copy a string argument; the caller frees it. */
-static char *get_string(napi_env env, napi_value value, bool is_latin1) {
-    size_t len = 0;
-    napi_status st = is_latin1 ? napi_get_value_string_latin1(env, value, NULL, 0, &len)
-                               : napi_get_value_string_utf8(env, value, NULL, 0, &len);
-    char *out = st == napi_ok ? malloc(len + 1) : NULL;
-    if (out) {
-        st = is_latin1 ? napi_get_value_string_latin1(env, value, out, len + 1, &len)
-                       : napi_get_value_string_utf8(env, value, out, len + 1, &len);
-        if (st != napi_ok) {
-            free(out);
-            out = NULL;
-        }
-    }
-    if (!out) throw_error(env, "cwist: cannot read a string argument");
-    return out;
-}
-
 /* createApp() -> handle */
 static napi_value create_app(napi_env env, napi_callback_info info) {
     (void)info;
@@ -1051,8 +998,9 @@ static napi_value init(napi_env env, napi_value exports) {
         {"shutdown", NULL, request_shutdown, NULL, NULL, NULL, napi_enumerable, NULL},
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},
     };
-    NAPI_OK(env, napi_define_properties(env, exports, sizeof(functions) / sizeof(functions[0]),
-                                        functions));
+    if (!define_functions(env, exports, functions, sizeof(functions) / sizeof(functions[0]))) {
+        return throw_error(env, "cwist: cannot define the functions of the addon");
+    }
     return exports;
 }
 
