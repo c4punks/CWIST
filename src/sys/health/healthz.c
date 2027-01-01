@@ -228,64 +228,99 @@ static const char *status_str(cwist_health_status_t s) {
     }
 }
 
+/* One evaluation of the registry. The entries stay pinned, so the names and
+ * contexts of cwist_healthz_register_ex() stay valid, until healthz_release(). */
+typedef struct healthz_evaluation {
+    cwist_healthz_entry_t entries[CWIST_HEALTHZ_MAX_PROBES];
+    cwist_health_probe_t probes[CWIST_HEALTHZ_MAX_PROBES];
+    size_t count;
+    cwist_health_status_t overall;
+} healthz_evaluation;
+
 /**
- * @brief Run all active probes and aggregate their results.
+ * @brief Run the active probes of the given kinds and aggregate their results.
  *
  * Probes are evaluated in registration order. The overall status is FAIL if
  * any probe reports FAIL, DEGRADED if at least one reports DEGRADED and none
  * report FAIL, and OK otherwise.
  *
- * @param out_probes Optional array receiving per-probe results; at most
- *        @p max_probes entries are written.
- * @param max_probes Capacity of @p out_probes.
- * @param out_count Optional output receiving the number of active probes
- *        evaluated.
- * @param out_overall Optional output receiving the aggregated status.
+ * @param kind_mask Kinds to run, CWIST_HEALTHZ_LIVENESS and/or _READINESS.
+ * @param run Receives the results; finish it with healthz_release().
  */
-static void healthz_run_filtered(int kind_mask, cwist_health_probe_t *out_probes, size_t max_probes,
-                                 size_t *out_count, cwist_health_status_t *out_overall) {
-    cwist_healthz_entry_t entries[CWIST_HEALTHZ_MAX_PROBES];
-    size_t count = 0;
-    cwist_health_status_t overall = CWIST_HEALTH_OK;
+static void healthz_evaluate(int kind_mask, healthz_evaluation *run) {
+    run->count = 0;
+    run->overall = CWIST_HEALTH_OK;
 
     pthread_mutex_lock(&g_entries_lock);
     for (int i = 0; i < g_entry_count; ++i) {
         if (g_entries[i].active && (g_entries[i].flags & kind_mask) != 0) {
-            /* Pin the context of a cwist_healthz_register_ex() probe until
-             * it has been called below. */
             if (g_entries[i].hold) g_entries[i].hold->refs++;
-            entries[count++] = g_entries[i];
+            run->entries[run->count++] = g_entries[i];
         }
     }
     pthread_mutex_unlock(&g_entries_lock);
 
-    for (size_t i = 0; i < count; ++i) {
-        cwist_health_probe_t r = entries[i].fn(entries[i].ctx);
-        if (out_probes && i < max_probes) out_probes[i] = r;
+    for (size_t i = 0; i < run->count; ++i) {
+        cwist_health_probe_t r = run->entries[i].fn(run->entries[i].ctx);
+        run->probes[i] = r;
         if (r.status == CWIST_HEALTH_FAIL)
-            overall = CWIST_HEALTH_FAIL;
-        else if (r.status == CWIST_HEALTH_DEGRADED && overall == CWIST_HEALTH_OK)
-            overall = CWIST_HEALTH_DEGRADED;
+            run->overall = CWIST_HEALTH_FAIL;
+        else if (r.status == CWIST_HEALTH_DEGRADED && run->overall == CWIST_HEALTH_OK)
+            run->overall = CWIST_HEALTH_DEGRADED;
     }
+}
 
+/* Unpin the entries. A probe unregistered or replaced meanwhile is released here. */
+static void healthz_release(const healthz_evaluation *run) {
     cwist_healthz_hold_t *done[CWIST_HEALTHZ_MAX_PROBES];
     size_t done_count = 0;
     pthread_mutex_lock(&g_entries_lock);
-    for (size_t i = 0; i < count; ++i) {
-        cwist_healthz_hold_t *hold = healthz_hold_unref_locked(entries[i].hold);
+    for (size_t i = 0; i < run->count; ++i) {
+        cwist_healthz_hold_t *hold = healthz_hold_unref_locked(run->entries[i].hold);
         if (hold) done[done_count++] = hold;
     }
     pthread_mutex_unlock(&g_entries_lock);
-    /* A probe unregistered or replaced while it ran is released here. */
     for (size_t i = 0; i < done_count; ++i) healthz_hold_finish(done[i]);
-
-    if (out_count) *out_count = count;
-    if (out_overall) *out_overall = overall;
 }
 
 void cwist_healthz_run(cwist_health_probe_t *out_probes, size_t max_probes, size_t *out_count,
                        cwist_health_status_t *out_overall) {
-    healthz_run_filtered(CWIST_HEALTHZ_ALL, out_probes, max_probes, out_count, out_overall);
+    healthz_evaluation run;
+    healthz_evaluate(CWIST_HEALTHZ_ALL, &run);
+    for (size_t i = 0; out_probes && i < run.count && i < max_probes; ++i) {
+        out_probes[i] = run.probes[i];
+    }
+    healthz_release(&run);
+    if (out_count) *out_count = run.count;
+    if (out_overall) *out_overall = run.overall;
+}
+
+/* Evaluate the probes of @p kind_mask and render the JSON summary. A probe that
+ * returns no name is shown with the one it was registered with. Returns NULL
+ * when memory runs out; the caller destroys the builder. */
+static cwist_json_builder *healthz_render(int kind_mask, cwist_health_status_t *out_overall) {
+    healthz_evaluation run;
+    healthz_evaluate(kind_mask, &run);
+    *out_overall = run.overall;
+
+    cwist_json_builder *jb = cwist_json_builder_create();
+    if (jb) {
+        cwist_json_begin_object(jb);
+        cwist_json_add_string(jb, "status", status_str(run.overall));
+        cwist_json_begin_array(jb, "probes");
+        for (size_t i = 0; i < run.count; ++i) {
+            const cwist_health_probe_t *probe = &run.probes[i];
+            cwist_json_begin_object(jb);
+            cwist_json_add_string(jb, "name", probe->name ? probe->name : run.entries[i].name);
+            cwist_json_add_string(jb, "status", status_str(probe->status));
+            if (probe->message) cwist_json_add_string(jb, "message", probe->message);
+            cwist_json_end_object(jb);
+        }
+        cwist_json_end_array(jb);
+        cwist_json_end_object(jb);
+    }
+    healthz_release(&run);
+    return jb;
 }
 
 bool cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, size_t out_cap) {
@@ -294,49 +329,25 @@ bool cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, siz
         return false;
     }
 
-    cwist_health_probe_t probes[CWIST_HEALTHZ_MAX_PROBES];
-    size_t count = 0;
-    cwist_health_status_t overall = CWIST_HEALTH_OK;
-    healthz_run_filtered(kind, probes, CWIST_HEALTHZ_MAX_PROBES, &count, &overall);
-
-    if (out_json && out_cap > 0) {
-        cwist_json_builder *jb = cwist_json_builder_create();
-        if (!jb) {
-            out_json[0] = '\0';
-            return false;
-        }
-        cwist_json_begin_object(jb);
-        cwist_json_add_string(jb, "status", status_str(overall));
-        cwist_json_begin_array(jb, "probes");
-        for (size_t i = 0; i < count; ++i) {
-            cwist_json_begin_object(jb);
-            cwist_json_add_string(jb, "name", probes[i].name ? probes[i].name : "");
-            cwist_json_add_string(jb, "status", status_str(probes[i].status));
-            if (probes[i].message) {
-                cwist_json_add_string(jb, "message", probes[i].message);
-            }
-            cwist_json_end_object(jb);
-        }
-        cwist_json_end_array(jb);
-        cwist_json_end_object(jb);
-
-        const char *json = cwist_json_get_raw(jb);
-        if (!json) {
-            out_json[0] = '\0';
-            cwist_json_builder_destroy(jb);
-            return false;
-        }
-        size_t jlen = strlen(json);
-        if (jlen >= out_cap) {
-            out_json[0] = '\0';
-            cwist_json_builder_destroy(jb);
-            return false;
-        }
-        memcpy(out_json, json, jlen + 1);
-        cwist_json_builder_destroy(jb);
+    if (!out_json || out_cap == 0) {
+        healthz_evaluation run;
+        healthz_evaluate(kind, &run);
+        healthz_release(&run);
+        return run.overall == CWIST_HEALTH_OK;
     }
 
-    return overall == CWIST_HEALTH_OK;
+    cwist_health_status_t overall = CWIST_HEALTH_OK;
+    cwist_json_builder *jb = healthz_render(kind, &overall);
+    const char *json = jb ? cwist_json_get_raw(jb) : NULL;
+    size_t jlen = json ? strlen(json) : 0;
+    bool fits = json && jlen < out_cap;
+    if (fits) {
+        memcpy(out_json, json, jlen + 1);
+    } else {
+        out_json[0] = '\0';
+    }
+    cwist_json_builder_destroy(jb);
+    return fits && overall == CWIST_HEALTH_OK;
 }
 
 /* -------------------------------------------------------------------------
@@ -356,31 +367,13 @@ bool cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, siz
 void cwist_app_healthz(cwist_http_response *res) {
     if (!res) return;
 
-    cwist_health_probe_t probes[CWIST_HEALTHZ_MAX_PROBES];
-    size_t count = 0;
     cwist_health_status_t overall = CWIST_HEALTH_OK;
-    cwist_healthz_run(probes, CWIST_HEALTHZ_MAX_PROBES, &count, &overall);
-
-    cwist_json_builder *jb = cwist_json_builder_create();
+    cwist_json_builder *jb = healthz_render(CWIST_HEALTHZ_ALL, &overall);
     if (!jb) {
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         cwist_sstring_assign(res->body, "health render failed");
         return;
     }
-    cwist_json_begin_object(jb);
-    cwist_json_add_string(jb, "status", status_str(overall));
-    cwist_json_begin_array(jb, "probes");
-    for (size_t i = 0; i < count; ++i) {
-        cwist_json_begin_object(jb);
-        cwist_json_add_string(jb, "name", probes[i].name);
-        cwist_json_add_string(jb, "status", status_str(probes[i].status));
-        if (probes[i].message) {
-            cwist_json_add_string(jb, "message", probes[i].message);
-        }
-        cwist_json_end_object(jb);
-    }
-    cwist_json_end_array(jb);
-    cwist_json_end_object(jb);
 
     const char *json = cwist_json_get_raw(jb);
     if (!json) {

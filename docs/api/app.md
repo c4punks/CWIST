@@ -331,6 +331,9 @@ stays valid until the same thread evaluates the probe again, such as a
 thread-local buffer. Do not return pointers into storage that `destroy`
 frees.
 
+A probe that returns a NULL `name` is shown in the JSON with the name it was
+registered with.
+
 The probe can run on several threads at once and `destroy` can run on any of
 them.
 

@@ -268,11 +268,62 @@ static void test_healthz_kind_filtering(void) {
     cwist_healthz_unregister("both_probe");
 }
 
+static cwist_health_probe_t probe_unnamed(void *ctx) {
+    (void)ctx;
+    return (cwist_health_probe_t){.status = CWIST_HEALTH_OK};
+}
+
+/* Removes its own registration, so that only the evaluation still uses it. */
+static cwist_health_probe_t probe_unregisters_itself(void *ctx) {
+    cwist_healthz_unregister((const char *)ctx);
+    return (cwist_health_probe_t){.status = CWIST_HEALTH_OK};
+}
+
+static void test_healthz_registered_name(void) {
+    printf("test_healthz_registered_name...\n");
+
+    assert(cwist_healthz_register("plain", probe_unnamed, NULL));
+    assert(cwist_healthz_register_ex("copied", probe_unnamed, NULL, NULL));
+    cwist_error_t err =
+        cwist_healthz_add_probe_ex(NULL, "ready", probe_unnamed, NULL, CWIST_HEALTHZ_READINESS);
+    assert(cwist_error_is_ok(&err));
+    /* A name in the result is still the one that is shown. */
+    assert(cwist_healthz_register("registered", probe_ok, NULL));
+    assert(cwist_healthz_register_ex("once", probe_unregisters_itself, (void *)"once", NULL));
+
+    const char *expected = "{\"status\":\"ok\",\"probes\":["
+                           "{\"name\":\"plain\",\"status\":\"ok\"},"
+                           "{\"name\":\"copied\",\"status\":\"ok\"},"
+                           "{\"name\":\"ready\",\"status\":\"ok\"},"
+                           "{\"name\":\"probe_ok\",\"status\":\"ok\",\"message\":\"All good\"},"
+                           "{\"name\":\"once\",\"status\":\"ok\"}]}";
+    char json[512];
+    assert(cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_ALL, json, sizeof(json)));
+    printf("  %s\n", json);
+    assert(strcmp(json, expected) == 0);
+
+    assert(cwist_healthz_register_ex("once", probe_unregisters_itself, (void *)"once", NULL));
+    cwist_http_response res;
+    memset(&res, 0, sizeof(res));
+    res.body = cwist_sstring_create();
+    cwist_app_healthz(&res);
+    assert(res.status_code == CWIST_HTTP_OK);
+    printf("  %s\n", res.body->data);
+    assert(strcmp(res.body->data, expected) == 0);
+    cwist_sstring_destroy(res.body);
+
+    cwist_healthz_unregister("plain");
+    cwist_healthz_unregister("copied");
+    cwist_healthz_unregister("ready");
+    cwist_healthz_unregister("registered");
+}
+
 int main(void) {
     test_healthz_basic_and_slot_reuse();
     test_healthz_null_buffer_and_status();
     test_healthz_concurrent_registry();
     test_healthz_kind_filtering();
+    test_healthz_registered_name();
 #ifdef CWIST_TEST_WRAP
     test_healthz_allocation_failure();
 #endif
