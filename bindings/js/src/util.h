@@ -10,12 +10,14 @@
 #include "cwist.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* Each of these adds the functions of one source file to @p exports. */
 bool register_cookie(napi_env env, napi_value exports);
 bool register_jwt(napi_env env, napi_value exports);
+bool register_template(napi_env env, napi_value exports);
 
 static inline napi_value throw_error(napi_env env, const char *message) {
     bool pending = false;
