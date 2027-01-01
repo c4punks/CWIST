@@ -5,6 +5,7 @@ const path = require('node:path');
 const { isMainThread } = require('node:worker_threads');
 
 const { formatCookie, parseCookies } = require('./lib/cookie');
+const health = require('./lib/health');
 const jwt = require('./lib/jwt');
 const native = require('./lib/native');
 const { Schema, SchemaError } = require('./lib/schema');
@@ -325,6 +326,29 @@ class App {
   }
 
   /**
+   * Adds GET /healthz and /ready, which report what `health.set` was told, and
+   * GET /live, which only tells that the server answers. CWIST serves them
+   * without calling JavaScript.
+   */
+  health() {
+    native.enableHealth(this.#native);
+    return this;
+  }
+
+  /**
+   * Limits each client address to `requestsPerMinute`. Above that CWIST answers
+   * 429 with Retry-After, without calling JavaScript.
+   */
+  rateLimit(requestsPerMinute) {
+    if (!Number.isInteger(requestsPerMinute) || requestsPerMinute < 1 ||
+        requestsPerMinute >= 2 ** 31) {
+      throw new RangeError('requestsPerMinute must be a positive integer');
+    }
+    native.rateLimit(this.#native, requestsPerMinute);
+    return this;
+  }
+
+  /**
    * Serves HTTPS instead of HTTP, with the PEM files `certificate` (the chain)
    * and `key`. `http2: true` also offers HTTP/2 to clients.
    */
@@ -470,5 +494,5 @@ function createApp() {
 }
 
 module.exports = {
-  App, Request, Response, Schema, SchemaError, createApp, jwt, template,
+  App, Request, Response, Schema, SchemaError, createApp, health, jwt, template,
 };

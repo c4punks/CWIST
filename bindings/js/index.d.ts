@@ -126,6 +126,17 @@ export class App {
    */
   static(prefix: string, directory: string, options?: { cacheControl?: string }): this;
   /**
+   * Adds GET /healthz and /ready, which report what `health.set` was told (200,
+   * or 503 when a status is not "ok"), and GET /live, which only tells that the
+   * server answers. CWIST serves them without calling JavaScript.
+   */
+  health(): this;
+  /**
+   * Limits each client address to `requestsPerMinute`. Above that CWIST answers
+   * 429 with Retry-After, without calling JavaScript. At most 8 in a process.
+   */
+  rateLimit(requestsPerMinute: number): this;
+  /**
    * Serves HTTPS instead of HTTP, with the PEM files `certificate` (the chain)
    * and `key`. `http2: true` also offers HTTP/2 to clients.
    */
@@ -251,3 +262,13 @@ export class Schema {
    */
   heal(text: string | Buffer): { value: unknown; changed: boolean; log: string };
 }
+
+export type HealthStatus = 'ok' | 'degraded' | 'fail';
+
+/** The health report of the process, served by the routes of `app.health()`. */
+export const health: {
+  /** Adds the check `name`, at most 16, or changes its status. */
+  set(name: string, status: HealthStatus): void;
+  /** Removes the check `name`. Returns whether it was there. */
+  delete(name: string): boolean;
+};

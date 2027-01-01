@@ -46,7 +46,7 @@ cd bindings/js && npm install && npm test
 
 | Object | Members |
 |---|---|
-| `App` (`createApp()`) | `get`, `post`, `put`, `delete`, `patch`, `route(method, path, handler)`, `use(middleware)`, `onError(handler)`, `onStatus(status, handler)`, `static(prefix, directory, options)`, `useHttps(certificate, key, options)`, `reloadTls(certificate, key)`, `useHttp2()`, `listen(port, options)`, `close()`, `closed` |
+| `App` (`createApp()`) | `get`, `post`, `put`, `delete`, `patch`, `route(method, path, handler)`, `use(middleware)`, `onError(handler)`, `onStatus(status, handler)`, `static(prefix, directory, options)`, `health()`, `rateLimit(requestsPerMinute)`, `useHttps(certificate, key, options)`, `reloadTls(certificate, key)`, `useHttp2()`, `listen(port, options)`, `close()`, `closed` |
 | `Request` | `method`, `path`, `httpVersion`, `params`, `query` (`URLSearchParams`), `headers`, `get(name)`, `cookies`, `body` (`Buffer`), `text()`, `json()` |
 | `Response` | `status(code)`, `set(name, value)`, `append(name, value)`, `get(name)`, `cookie(name, value, options)`, `clearCookie(name, options)`, `send(body)`, `json(value)`, `sent`, `statusCode` |
 
@@ -147,6 +147,25 @@ app.onError((error, req, res) => {
 - `check(value)` returns the errors of a JavaScript value.
 - `heal(text)` repairs JSON that was written by hand or by a program that makes
   mistakes, and returns what it changed in `log`. Use `parse` for requests.
+
+## Health checks and rate limits
+
+```js
+const { createApp, health } = require('cwist');
+
+const app = createApp().health().rateLimit(600);
+health.set('database', 'ok'); // Or 'degraded' or 'fail'; change it at any time.
+```
+
+- `app.health()` adds `GET /healthz` and `GET /ready`, which answer 200 when every
+  status is `ok` and 503 otherwise, and `GET /live`, which always answers 200.
+- CWIST serves these routes without calling JavaScript. They report the last
+  status that was set, so a blocked event loop does not show in them.
+- `app.rateLimit(n)` gives each client address `n` requests, which refill at `n`
+  per minute. Above that CWIST answers 429 with `Retry-After`. Every request
+  counts, also those for files and health checks.
+- The `X-RateLimit-*` headers are on the answers CWIST writes itself, not on those
+  of JavaScript handlers.
 
 ## Server behaviour
 
