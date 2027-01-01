@@ -121,6 +121,33 @@ app.get('/users/:id', async (req, res) => {
 - An error has the members `code` (such as `UNCLOSED_TAG`), `offset` and `file`.
 - Rendering runs on the JavaScript thread, and `renderFile` reads the files there.
 
+## Validation
+
+```js
+const { Schema, SchemaError } = require('cwist');
+
+const user = new Schema({
+  name: 'string',
+  age: { type: 'int', required: false, aliases: ['years'] },
+});
+app.post('/users', (req, res) => {
+  const data = user.parse(req.body); // Throws a SchemaError.
+  res.status(201).json(data);
+});
+app.onError((error, req, res) => {
+  if (error instanceof SchemaError) return res.status(400).json(error.errors);
+  console.error(error);
+  res.send('Internal Server Error');
+});
+```
+
+- The types are `string`, `int`, `float`, `bool`, `object` and `array`. A schema
+  covers the top level of an object. Fields it does not name are allowed, and a
+  name that occurs twice in the JSON text is an error.
+- `check(value)` returns the errors of a JavaScript value.
+- `heal(text)` repairs JSON that was written by hand or by a program that makes
+  mistakes, and returns what it changed in `log`. Use `parse` for requests.
+
 ## Server behaviour
 
 - One server per process: CWIST keeps the listening socket and the shutdown

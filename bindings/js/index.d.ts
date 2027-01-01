@@ -212,3 +212,42 @@ export const template: {
   /** Renders the template in `file`. Reads it, and its includes, each time. */
   renderFile(file: string, data?: object, options?: TemplateOptions): string;
 };
+
+/** "int" is a whole number that a double holds exactly; "float" is any number. */
+export type SchemaType = 'string' | 'int' | 'float' | 'bool' | 'object' | 'array';
+
+export interface SchemaField {
+  type: SchemaType;
+  /** True by default. */
+  required?: boolean;
+  /** Other names that `heal` renames to this field, at most 8. */
+  aliases?: string[];
+}
+
+export interface FieldError {
+  /** Name of the field, or "(root)" for the whole text. */
+  field: string;
+  message: string;
+}
+
+/** Thrown by `Schema.parse`. */
+export class SchemaError extends Error {
+  readonly errors: FieldError[];
+}
+
+/** The fields a JSON object must have, and their types. Other fields are allowed. */
+export class Schema {
+  /** A type alone, such as `{ id: 'int' }`, makes a required field. */
+  constructor(fields: Record<string, SchemaType | SchemaField>);
+  /** What is wrong with `value`, at most 32 errors; empty when it fits. */
+  check(value: unknown): FieldError[];
+  /** Parses JSON text and checks it. Throws a SchemaError when it does not fit. */
+  parse(text: string | Buffer): Record<string, unknown>;
+  /**
+   * Repairs JSON text: syntax such as a trailing comma or a missing bracket,
+   * names that are an alias or spelled differently, and values of another type
+   * such as "42". It does not check that the value fits: pass it to `check`.
+   * `value` is undefined when the text cannot be repaired.
+   */
+  heal(text: string | Buffer): { value: unknown; changed: boolean; log: string };
+}
