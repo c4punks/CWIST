@@ -15,10 +15,15 @@
 #include <string.h>
 
 /* Each of these adds the functions of one source file to @p exports. */
+bool register_client(napi_env env, napi_value exports);
 bool register_cookie(napi_env env, napi_value exports);
+bool register_db(napi_env env, napi_value exports);
 bool register_health(napi_env env, napi_value exports);
 bool register_jwt(napi_env env, napi_value exports);
+bool register_messaging(napi_env env, napi_value exports);
+bool register_platform(napi_env env, napi_value exports);
 bool register_schema(napi_env env, napi_value exports);
+bool register_security(napi_env env, napi_value exports);
 bool register_template(napi_env env, napi_value exports);
 
 static inline napi_value throw_error(napi_env env, const char *message) {

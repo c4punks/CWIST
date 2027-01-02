@@ -272,3 +272,200 @@ export const health: {
   /** Removes the check `name`. Returns whether it was there. */
   delete(name: string): boolean;
 };
+
+/* Data & messaging (src/db.c, src/messaging.c) */
+export class Db {
+  constructor(path: string, options?: { readOnly?: boolean });
+  exec(sql: string): void;
+  execParams(sql: string, params?: Array<string | null | undefined>): void;
+  query(sql: string): unknown;
+  queryParams(sql: string, params?: Array<string | null | undefined>): unknown;
+  close(): void;
+}
+export class DbPool {
+  constructor(path: string, size?: number);
+  acquire(timeoutMs?: number): Db;
+  release(db: Db): void;
+  readonly inUse: number;
+  exec(sql: string): void;
+  execParams(sql: string, params?: Array<string | null | undefined>): void;
+  query(sql: string): unknown;
+  queryParams(sql: string, params?: Array<string | null | undefined>): unknown;
+  close(): void;
+}
+export class Postgres {
+  constructor(conninfo?: string);
+  connect(conninfo: string): this;
+  disconnect(): void;
+  readonly connected: boolean;
+  setTimeout(ms: number): void;
+  ping(): boolean;
+  begin(): void;
+  commit(): void;
+  rollback(): void;
+  exec(sql: string): unknown;
+  execParams(sql: string, params?: Array<string | null | undefined>): unknown;
+  lastError(): string;
+}
+export class MySql {
+  constructor(options?: Record<string, unknown>);
+  connect(options: Record<string, unknown>): this;
+  disconnect(): void;
+  readonly connected: boolean;
+  ping(): boolean;
+  begin(): void;
+  commit(): void;
+  rollback(): void;
+  exec(sql: string): unknown;
+  execParams(sql: string, params?: Array<string | null | undefined>): unknown;
+  lastError(): string;
+}
+export const migrate: {
+  up(db: Db, migrations: unknown[]): number;
+  down(db: Db, migrations: unknown[], targetVersion?: number): number;
+  version(db: Db): number;
+};
+export function nukeDb(options: Record<string, unknown>): { db: Db; forceDiskMode(): void; close(): void };
+export function cryptSeal(data: Buffer | string, key: Buffer): Buffer;
+export function cryptOpen(blob: Buffer, key: Buffer): Buffer;
+
+export class Redis {
+  constructor(host?: string, port?: number, timeoutMs?: number);
+  setTimeout(ms: number): void;
+  auth(password: string): void;
+  select(db: number): void;
+  ping(): string | null;
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  setex(key: string, ttlSeconds: number, value: string): void;
+  del(key: string): number;
+  command(cmd: string): unknown;
+  commandArgv(args: string[]): unknown;
+  close(): void;
+}
+export class RedisPool {
+  constructor(host: string, port: number, size?: number);
+  setAuth(password: string): void;
+  setDb(db: number): void;
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  setex(key: string, ttlSeconds: number, value: string): void;
+  del(key: string): number;
+  commandArgv(args: string[], timeoutMs?: number): unknown;
+  close(): void;
+}
+export class Nats {
+  constructor(url: string);
+  publish(subject: string, payload: Buffer | string): void;
+  flush(timeoutMs?: number): void;
+  close(): void;
+}
+export class JobQueue {
+  static redis(redis: Redis, name: string, options?: Record<string, unknown>): JobQueue;
+  static nats(nats: Nats, name: string, options?: Record<string, unknown>): JobQueue;
+  enqueue(type: string, payload: Buffer | string, options?: Record<string, unknown>): string;
+  enqueueDelayed(type: string, payload: Buffer | string, delayMs: number, options?: Record<string, unknown>): string;
+  claim(timeoutMs?: number): { id: string; type: string; payload: Buffer; attempts: number; ack(): void; nack(reason?: string): void; extendLease(ms?: number): void } | null;
+  deadCount(): number;
+  replayDead(limit?: number): number;
+  close(): void;
+}
+
+/* Security, client, proxy & platform (src/security.c, src/client.c, src/platform.c) */
+export const waf: {
+  isSafe(input: string): boolean;
+  addRule(pattern: string): void;
+  setAuditMode(auditOnly: boolean): void;
+  sanitizeHtml(input: string): string;
+};
+export const csrf: {
+  rotateToken(options: { secret: string; cookie?: string }): { token: string; setCookie: string };
+};
+export const session: {
+  create(options?: Record<string, unknown>): unknown;
+  createManager(capacity: number): unknown;
+};
+export const crypto: {
+  generateHashSeed(): Buffer;
+  siphash24(data: Buffer | string, key16: Buffer): bigint;
+  sha256(data: Buffer | string): Buffer;
+  hmacSha256(key: Buffer | string, data: Buffer | string): Buffer;
+};
+export const seqAuth: {
+  createContext(key32: Buffer, sessionId16: Buffer, replayWindow?: number): unknown;
+  random(length: number): Buffer;
+  split(data: Buffer, chunkPayloadSize: number): Buffer[];
+};
+export class HttpClient {
+  constructor();
+  setTimeout(ms: number): void;
+  setConnectTimeout(ms: number): void;
+  setFollowRedirects(follow: boolean): void;
+  enableAltsvc(enable: boolean): void;
+  setAltsvcDb(path: string): void;
+  setPoolSize(size: number): void;
+  getPoolSize(): number;
+  setProxy(url: string): void;
+  setCaBundle(path: string): void;
+  setFileRoot(root: string): void;
+  request(options: Record<string, unknown>): { status: number; headers: Record<string, string>; rawHeaders: Array<[string, string]>; body: Buffer };
+  get(url: string, headers?: Record<string, string>): { status: number; headers: Record<string, string>; rawHeaders: Array<[string, string]>; body: Buffer };
+  post(url: string, body?: Buffer | string, headers?: Record<string, string>): { status: number; headers: Record<string, string>; rawHeaders: Array<[string, string]>; body: Buffer };
+  close(): void;
+}
+export const multipart: {
+  extractBoundary(contentType: string): string | null;
+  parse(body: Buffer | string, boundary: string): Array<{ name: string; filename?: string; contentType?: string; data: Buffer }>;
+};
+export const query: {
+  parse(rawQuery: string): Record<string, string | string[]>;
+};
+export const proxy: {
+  route(app: App, prefix: string, target: string): void;
+  routeAddUpstream(app: App, prefix: string, target: string): void;
+  portForward(port: number, targetHost: string, targetPort: number): void;
+  tcpForward(port: number, targetHost: string, targetPort: number): void;
+  udpForward(port: number, targetHost: string, targetPort: number): void;
+  reset(): void;
+};
+export const metrics: {
+  IDS: Record<string, number>;
+  renderPrometheus(): string;
+  reset(): void;
+  inc(id: number): void;
+  add(id: number, delta: number): void;
+  set(id: number, value: number): void;
+  observe(id: number, value: number): void;
+  load(id: number): number;
+};
+export const config: {
+  create(): unknown;
+};
+export const logger: {
+  LEVELS: Record<string, number>;
+  create(name?: string): unknown;
+  asyncStart(bufferBytes?: number): void;
+  asyncFlush(): void;
+  asyncStop(): void;
+  asyncActive(): boolean;
+};
+export const sysInfo: {
+  getAvailableRam(): number;
+  isRamCritical(thresholdBytes?: number): boolean;
+  fastMonotonicSec(): number;
+};
+export const color: {
+  hexToRgb(hex: string): { r: number; g: number; b: number };
+  rgbToHex(r: number, g: number, b: number): string;
+  rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number };
+  hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: number };
+  minifyCss(css: string): string;
+};
+export const graphql: {
+  createSchema(): unknown;
+  execute(request: string, options?: { queries?: Record<string, unknown>; mutations?: Record<string, unknown> }): unknown;
+};
+export const protobuf: {
+  zigzagEncode(value: number | bigint): bigint;
+  zigzagDecode(value: number | bigint): bigint;
+};
