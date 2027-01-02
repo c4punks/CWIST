@@ -728,11 +728,11 @@ static void test_end_to_end(void) {
     cwist_webrtc_conn *conn = dial(server, client);
 
     /* Queued before SCTP is up; flushed once the association comes up. */
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
            0);
     assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
     assert(wait_flag(&sp->got_channel, 1, 1000) == 0);
-    assert(strcmp(sp->label, "dc1") == 0);
+    assert(strcmp(sp->label, "dc0") == 0);
     assert(wait_flag(&cp->got_pong, 1, 5000) == 0);
     assert(cwist_webrtc_ctx_connection_count(server) == 1);
     assert(cwist_webrtc_ctx_connection_count(client) == 1);
@@ -744,7 +744,7 @@ static void test_end_to_end(void) {
     assert(nconns == 1);
 
     /* Second exchange on the established channel. */
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
            0);
     assert(wait_flag(&sp->got_ping, 2, 5000) == 0);
     assert(wait_flag(&cp->got_pong, 2, 5000) == 0);
@@ -752,17 +752,17 @@ static void test_end_to_end(void) {
     /* Large message both ways: more than one SCTP read, reassembled. */
     uint8_t *big = malloc(BIG_LEN);
     for (size_t i = 0; i < BIG_LEN; i++) big[i] = (uint8_t)(i * 31u);
-    assert(cwist_webrtc_conn_send(conn, 1, big, BIG_LEN, CWIST_WEBRTC_DATA_BINARY) == 0);
+    assert(cwist_webrtc_conn_send(conn, 0, big, BIG_LEN, CWIST_WEBRTC_DATA_BINARY) == 0);
     assert(wait_flag(&sp->got_big, 1, 10000) == 0);
     assert(wait_flag(&cp->got_big, 1, 10000) == 0);
     free(big);
 
     /* Message types survive the round trip, including empty messages
      * (RFC 8831 empty PPIDs). */
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"hi", 2, CWIST_WEBRTC_DATA_STRING) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"hi", 2, CWIST_WEBRTC_DATA_STRING) ==
            0);
-    assert(cwist_webrtc_conn_send(conn, 1, NULL, 0, CWIST_WEBRTC_DATA_STRING) == 0);
-    assert(cwist_webrtc_conn_send(conn, 1, NULL, 0, CWIST_WEBRTC_DATA_BINARY) == 0);
+    assert(cwist_webrtc_conn_send(conn, 0, NULL, 0, CWIST_WEBRTC_DATA_STRING) == 0);
+    assert(cwist_webrtc_conn_send(conn, 0, NULL, 0, CWIST_WEBRTC_DATA_BINARY) == 0);
     assert(wait_flag(&sp->got_text, 1, 5000) == 0);
     assert(wait_flag(&sp->got_empty_text, 1, 5000) == 0);
     assert(wait_flag(&sp->got_empty_bin, 1, 5000) == 0);
@@ -772,7 +772,7 @@ static void test_end_to_end(void) {
 
     /* Over the advertised max-message-size: rejected up front. */
     uint8_t *huge = calloc(1, CWIST_WEBRTC_MAX_MESSAGE + 1);
-    assert(cwist_webrtc_conn_send(conn, 1, huge, CWIST_WEBRTC_MAX_MESSAGE + 1,
+    assert(cwist_webrtc_conn_send(conn, 0, huge, CWIST_WEBRTC_MAX_MESSAGE + 1,
                                   CWIST_WEBRTC_DATA_BINARY) == -1);
     free(huge);
 
@@ -784,7 +784,7 @@ static void test_end_to_end(void) {
     assert(cwist_webrtc_ctx_connection_count(client) == 0);
     assert(cwist_webrtc_ctx_connection_count(server) == 0);
     /* The retained conn outlives its teardown; sends now fail fast. */
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"late", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"late", 4, CWIST_WEBRTC_DATA_BINARY) ==
            -1);
     cwist_webrtc_conn_release(conn);
 
@@ -817,7 +817,7 @@ static void test_lowercase_fingerprint(void) {
     snprintf(lower, sizeof(lower), "%s", cwist_webrtc_ctx_fingerprint(server));
     for (char *p = lower; *p; p++) *p = (char)tolower((unsigned char)*p);
     cwist_webrtc_conn *conn = dial_with_fingerprint(server, client, lower);
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
            0);
     assert(wait_flag(&sp->got_ping, 1, 3000) == 0);
     assert(wait_flag(&cp->got_pong, 1, 3000) == 0);
@@ -863,7 +863,7 @@ static void test_send_queue_cap(void) {
     static uint8_t chunk[65536];
     size_t accepted = 0;
     int rc;
-    while ((rc = cwist_webrtc_conn_send(conn, 1, chunk, sizeof(chunk), CWIST_WEBRTC_DATA_BINARY)) ==
+    while ((rc = cwist_webrtc_conn_send(conn, 0, chunk, sizeof(chunk), CWIST_WEBRTC_DATA_BINARY)) ==
            0)
         accepted += sizeof(chunk);
     assert(accepted == CWIST_WEBRTC_MAX_BUFFERED);
@@ -1003,7 +1003,7 @@ static void test_negotiated_sctp_port(void) {
     pthread_t th;
     assert(pthread_create(&th, NULL, reactor_main, creactor) == 0);
 
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
            0);
     assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
     assert(wait_flag(&cp->got_pong, 1, 5000) == 0);
@@ -1156,7 +1156,7 @@ static void *kick_sender_thread(void *arg) {
     kick_sender_arg *a = (kick_sender_arg *)arg;
     while (!atomic_load(a->go)) sched_yield();
     for (int i = 0; i < a->count; i++) {
-        (void)cwist_webrtc_conn_send(a->conn, 1, (const uint8_t *)a->payload, strlen(a->payload),
+        (void)cwist_webrtc_conn_send(a->conn, 0, (const uint8_t *)a->payload, strlen(a->payload),
                                      CWIST_WEBRTC_DATA_BINARY);
     }
     return NULL;
@@ -1174,8 +1174,8 @@ static void dcep_ack_probe_cb(void *arg) {
     struct cwist_webrtc_conn *sconn = NULL;
     for (uint32_t i = 0; i < p->server->nbuckets && !sconn; i++) sconn = p->server->buckets[i];
     assert(sconn && sconn->ch_bits && sconn->ch_bits_len > 0);
-    /* Mark stream 1 as CH_BIT_ACK_PENDING (bit 2 of nibble 1) and flush. */
-    sconn->ch_bits[(1 * 4 + 2) / 8] |= (uint8_t)(1u << ((1 * 4 + 2) % 8));
+    /* Mark stream 0 as CH_BIT_ACK_PENDING (bit 2 of nibble 0) and flush. */
+    sconn->ch_bits[(0 * 4 + 2) / 8] |= (uint8_t)(1u << ((0 * 4 + 2) % 8));
     sconn->dcep_ack_pending = 1;
     p->flush_rc = cwist_sctp_flush_pending_acks(sconn);
     p->pending_after = sconn->dcep_ack_pending;
@@ -1194,7 +1194,7 @@ static void test_concurrent_kick_and_dcep_ack_retry(void) {
     cwist_webrtc_ctx_set_message_handler(client, &client_on_message, cp);
 
     cwist_webrtc_conn *conn = dial(server, client);
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
            0);
     assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
     assert(wait_flag(&cp->got_pong, 1, 5000) == 0);
@@ -1247,7 +1247,7 @@ static void test_concurrent_kick_and_dcep_ack_retry(void) {
     assert(pthread_create(&sth, NULL, reactor_main, sreactor) == 0);
 
     conn = dial(server, client);
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
            0);
     assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
     assert(wait_flag(&cp->got_pong, 1, 5000) == 0);
@@ -1306,12 +1306,12 @@ static void send_custom_dcep_open(struct socket *sock, uint16_t sid, uint8_t ch_
 static void dcep_open_probe_cb(void *arg) {
     dcep_open_send_t *p = (dcep_open_send_t *)arg;
     assert(p->conn && p->conn->sctp_sock);
-    /* Stream 3: unordered + partial reliable timed (250 ms). */
-    send_custom_dcep_open(p->conn->sctp_sock, 3, 0x82, 250, "unord-ttl");
-    /* Stream 5: ordered + partial reliable rexmit (3). */
-    send_custom_dcep_open(p->conn->sctp_sock, 5, 0x01, 3, "ord-rtx");
-    /* Stream 7: invalid channel_type (0x05) -> must be ignored by server. */
-    send_custom_dcep_open(p->conn->sctp_sock, 7, 0x05, 0, "bad-type");
+    /* Stream 4: unordered + partial reliable timed (250 ms), even for DTLS client. */
+    send_custom_dcep_open(p->conn->sctp_sock, 4, 0x82, 250, "unord-ttl");
+    /* Stream 6: ordered + partial reliable rexmit (3), even for DTLS client. */
+    send_custom_dcep_open(p->conn->sctp_sock, 6, 0x01, 3, "ord-rtx");
+    /* Stream 8: invalid channel_type (0x05) -> must be ignored by server. */
+    send_custom_dcep_open(p->conn->sctp_sock, 8, 0x05, 0, "bad-type");
     p->rc = 0;
     atomic_store(&p->done, 1);
 }
@@ -1327,17 +1327,17 @@ typedef struct {
 static void dcep_mode_on_channel(cwist_webrtc_conn *conn, uint16_t channel, const char *label,
                                  void *user) {
     dcep_mode_state_t *st = (dcep_mode_state_t *)user;
-    if (channel == 3 && strcmp(label, "unord-ttl") == 0) {
+    if (channel == 4 && strcmp(label, "unord-ttl") == 0) {
         atomic_fetch_add(&st->opened_s3, 1);
         /* Echo back on the unordered timed channel to exercise PR-SCTP TTL + UNORDERED. */
-        assert(cwist_webrtc_conn_send(conn, 3, (const uint8_t *)"u-ok", 4,
+        assert(cwist_webrtc_conn_send(conn, 4, (const uint8_t *)"u-ok", 4,
                                       CWIST_WEBRTC_DATA_STRING) == 0);
-    } else if (channel == 5 && strcmp(label, "ord-rtx") == 0) {
+    } else if (channel == 6 && strcmp(label, "ord-rtx") == 0) {
         atomic_fetch_add(&st->opened_s5, 1);
         /* Echo back on the ordered rexmit channel to exercise PR-SCTP RTX. */
-        assert(cwist_webrtc_conn_send(conn, 5, (const uint8_t *)"r-ok", 4,
+        assert(cwist_webrtc_conn_send(conn, 6, (const uint8_t *)"r-ok", 4,
                                       CWIST_WEBRTC_DATA_STRING) == 0);
-    } else if (channel == 7) {
+    } else if (channel == 8) {
         atomic_fetch_add(&st->opened_s7, 1);
     }
 }
@@ -1347,9 +1347,9 @@ static void dcep_mode_client_msg(cwist_webrtc_conn *conn, uint16_t channel, cons
     (void)conn;
     (void)type;
     dcep_mode_state_t *st = (dcep_mode_state_t *)user;
-    if (channel == 3 && len == 4 && memcmp(data, "u-ok", 4) == 0)
+    if (channel == 4 && len == 4 && memcmp(data, "u-ok", 4) == 0)
         atomic_fetch_add(&st->rx_s3, 1);
-    else if (channel == 5 && len == 4 && memcmp(data, "r-ok", 4) == 0)
+    else if (channel == 6 && len == 4 && memcmp(data, "r-ok", 4) == 0)
         atomic_fetch_add(&st->rx_s5, 1);
 }
 
@@ -1371,7 +1371,7 @@ static void test_dcep_channel_type_and_reliability(void) {
     cwist_webrtc_ctx_set_message_handler(client, dcep_mode_client_msg, &st);
 
     cwist_webrtc_conn *conn = dial(server, client);
-    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+    assert(cwist_webrtc_conn_send(conn, 0, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
            0);
     assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
 
