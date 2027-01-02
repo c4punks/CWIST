@@ -298,6 +298,7 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
     /* 2. Seal the bytes. */
     size_t blob_len = 0;
     unsigned char *blob = cwist_db_crypt_seal(ctx, db_bytes, (size_t)db_size, &blob_len);
+    OPENSSL_cleanse(db_bytes, (size_t)db_size);
     sqlite3_free(db_bytes);
 
     if (!blob) {
@@ -489,8 +490,8 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
     unsigned char blob_auth[DB_SYNC_MAC_LEN];
     unsigned char len_buf[8];
     for (int i = 0; i < 8; i++) len_buf[i] = (unsigned char)((uint64_t)blob_len >> (8 * i));
-    if (db_sync_mac(keys.keys[DB_SYNC_KEY_SERVER], "CWSY server", client_nonce, server_nonce, NULL,
-                    0, server_auth) != 0 ||
+    if (db_sync_mac(keys.keys[DB_SYNC_KEY_SERVER], "CWSY server", client_nonce, server_nonce,
+                    len_buf, sizeof(len_buf), server_auth) != 0 ||
         db_sync_mac(keys.keys[DB_SYNC_KEY_BLOB], "CWSY blob", client_nonce, server_nonce, blob,
                     blob_len, blob_auth) != 0) {
         close(cli_fd);
@@ -591,10 +592,10 @@ int cwist_db_sync_pull(const char *host, int port, const cwist_db_crypt_ctx_t *c
     unsigned char expected[DB_SYNC_MAC_LEN];
     unsigned char len_buf[8];
     if (read_all(fd, server_auth, sizeof(server_auth), deadline) < 0 ||
-        db_sync_mac(keys.keys[DB_SYNC_KEY_SERVER], "CWSY server", client_nonce, server_nonce, NULL,
-                    0, expected) != 0 ||
-        CRYPTO_memcmp(expected, server_auth, DB_SYNC_MAC_LEN) != 0 ||
-        read_all(fd, len_buf, sizeof(len_buf), deadline) < 0) {
+        read_all(fd, len_buf, sizeof(len_buf), deadline) < 0 ||
+        db_sync_mac(keys.keys[DB_SYNC_KEY_SERVER], "CWSY server", client_nonce, server_nonce,
+                    len_buf, sizeof(len_buf), expected) != 0 ||
+        CRYPTO_memcmp(expected, server_auth, DB_SYNC_MAC_LEN) != 0) {
         close(fd);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_PROTO;
