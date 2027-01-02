@@ -1053,6 +1053,24 @@ void cwist_webrtc_conn_sctp_out(struct cwist_webrtc_conn *conn, const void *buff
 
 /* ---- inbound datagrams ---- */
 
+/**
+ * @brief True if @p existing must not be evicted by a parked nomination (#2076).
+ *
+ * Active DTLS/ESTABLISHED sessions are always protected until their own
+ * handshake/liveness timer tears them down; recently active STUN entries are
+ * protected until LIVENESS_TIMEOUT_MS elapses without traffic.
+ */
+static bool conn_blocks_nomination(const struct cwist_webrtc_conn *existing, uint64_t now_ns) {
+    if (!existing) return false;
+    if (existing->state == CWIST_CONN_DTLS || existing->state == CWIST_CONN_ESTABLISHED)
+        return true;
+    if (existing->state == CWIST_CONN_STUN &&
+        (now_ns <= existing->last_rx_ns ||
+         (now_ns - existing->last_rx_ns) < LIVENESS_TIMEOUT_MS * 1000000ull))
+        return true;
+    return false;
+}
+
 /** @brief Handle a STUN message: Binding request (ICE-lite) or response (client). */
 static void handle_stun(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
                         const struct sockaddr_in *remote) {
@@ -1119,6 +1137,9 @@ static void handle_stun(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
             conn->last_rx_ns = ctx->now_ns; /* consent check keeps it alive */
         } else if (nominate) {
             if (existing && existing != conn) {
+                /* Do not evict an active or recently active peer on a tuple
+                 * collision; drop this nomination cleanly (#2076). */
+                if (conn_blocks_nomination(existing, ctx->now_ns)) return;
                 /* Retain conn across stale teardown in case close_cb closes ctx. */
                 cwist_webrtc_conn_retain(conn);
                 conn_teardown(existing);

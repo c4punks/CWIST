@@ -20,10 +20,29 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <time.h>
 
 #define LIVEMSG_ARENA_BYTES (2u * CWIST_LIVEMSG_MAX_MESSAGE_BYTES + 4096u)
 #define LIVEMSG_MAX_SDP_BYTES (64u * 1024u)
 #define LIVEMSG_WS_FRAME_OVERHEAD 10u
+
+#ifdef CWIST_WEBRTC
+#define LIVEMSG_SIGNAL_BUCKETS 256u
+#define LIVEMSG_SIGNAL_IP_CAP 48u
+#define LIVEMSG_SIGNAL_BURST 8u
+#define LIVEMSG_SIGNAL_REFILL_MS 4000ull
+#define LIVEMSG_SIGNAL_GLOBAL_BURST 128u
+#define LIVEMSG_SIGNAL_GLOBAL_REFILL_MS 100ull
+#define LIVEMSG_SIGNAL_RETRY_AFTER "4"
+
+typedef struct {
+    char ip[LIVEMSG_SIGNAL_IP_CAP];
+    uint32_t tokens;
+    uint64_t last_ms;
+    bool used;
+} livemsg_signal_bucket;
+#endif
 
 struct cwist_livemsg_reply {
     uint8_t *data;
@@ -48,6 +67,12 @@ struct cwist_livemsg_ctx {
     cwist_webrtc_ctx *rtc;
     pthread_mutex_t peers_mu;
     cwist_livemsg_peer *peers;
+#ifdef CWIST_WEBRTC
+    pthread_mutex_t signal_mu;
+    livemsg_signal_bucket signal_buckets[LIVEMSG_SIGNAL_BUCKETS];
+    uint32_t signal_global_tokens;
+    uint64_t signal_global_last_ms;
+#endif
 };
 
 static void peer_release(cwist_livemsg_peer *peer) {
@@ -439,8 +464,183 @@ static bool config_copy(cwist_livemsg_ctx *ctx, const cwist_livemsg_config *conf
 }
 
 #ifdef CWIST_WEBRTC
+static uint64_t signal_mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull;
+}
+
+static uint32_t signal_ip_hash(const char *ip) {
+    uint32_t h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)ip; *p; p++) {
+        h ^= *p;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static size_t signal_strip_default_port(const char *s, const char *default_port) {
+    size_t len = strlen(s);
+    size_t plen = strlen(default_port);
+    if (len > plen && memcmp(s + len - plen, default_port, plen) == 0) {
+        size_t base_len = len - plen;
+        if (s[0] == '[') {
+            if (s[base_len - 1] == ']') return base_len;
+        } else if (!memchr(s, ':', base_len)) {
+            return base_len;
+        }
+    }
+    return len;
+}
+
+/**
+ * @brief Require same-origin when Origin or Sec-Fetch-Site is present (#2090).
+ *
+ * Non-browser callers that omit Origin (including local tests) are allowed.
+ */
+static bool signaling_origin_allowed(const cwist_http_request *req) {
+    const char *sfs = cwist_http_header_get(req->headers, "Sec-Fetch-Site");
+    if (sfs && strcasecmp(sfs, "cross-site") == 0) return false;
+
+    const char *origin = cwist_http_header_get(req->headers, "Origin");
+    if (!origin) return true;
+    if (strcasecmp(origin, "null") == 0) return false;
+
+    const char *authority = NULL;
+    const char *default_port = NULL;
+    if (strncasecmp(origin, "https://", 8) == 0) {
+        authority = origin + 8;
+        default_port = ":443";
+    } else if (strncasecmp(origin, "http://", 7) == 0) {
+        if (req->app && req->app->use_ssl) return false;
+        authority = origin + 7;
+        default_port = ":80";
+    } else {
+        return false;
+    }
+
+    if (!authority[0]) return false;
+    for (const char *p = authority; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c <= ' ' || c == '/' || c == '\\' || c == '?' || c == '#' || c == '@') {
+            return false;
+        }
+    }
+
+    const char *host = cwist_http_header_get(req->headers, "Host");
+    if (!host || !host[0]) return false;
+    size_t auth_len = signal_strip_default_port(authority, default_port);
+    size_t host_len = signal_strip_default_port(host, default_port);
+    return auth_len > 0 && auth_len == host_len && strncasecmp(authority, host, auth_len) == 0;
+}
+
+static void token_bucket_refill(uint32_t *tokens, uint64_t *last_ms, uint64_t now_ms,
+                                uint32_t burst, uint64_t refill_ms) {
+    if (*last_ms == 0 || now_ms < *last_ms) {
+        *last_ms = now_ms;
+        *tokens = burst;
+        return;
+    }
+    uint64_t elapsed = now_ms - *last_ms;
+    uint64_t add = elapsed / refill_ms;
+    if (add > 0) {
+        uint64_t next = (uint64_t)*tokens + add;
+        if (next >= burst) {
+            *tokens = burst;
+            *last_ms = now_ms;
+        } else {
+            *tokens = (uint32_t)next;
+            *last_ms += add * refill_ms;
+        }
+    }
+}
+
+/**
+ * @brief Enforce per-IP and global token buckets on signaling POST (#2090).
+ */
+static bool signaling_rate_allow(cwist_livemsg_ctx *ctx, const cwist_http_request *req) {
+    char ip[LIVEMSG_SIGNAL_IP_CAP];
+    cwist_sstring *peer_ip = cwist_http_request_client_ip(req);
+    if (peer_ip && peer_ip->data && peer_ip->size > 0) {
+        snprintf(ip, sizeof(ip), "%s", peer_ip->data);
+    } else {
+        snprintf(ip, sizeof(ip), "%s", "unknown");
+    }
+    if (peer_ip) cwist_sstring_destroy(peer_ip);
+
+    uint64_t now_ms = signal_mono_ms();
+    uint32_t start = signal_ip_hash(ip) & (LIVEMSG_SIGNAL_BUCKETS - 1u);
+    uint64_t idle_reset_ms = (uint64_t)LIVEMSG_SIGNAL_BURST * LIVEMSG_SIGNAL_REFILL_MS;
+
+    pthread_mutex_lock(&ctx->signal_mu);
+    livemsg_signal_bucket *slot = NULL;
+    livemsg_signal_bucket *empty = NULL;
+    livemsg_signal_bucket *idle = NULL;
+    livemsg_signal_bucket *oldest = &ctx->signal_buckets[start];
+    for (uint32_t i = 0; i < LIVEMSG_SIGNAL_BUCKETS; i++) {
+        livemsg_signal_bucket *b = &ctx->signal_buckets[(start + i) & (LIVEMSG_SIGNAL_BUCKETS - 1u)];
+        if (!b->used) {
+            if (!empty) empty = b;
+            continue;
+        }
+        if (strcmp(b->ip, ip) == 0) {
+            slot = b;
+            break;
+        }
+        if (!idle && now_ms >= b->last_ms && (now_ms - b->last_ms) >= idle_reset_ms) {
+            idle = b;
+        }
+        if (b->last_ms < oldest->last_ms) {
+            oldest = b;
+        }
+    }
+
+    token_bucket_refill(&ctx->signal_global_tokens, &ctx->signal_global_last_ms, now_ms,
+                        LIVEMSG_SIGNAL_GLOBAL_BURST, LIVEMSG_SIGNAL_GLOBAL_REFILL_MS);
+    if (ctx->signal_global_tokens == 0) {
+        pthread_mutex_unlock(&ctx->signal_mu);
+        return false;
+    }
+
+    if (!slot) {
+        slot = empty ? empty : (idle ? idle : oldest);
+        snprintf(slot->ip, sizeof(slot->ip), "%s", ip);
+        slot->tokens = LIVEMSG_SIGNAL_BURST;
+        slot->last_ms = now_ms;
+        slot->used = true;
+    } else {
+        token_bucket_refill(&slot->tokens, &slot->last_ms, now_ms, LIVEMSG_SIGNAL_BURST,
+                            LIVEMSG_SIGNAL_REFILL_MS);
+    }
+
+    if (slot->tokens == 0) {
+        pthread_mutex_unlock(&ctx->signal_mu);
+        return false;
+    }
+
+    slot->tokens--;
+    ctx->signal_global_tokens--;
+    pthread_mutex_unlock(&ctx->signal_mu);
+    return true;
+}
+
 static void signaling_route_handler(void *user, cwist_http_request *req, cwist_http_response *res) {
     cwist_livemsg_ctx *ctx = user;
+    if (!signaling_origin_allowed(req)) {
+        res->status_code = CWIST_HTTP_FORBIDDEN;
+        cwist_error_t err = cwist_sstring_assign(res->body, "forbidden origin");
+        cwist_error_dispose(&err);
+        return;
+    }
+    if (!signaling_rate_allow(ctx, req)) {
+        res->status_code = CWIST_HTTP_TOO_MANY_REQUESTS;
+        cwist_error_t hdr_err =
+            cwist_http_header_add(&res->headers, "Retry-After", LIVEMSG_SIGNAL_RETRY_AFTER);
+        cwist_error_dispose(&hdr_err);
+        cwist_error_t body_err = cwist_sstring_assign(res->body, "too many signaling requests");
+        cwist_error_dispose(&body_err);
+        return;
+    }
     char *answer = NULL;
     if (!req->body || !req->body->data || req->body->size > LIVEMSG_MAX_SDP_BYTES ||
         memchr(req->body->data, '\0', req->body->size) ||
@@ -485,8 +685,14 @@ cwist_livemsg_ctx *cwist_livemsg_create(const cwist_livemsg_config *config) {
     pthread_mutexattr_settype(&mattr, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&ctx->peers_mu, &mattr);
     pthread_mutexattr_destroy(&mattr);
+#ifdef CWIST_WEBRTC
+    pthread_mutex_init(&ctx->signal_mu, NULL);
+#endif
     if (!config_copy(ctx, config)) {
         int error = errno;
+#ifdef CWIST_WEBRTC
+        pthread_mutex_destroy(&ctx->signal_mu);
+#endif
         pthread_mutex_destroy(&ctx->peers_mu);
         cwist_free(ctx);
         errno = error;
@@ -495,6 +701,9 @@ cwist_livemsg_ctx *cwist_livemsg_create(const cwist_livemsg_config *config) {
     ctx->app = cwist_app_create();
     if (!ctx->app) {
         config_free(&ctx->config);
+#ifdef CWIST_WEBRTC
+        pthread_mutex_destroy(&ctx->signal_mu);
+#endif
         pthread_mutex_destroy(&ctx->peers_mu);
         cwist_free(ctx);
         return NULL;
@@ -570,6 +779,9 @@ void cwist_livemsg_destroy(cwist_livemsg_ctx *ctx) {
         removed = next;
     }
     config_free(&ctx->config);
+#ifdef CWIST_WEBRTC
+    pthread_mutex_destroy(&ctx->signal_mu);
+#endif
     pthread_mutex_destroy(&ctx->peers_mu);
     cwist_free(ctx);
 }
