@@ -318,6 +318,8 @@ bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void 
 쓰세요. 스레드 로컬 버퍼가 그런 예입니다. `destroy`가 해제하는 저장소를 가리키는 포인터를
 반환하면 안 됩니다.
 
+프로브가 반환한 `name`이 NULL이면 JSON에는 등록할 때 쓴 이름이 표시됩니다.
+
 프로브는 여러 스레드에서 동시에 실행될 수 있고, `destroy`는 그중 어느 스레드에서든 실행될 수
 있습니다.
 
