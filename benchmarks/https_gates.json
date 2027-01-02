@@ -523,5 +523,20 @@
     "http_big_gbps": 64.08,
     "https_churn_ratio": 0.118,
     "https_big_ratio": 0.484
+  },
+  {
+    "timestamp": "2027-01-02T09:00:36+0000",
+    "runner_hw": "4 vCPU | AMD EPYC 7763 64-Core Processor",
+    "tls_rtt_p50_ms": 0.131,
+    "tls_rtt_p90_ms": 0.202,
+    "https_churn_rps": 1145.41,
+    "http_churn_rps": 10227.84,
+    "https_keepalive_rps": 88189.55,
+    "http_keepalive_rps": 129258.85,
+    "https_keepalive_ratio": 0.682,
+    "https_big_gbps": 14.48,
+    "http_big_gbps": 46.16,
+    "https_churn_ratio": 0.112,
+    "https_big_ratio": 0.314
   }
 ]
