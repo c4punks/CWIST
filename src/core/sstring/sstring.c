@@ -624,29 +624,39 @@ cwist_error_t cwist_sstring_assign(cwist_sstring *str, const char *data) {
     }
     if (sstring_aliases(str, data)) return sstring_with_copy(str, data, cwist_sstring_assign);
 
-    cwist_error_t err = make_error(CWIST_ERR_JSON);
-    err.error.err_json = cJSON_CreateObject();
-
     size_t data_len = data ? strlen(data) : 0;
 
     if (str->is_fixed) {
         if (data_len > str->size) {
-            cJSON_AddStringToObject(err.error.err_json, "err",
-                                    "string's assigned size is smaller than given data");
-
-            cwist_error_t err_resize = cwist_sstring_change_size(str, str->data ? strlen(str->data) : 0, false);
-            if (err_resize.error.err_i8 == ERR_SSTRING_OKAY) {
-                return err_resize;
-            } else {
+            cwist_error_t err = make_error(CWIST_ERR_JSON);
+            err.error.err_json = cJSON_CreateObject();
+            if (err.error.err_json) {
+                cJSON_AddStringToObject(err.error.err_json, "err",
+                                        "string's assigned size is smaller than given data");
                 return err;
             }
+            err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_CONSTANT;
+            return err;
+        }
+        if (data_len > 0 && !str->data) {
+            cwist_error_t err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_NULL_STRING;
+            return err;
         }
         if (str->data) strcpy(str->data, data ? data : "");
     } else {
         char *new_data = cwist_sstring_reserve(str, data_len, 0);
         if (!new_data) {
-            cJSON_AddStringToObject(err.error.err_json, "err",
-                                    "cannot assign string: memory is full");
+            cwist_error_t err = make_error(CWIST_ERR_JSON);
+            err.error.err_json = cJSON_CreateObject();
+            if (err.error.err_json) {
+                cJSON_AddStringToObject(err.error.err_json, "err",
+                                        "cannot assign string: memory is full");
+                return err;
+            }
+            err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_RESIZE_TOO_LARGE;
             return err;
         }
         str->data = new_data;
@@ -658,8 +668,7 @@ cwist_error_t cwist_sstring_assign(cwist_sstring *str, const char *data) {
             str->data[0] = '\0';
     }
 
-    cJSON_Delete(err.error.err_json);
-    err = make_error(CWIST_ERR_INT8);
+    cwist_error_t err = make_error(CWIST_ERR_INT8);
     err.error.err_i8 = ERR_SSTRING_OKAY;
 
     return err;
@@ -698,9 +707,18 @@ cwist_error_t cwist_sstring_append(cwist_sstring *str, const char *data) {
         if (new_size > str->size) {
             cwist_error_t err = make_error(CWIST_ERR_JSON);
             err.error.err_json = cJSON_CreateObject();
-            if (err.error.err_json)
+            if (err.error.err_json) {
                 cJSON_AddStringToObject(err.error.err_json, "err",
                                         "Cannot append: would exceed fixed size");
+                return err;
+            }
+            err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_CONSTANT;
+            return err;
+        }
+        if (append_len > 0 && !str->data) {
+            cwist_error_t err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_NULL_STRING;
             return err;
         }
     } else {
@@ -780,7 +798,10 @@ static cwist_error_t sstring_append_escaped_len(cwist_sstring *str, const char *
             if (err.error.err_json) {
                 cJSON_AddStringToObject(err.error.err_json, "err",
                                         "Cannot append: would exceed fixed size");
+                return err;
             }
+            err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_CONSTANT;
             return err;
         }
     } else {
