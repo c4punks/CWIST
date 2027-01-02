@@ -44,12 +44,37 @@ static bool is_null_or_undef(napi_env env, napi_value value) {
     return type == napi_null || type == napi_undefined;
 }
 
+static const napi_type_tag TAG_WS_SYNC_CONN = {0x60f950aa580ace05ULL, 0xbdb2e8143e4a238eULL};
+static const napi_type_tag TAG_WS_ASYNC_CONN = {0x5377c270190a3b33ULL, 0x1b769986190fb9b6ULL};
+static const napi_type_tag TAG_SSE_STREAM = {0xf0c6af6d5adc6b7fULL, 0x0989e88950451271ULL};
+static const napi_type_tag TAG_GRPC_STREAM = {0x033cad570a6ec95bULL, 0x53847b6cc1a93c68ULL};
+static const napi_type_tag TAG_WT_SESSION = {0xe0a97075c3c5b44fULL, 0x6d6ff62a4a15406fULL};
+static const napi_type_tag TAG_WT_STREAM = {0x49fa70c0eb9022a1ULL, 0x4cce1daf39881316ULL};
+static const napi_type_tag TAG_ERR_REPLY = {0xfb58e26a2f794895ULL, 0xeb1857d878a93982ULL};
+static const napi_type_tag TAG_GRPC_REPLY = {0xbf2b6372bd69e15bULL, 0xe96ed35c264ba733ULL};
+static const napi_type_tag TAG_WT_REPLY = {0x1ff053016c661ee5ULL, 0x674e357f4cd99ed6ULL};
+
+static const napi_type_tag *tag_for_magic(uint32_t magic) {
+    switch (magic) {
+        case MAGIC_WS_SYNC_CONN: return &TAG_WS_SYNC_CONN;
+        case MAGIC_WS_ASYNC_CONN: return &TAG_WS_ASYNC_CONN;
+        case MAGIC_SSE_STREAM: return &TAG_SSE_STREAM;
+        case MAGIC_GRPC_STREAM: return &TAG_GRPC_STREAM;
+        case MAGIC_WT_SESSION: return &TAG_WT_SESSION;
+        case MAGIC_WT_STREAM: return &TAG_WT_STREAM;
+        case MAGIC_ERR_REPLY: return &TAG_ERR_REPLY;
+        case MAGIC_GRPC_REPLY: return &TAG_GRPC_REPLY;
+        case MAGIC_WT_REPLY: return &TAG_WT_REPLY;
+        default: return NULL;
+    }
+}
+
 static bool get_tagged(napi_env env, napi_value value, uint32_t magic, void **out,
                        const char *what) {
-    void *ptr = get_external(env, value);
-    if (!ptr) return false;
-    if (*(const uint32_t *)ptr != magic) {
-        throw_error(env, what);
+    const napi_type_tag *tag = tag_for_magic(magic);
+    void *ptr = tag ? get_handle_ex(env, value, tag, what, false) : NULL;
+    if (!ptr) {
+        if (!tag) throw_error(env, what);
         return false;
     }
     *out = ptr;
@@ -480,6 +505,12 @@ static napi_value app_rdbms_mount_runtime(napi_env env, napi_callback_info info)
     return out;
 }
 
+static _Thread_local bool g_in_memory_dispatch = false;
+
+bool in_memory_dispatch(void) {
+    return g_in_memory_dispatch;
+}
+
 /* appDispatchMemory(app, rawRequestBufOrStr) -> Buffer */
 static napi_value app_dispatch_memory(napi_env env, napi_callback_info info) {
     napi_value argv[2], out;
@@ -492,7 +523,10 @@ static napi_value app_dispatch_memory(napi_env env, napi_callback_info info) {
     if (!read_bytes_or_string(env, argv[1], &owned, &req_ptr, &req_len)) return NULL;
     char *res_buf = NULL;
     size_t res_len = 0;
+    bool prev_dispatch = g_in_memory_dispatch;
+    g_in_memory_dispatch = true;
     int rc = cwist_app_dispatch_memory(app, (const char *)req_ptr, req_len, &res_buf, &res_len);
+    g_in_memory_dispatch = prev_dispatch;
     free(owned);
     if (rc != 0 || !res_buf) {
         cwist_free(res_buf);
@@ -625,7 +659,7 @@ static void err_call_js(napi_env env, napi_value js_cb, void *context, void *dat
     napi_value req_obj = rt_snapshot_to_js(env, &c->req_snap);
     napi_value v_status, v_reply, undef;
     if (!req_obj || napi_create_int32(env, (int32_t)c->status, &v_status) != napi_ok ||
-        napi_create_external(env, c, err_call_finalize, NULL, &v_reply) != napi_ok ||
+        make_handle(env, c, err_call_finalize, &TAG_ERR_REPLY, &v_reply) != napi_ok ||
         napi_get_undefined(env, &undef) != napi_ok) {
         err_call_abort(&c->waiter);
         err_call_unref(c);
@@ -639,7 +673,7 @@ static void err_call_js(napi_env env, napi_value js_cb, void *context, void *dat
 static void err_handler_trampoline(void *user_ctx, cwist_http_request *req,
                                    cwist_http_response *res, cwist_http_status_t status) {
     rt_bridge *b = (rt_bridge *)user_ctx;
-    if (!b || atomic_load(&b->dead) || !res) return;
+    if (!b || atomic_load(&b->dead) || !res || g_in_memory_dispatch) return;
 
     js_err_call *c = calloc(1, sizeof(*c));
     if (!c) return;
@@ -772,7 +806,7 @@ static void ws_sync_call_js(napi_env env, napi_value js_cb, void *context, void 
         return;
     }
     napi_value v_conn, v_req, undef;
-    if (napi_create_external(env, c, ws_sync_finalize, NULL, &v_conn) != napi_ok ||
+    if (make_handle(env, c, ws_sync_finalize, &TAG_WS_SYNC_CONN, &v_conn) != napi_ok ||
         !(v_req = rt_snapshot_to_js(env, &c->req_snap)) ||
         napi_get_undefined(env, &undef) != napi_ok) {
         ws_sync_abort(&c->waiter);
@@ -785,7 +819,7 @@ static void ws_sync_call_js(napi_env env, napi_value js_cb, void *context, void 
 
 static void ws_sync_trampoline(void *user_ctx, cwist_websocket *ws) {
     rt_bridge *b = (rt_bridge *)user_ctx;
-    if (!b || !ws || atomic_load(&b->dead)) return;
+    if (!b || !ws || atomic_load(&b->dead) || g_in_memory_dispatch) return;
 
     js_ws_sync_conn *c = calloc(1, sizeof(*c));
     if (!c) return;
@@ -1175,7 +1209,7 @@ static void ws_async_call_js(napi_env env, napi_value js_cb, void *context, void
                            : ev->kind == WS_EVT_MESSAGE ? "message"
                                                         : "close";
     bool ok = napi_create_string_latin1(env, kind_str, NAPI_AUTO_LENGTH, &v_kind) == napi_ok &&
-              napi_create_external(env, ev->conn, ws_async_conn_finalize, NULL, &v_conn) ==
+              make_handle(env, ev->conn, ws_async_conn_finalize, &TAG_WS_ASYNC_CONN, &v_conn) ==
                   napi_ok &&
               napi_get_undefined(env, &undef) == napi_ok;
     if (!ok) {
@@ -1383,7 +1417,7 @@ static void sse_route_call_js(napi_env env, napi_value js_cb, void *context, voi
     }
     napi_value v_req = rt_snapshot_to_js(env, &s->req_snap);
     napi_value v_stream, undef;
-    if (!v_req || napi_create_external(env, s, sse_stream_finalize, NULL, &v_stream) != napi_ok ||
+    if (!v_req || make_handle(env, s, sse_stream_finalize, &TAG_SSE_STREAM, &v_stream) != napi_ok ||
         napi_get_undefined(env, &undef) != napi_ok) {
         sse_stream_unref(s);
         return;
@@ -1676,7 +1710,7 @@ static void grpc_unary_call_js(napi_env env, napi_value js_cb, void *context, vo
                                 &v_data) != napi_ok ||
         napi_set_named_property(env, v_msg, "compressed", v_comp) != napi_ok ||
         napi_set_named_property(env, v_msg, "data", v_data) != napi_ok ||
-        napi_create_external(env, c, grpc_unary_finalize, NULL, &v_reply) != napi_ok ||
+        make_handle(env, c, grpc_unary_finalize, &TAG_GRPC_REPLY, &v_reply) != napi_ok ||
         napi_get_undefined(env, &undef) != napi_ok) {
         grpc_unary_abort(&c->waiter);
         grpc_unary_unref(c);
@@ -1689,8 +1723,13 @@ static void grpc_unary_call_js(napi_env env, napi_value js_cb, void *context, vo
 static void grpc_unary_trampoline(cwist_http_request *req, cwist_http_response *res,
                                   const cwist_grpc_message *message, void *user_ctx) {
     rt_bridge *b = (rt_bridge *)user_ctx;
-    if (!b || !res || atomic_load(&b->dead)) {
-        if (res) cwist_grpc_set_error(res, CWIST_GRPC_UNAVAILABLE, "server shutting down");
+    if (!b || !res || atomic_load(&b->dead) || g_in_memory_dispatch) {
+        if (res) {
+            cwist_grpc_set_error(res, CWIST_GRPC_UNAVAILABLE,
+                                 g_in_memory_dispatch
+                                     ? "dispatchMemory cannot invoke JS gRPC handler"
+                                     : "server shutting down");
+        }
         return;
     }
     js_grpc_unary_call *c = calloc(1, sizeof(*c));
@@ -1831,7 +1870,7 @@ static void grpc_stream_call_js(napi_env env, napi_value js_cb, void *context, v
     napi_value v_req = rt_snapshot_to_js(env, &s->req_snap);
     napi_value v_stream, undef;
     if (!v_req ||
-        napi_create_external(env, s, grpc_stream_finalize, NULL, &v_stream) != napi_ok ||
+        make_handle(env, s, grpc_stream_finalize, &TAG_GRPC_STREAM, &v_stream) != napi_ok ||
         napi_get_undefined(env, &undef) != napi_ok) {
         grpc_stream_abort(&s->waiter);
         grpc_stream_unref(s);
@@ -1844,8 +1883,11 @@ static void grpc_stream_call_js(napi_env env, napi_value js_cb, void *context, v
 static void grpc_stream_trampoline(cwist_grpc_stream *stream, void *user_ctx) {
     rt_bridge *b = (rt_bridge *)user_ctx;
     if (!stream) return;
-    if (!b || atomic_load(&b->dead)) {
-        cwist_grpc_stream_close(stream, CWIST_GRPC_UNAVAILABLE, "server shutting down");
+    if (!b || atomic_load(&b->dead) || g_in_memory_dispatch) {
+        cwist_grpc_stream_close(stream, CWIST_GRPC_UNAVAILABLE,
+                                g_in_memory_dispatch
+                                    ? "dispatchMemory cannot invoke JS gRPC stream handler"
+                                    : "server shutting down");
         return;
     }
     js_grpc_stream *s = calloc(1, sizeof(*s));
@@ -2192,13 +2234,13 @@ static void wt_session_call_js(napi_env env, napi_value js_cb, void *context, vo
     napi_value v_req = rt_snapshot_to_js(env, &c->req_snap);
     napi_value v_session, v_reply, undef;
     if (!v_req ||
-        napi_create_external(env, c->session, wt_session_finalize, NULL, &v_session) != napi_ok) {
+        make_handle(env, c->session, wt_session_finalize, &TAG_WT_SESSION, &v_session) != napi_ok) {
         wt_call_abort(&c->waiter);
         wt_call_unref(c);
         return;
     }
     atomic_fetch_add(&c->session->refs, 1); /* v_session owns a ref. */
-    if (napi_create_external(env, c, wt_reply_finalize, NULL, &v_reply) != napi_ok ||
+    if (make_handle(env, c, wt_reply_finalize, &TAG_WT_REPLY, &v_reply) != napi_ok ||
         napi_get_undefined(env, &undef) != napi_ok) {
         wt_call_abort(&c->waiter);
         wt_call_unref(c);
@@ -2210,6 +2252,10 @@ static void wt_session_call_js(napi_env env, napi_value js_cb, void *context, vo
 
 static void wt_session_trampoline(cwist_http_request *req, cwist_http_response *res,
                                   void *session) {
+    if (g_in_memory_dispatch) {
+        if (res) cwist_http_response_set_status(res, CWIST_HTTP_SERVICE_UNAVAILABLE);
+        return;
+    }
     pthread_mutex_lock(&g_wt_slot_lock);
     rt_bridge *b = g_wt_session_bridge;
     if (b) rt_bridge_ref(b);
@@ -2275,7 +2321,7 @@ static void wt_new_stream_call_js(napi_env env, napi_value js_cb, void *context,
         return;
     }
     napi_value v_stream, undef;
-    if (napi_create_external(env, s, wt_stream_finalize, NULL, &v_stream) != napi_ok ||
+    if (make_handle(env, s, wt_stream_finalize, &TAG_WT_STREAM, &v_stream) != napi_ok ||
         napi_get_undefined(env, &undef) != napi_ok) {
         wt_stream_unref(s);
         return;

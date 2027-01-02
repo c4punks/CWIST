@@ -5,6 +5,21 @@
  */
 #include "util.h"
 
+static const napi_type_tag TAG_WS = {0xf4f6529214a4cb05ULL, 0xf6a952a6ff928f0dULL};
+static const napi_type_tag TAG_SSE_RESPONSE = {0xd944ad3be9831e7aULL, 0x4927bd02d5d592b4ULL};
+static const napi_type_tag TAG_GQL_EVENT_SOURCE = {0xea4e3e29d880fdb5ULL, 0xb3d243c054bbe869ULL};
+static const napi_type_tag TAG_GQL_WS = {0x4764a830a0de199fULL, 0xd8907e6184043ec3ULL};
+static const napi_type_tag TAG_GRPC_DECODER = {0x694a8291bbe19bdcULL, 0xb688f0e141ead1b3ULL};
+static const napi_type_tag TAG_GRPC_CLIENT = {0x58020ed8571f7db5ULL, 0x30600f9a43f5ecc8ULL};
+static const napi_type_tag TAG_GRPC_CALL = {0xa27d09ffb9db4df0ULL, 0x35cb23fd3db7088bULL};
+static const napi_type_tag TAG_GRPC_CHANNEL = {0x72e0e3baab8f8737ULL, 0x3f1e2d52858a5f56ULL};
+static const napi_type_tag TAG_GRPC_CHANNEL_CALL = {0x78ce2495345e46feULL, 0x8957fd24bbff52ceULL};
+static const napi_type_tag TAG_PB_WRITER = {0xc96787d4b0875545ULL, 0xb18ec1908d38f66bULL};
+static const napi_type_tag TAG_PB_READER = {0x18a38d204ed9349cULL, 0x4a710e78766845a8ULL};
+static const napi_type_tag TAG_WEBRTC_CONN = {0xcfba2a964ab62a9bULL, 0x82aeeaed1b76a709ULL};
+static const napi_type_tag TAG_WEBRTC_CTX = {0xacd8311cb7de7012ULL, 0x5ad49d2f6a14aabaULL};
+static const napi_type_tag TAG_LIVEMSG = {0x170da86abdd30bf4ULL, 0x22cbfd4a5e7bad68ULL};
+
 #include <limits.h>
 #include <stdint.h>
 
@@ -377,7 +392,7 @@ static void ws_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_ws *require_ws(napi_env env, napi_value value) {
-    js_ws *w = get_external(env, value);
+    js_ws *w = get_handle(env, value, &TAG_WS);
     if (!w) return NULL;
     if (w->destroyed || !w->ws) {
         throw_error(env, "cwist: WebSocket handle is destroyed");
@@ -457,7 +472,7 @@ static napi_value websocket_upgrade(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist: out of memory");
     }
     w->ws = raw;
-    if (napi_create_external(env, w, ws_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, w, ws_finalize, &TAG_WS, &handle) != napi_ok) {
         cwist_websocket_destroy(raw);
         free(w);
         return throw_error(env, "cwist: cannot create WebSocket handle");
@@ -617,7 +632,7 @@ static napi_value websocket_close(napi_env env, napi_callback_info info) {
 static napi_value websocket_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_ws *w = get_external(env, argv[0]);
+    js_ws *w = get_handle(env, argv[0], &TAG_WS);
     if (!w) return NULL;
     ws_release(w);
     return NULL;
@@ -644,7 +659,7 @@ static void sse_response_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_sse_response *require_sse_response(napi_env env, napi_value value) {
-    js_sse_response *s = get_external(env, value);
+    js_sse_response *s = get_handle(env, value, &TAG_SSE_RESPONSE);
     if (!s) return NULL;
     if (!s->res) {
         throw_error(env, "cwist: SSE response handle is destroyed");
@@ -669,7 +684,7 @@ static napi_value sse_response_create(napi_env env, napi_callback_info info) {
     }
     s->res = res;
     napi_value handle;
-    if (napi_create_external(env, s, sse_response_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, sse_response_finalize, &TAG_SSE_RESPONSE, &handle) != napi_ok) {
         sse_response_release(s);
         free(s);
         return throw_error(env, "cwist: cannot create SSE response handle");
@@ -768,7 +783,7 @@ static napi_value sse_response_to_object(napi_env env, napi_callback_info info) 
 static napi_value sse_response_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_sse_response *s = get_external(env, argv[0]);
+    js_sse_response *s = get_handle(env, argv[0], &TAG_SSE_RESPONSE);
     if (!s) return NULL;
     sse_response_release(s);
     return NULL;
@@ -941,7 +956,7 @@ static napi_value graphql_event_source_create(napi_env env, napi_callback_info i
     }
     es->src = src;
     napi_value handle;
-    if (napi_create_external(env, es, gql_event_source_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, es, gql_event_source_finalize, &TAG_GQL_EVENT_SOURCE, &handle) != napi_ok) {
         cwist_graphql_event_source_destroy(src);
         free(es);
         return throw_error(env, "cwist: cannot create GraphQL event source handle");
@@ -953,7 +968,7 @@ static napi_value graphql_event_source_create(napi_env env, napi_callback_info i
 static napi_value graphql_event_source_add_topic(napi_env env, napi_callback_info info) {
     napi_value argv[2], out;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_gql_event_source *es = get_external(env, argv[0]);
+    js_gql_event_source *es = get_handle(env, argv[0], &TAG_GQL_EVENT_SOURCE);
     if (!es) return NULL;
     if (!es->src) return throw_error(env, "cwist: GraphQL event source is destroyed");
     char *topic = get_text(env, argv[1]);
@@ -968,7 +983,7 @@ static napi_value graphql_event_source_add_topic(napi_env env, napi_callback_inf
 static napi_value graphql_event_source_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_gql_event_source *es = get_external(env, argv[0]);
+    js_gql_event_source *es = get_handle(env, argv[0], &TAG_GQL_EVENT_SOURCE);
     if (!es) return NULL;
     if (es->src) {
         cwist_graphql_event_source_destroy(es->src);
@@ -1112,7 +1127,7 @@ static void gql_ws_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_gql_ws *require_gql_ws(napi_env env, napi_value value) {
-    js_gql_ws *g = get_external(env, value);
+    js_gql_ws *g = get_handle(env, value, &TAG_GQL_WS);
     if (!g) return NULL;
     if (!g->gws) {
         throw_error(env, "cwist: GraphQL WS endpoint is destroyed");
@@ -1148,7 +1163,7 @@ static napi_value graphql_ws_create(napi_env env, napi_callback_info info) {
         free(g);
         return throw_error(env, "cwist_graphql_ws_create failed");
     }
-    if (napi_create_external(env, g, gql_ws_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, g, gql_ws_finalize, &TAG_GQL_WS, &handle) != napi_ok) {
         gql_ws_release(g);
         free(g);
         return throw_error(env, "cwist: cannot create GraphQL WS handle");
@@ -1160,7 +1175,7 @@ static napi_value graphql_ws_create(napi_env env, napi_callback_info info) {
 static napi_value graphql_ws_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_gql_ws *g = get_external(env, argv[0]);
+    js_gql_ws *g = get_handle(env, argv[0], &TAG_GQL_WS);
     if (!g) return NULL;
     gql_ws_release(g);
     return NULL;
@@ -1383,7 +1398,7 @@ static void grpc_decoder_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_grpc_decoder *require_grpc_decoder(napi_env env, napi_value value) {
-    js_grpc_decoder *d = get_external(env, value);
+    js_grpc_decoder *d = get_handle(env, value, &TAG_GRPC_DECODER);
     if (!d) return NULL;
     if (d->destroyed) {
         throw_error(env, "cwist: gRPC decoder is destroyed");
@@ -1419,7 +1434,7 @@ static napi_value grpc_decoder_create(napi_env env, napi_callback_info info) {
     js_grpc_decoder *d = calloc(1, sizeof(*d));
     if (!d) return throw_error(env, "cwist: out of memory");
     cwist_grpc_decoder_init(&d->dec, (size_t)max_size);
-    if (napi_create_external(env, d, grpc_decoder_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, d, grpc_decoder_finalize, &TAG_GRPC_DECODER, &handle) != napi_ok) {
         grpc_decoder_release(d);
         free(d);
         return throw_error(env, "cwist: cannot create gRPC decoder handle");
@@ -1453,7 +1468,7 @@ static napi_value grpc_decoder_feed(napi_env env, napi_callback_info info) {
 static napi_value grpc_decoder_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_grpc_decoder *d = get_external(env, argv[0]);
+    js_grpc_decoder *d = get_handle(env, argv[0], &TAG_GRPC_DECODER);
     if (!d) return NULL;
     grpc_decoder_release(d);
     return NULL;
@@ -1659,7 +1674,7 @@ static void grpc_call_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_grpc_client *require_grpc_client(napi_env env, napi_value value) {
-    js_grpc_client *c = get_external(env, value);
+    js_grpc_client *c = get_handle(env, value, &TAG_GRPC_CLIENT);
     if (!c) return NULL;
     if (c->closed || !c->client) {
         throw_error(env, "cwist: gRPC client is closed");
@@ -1669,7 +1684,7 @@ static js_grpc_client *require_grpc_client(napi_env env, napi_value value) {
 }
 
 static js_grpc_call *require_grpc_call(napi_env env, napi_value value) {
-    js_grpc_call *call = get_external(env, value);
+    js_grpc_call *call = get_handle(env, value, &TAG_GRPC_CALL);
     if (!call) return NULL;
     if (call->destroyed || !call->call) {
         throw_error(env, "cwist: gRPC call is destroyed");
@@ -1733,7 +1748,7 @@ static napi_value grpc_client_connect(napi_env env, napi_callback_info info) {
     }
     c->client = raw;
     c->refs = 1;
-    if (napi_create_external(env, c, grpc_client_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, c, grpc_client_finalize, &TAG_GRPC_CLIENT, &handle) != napi_ok) {
         cwist_grpc_client_close(raw);
         free(c);
         return throw_error(env, "cwist: cannot create gRPC client handle");
@@ -1745,7 +1760,7 @@ static napi_value grpc_client_connect(napi_env env, napi_callback_info info) {
 static napi_value grpc_client_close(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_grpc_client *c = get_external(env, argv[0]);
+    js_grpc_client *c = get_handle(env, argv[0], &TAG_GRPC_CLIENT);
     if (!c) return NULL;
     c->closed = true;
     grpc_client_maybe_close(c);
@@ -1800,7 +1815,7 @@ static napi_value grpc_call_start(napi_env env, napi_callback_info info) {
     call->parent = c;
     c->refs++;
     c->active_calls++;
-    if (napi_create_external(env, call, grpc_call_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, call, grpc_call_finalize, &TAG_GRPC_CALL, &handle) != napi_ok) {
         grpc_call_release(call);
         free(call);
         return throw_error(env, "cwist: cannot create gRPC call handle");
@@ -1913,7 +1928,7 @@ static napi_value grpc_call_cancel(napi_env env, napi_callback_info info) {
 static napi_value grpc_call_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_grpc_call *call = get_external(env, argv[0]);
+    js_grpc_call *call = get_handle(env, argv[0], &TAG_GRPC_CALL);
     if (!call) return NULL;
     grpc_call_release(call);
     return NULL;
@@ -1982,7 +1997,7 @@ static void grpc_channel_call_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_grpc_channel *require_grpc_channel(napi_env env, napi_value value) {
-    js_grpc_channel *ch = get_external(env, value);
+    js_grpc_channel *ch = get_handle(env, value, &TAG_GRPC_CHANNEL);
     if (!ch) return NULL;
     if (ch->closed || !ch->channel) {
         throw_error(env, "cwist: gRPC channel is closed");
@@ -1992,7 +2007,7 @@ static js_grpc_channel *require_grpc_channel(napi_env env, napi_value value) {
 }
 
 static js_grpc_channel_call *require_grpc_channel_call(napi_env env, napi_value value) {
-    js_grpc_channel_call *cc = get_external(env, value);
+    js_grpc_channel_call *cc = get_handle(env, value, &TAG_GRPC_CHANNEL_CALL);
     if (!cc) return NULL;
     if (cc->destroyed || !cc->call) {
         throw_error(env, "cwist: gRPC channel call is destroyed");
@@ -2093,7 +2108,7 @@ static napi_value grpc_channel_connect(napi_env env, napi_callback_info info) {
     }
     ch->channel = raw;
     ch->refs = 1;
-    if (napi_create_external(env, ch, grpc_channel_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, ch, grpc_channel_finalize, &TAG_GRPC_CHANNEL, &handle) != napi_ok) {
         cwist_grpc_channel_close(raw);
         free(ch);
         return throw_error(env, "cwist: cannot create gRPC channel handle");
@@ -2105,7 +2120,7 @@ static napi_value grpc_channel_connect(napi_env env, napi_callback_info info) {
 static napi_value grpc_channel_close(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_grpc_channel *ch = get_external(env, argv[0]);
+    js_grpc_channel *ch = get_handle(env, argv[0], &TAG_GRPC_CHANNEL);
     if (!ch) return NULL;
     ch->closed = true;
     grpc_channel_maybe_close(ch);
@@ -2167,7 +2182,7 @@ static napi_value grpc_channel_call_start(napi_env env, napi_callback_info info)
     cc->parent = ch;
     ch->refs++;
     ch->active_calls++;
-    if (napi_create_external(env, cc, grpc_channel_call_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, cc, grpc_channel_call_finalize, &TAG_GRPC_CHANNEL_CALL, &handle) != napi_ok) {
         grpc_channel_call_release(cc);
         free(cc);
         return throw_error(env, "cwist: cannot create gRPC channel call handle");
@@ -2235,7 +2250,7 @@ static napi_value grpc_channel_call_attempts(napi_env env, napi_callback_info in
 static napi_value grpc_channel_call_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_grpc_channel_call *cc = get_external(env, argv[0]);
+    js_grpc_channel_call *cc = get_handle(env, argv[0], &TAG_GRPC_CHANNEL_CALL);
     if (!cc) return NULL;
     grpc_channel_call_release(cc);
     return NULL;
@@ -2322,7 +2337,7 @@ static void pb_writer_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_pb_writer *require_pb_writer(napi_env env, napi_value value) {
-    js_pb_writer *jw = get_external(env, value);
+    js_pb_writer *jw = get_handle(env, value, &TAG_PB_WRITER);
     if (!jw) return NULL;
     if (jw->freed) {
         throw_error(env, "cwist: protobuf writer is freed");
@@ -2350,7 +2365,7 @@ static void pb_reader_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_pb_reader *require_pb_reader(napi_env env, napi_value value) {
-    js_pb_reader *jr = get_external(env, value);
+    js_pb_reader *jr = get_handle(env, value, &TAG_PB_READER);
     if (!jr) return NULL;
     if (jr->freed) {
         throw_error(env, "cwist: protobuf reader is closed");
@@ -2366,7 +2381,7 @@ static napi_value pb_writer_create(napi_env env, napi_callback_info info) {
     if (!jw) return throw_error(env, "cwist: out of memory");
     cwist_pb_writer_init(&jw->w);
     napi_value handle;
-    if (napi_create_external(env, jw, pb_writer_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, jw, pb_writer_finalize, &TAG_PB_WRITER, &handle) != napi_ok) {
         pb_writer_release(jw);
         free(jw);
         return throw_error(env, "cwist: cannot create protobuf writer handle");
@@ -2378,7 +2393,7 @@ static napi_value pb_writer_create(napi_env env, napi_callback_info info) {
 static napi_value pb_writer_free(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_pb_writer *jw = get_external(env, argv[0]);
+    js_pb_writer *jw = get_handle(env, argv[0], &TAG_PB_WRITER);
     if (!jw) return NULL;
     pb_writer_release(jw);
     return NULL;
@@ -2631,7 +2646,7 @@ static napi_value pb_reader_create(napi_env env, napi_callback_info info) {
     }
     jr->owned = copy;
     cwist_pb_reader_init(&jr->r, copy, len);
-    if (napi_create_external(env, jr, pb_reader_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, jr, pb_reader_finalize, &TAG_PB_READER, &handle) != napi_ok) {
         pb_reader_release(jr);
         free(jr);
         return throw_error(env, "cwist: cannot create protobuf reader handle");
@@ -2643,7 +2658,7 @@ static napi_value pb_reader_create(napi_env env, napi_callback_info info) {
 static napi_value pb_reader_close(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_pb_reader *jr = get_external(env, argv[0]);
+    js_pb_reader *jr = get_handle(env, argv[0], &TAG_PB_READER);
     if (!jr) return NULL;
     pb_reader_release(jr);
     return NULL;
@@ -2782,7 +2797,7 @@ static napi_value wrap_webrtc_conn(napi_env env, cwist_webrtc_conn *conn) {
     jc->conn = conn;
     jc->js_refs = 1;
     napi_value handle;
-    if (napi_create_external(env, jc, webrtc_conn_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, jc, webrtc_conn_finalize, &TAG_WEBRTC_CONN, &handle) != napi_ok) {
         cwist_webrtc_conn_release(conn);
         free(jc);
         return throw_error(env, "cwist: cannot create WebRTC connection handle");
@@ -2960,7 +2975,7 @@ static void webrtc_ctx_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_webrtc_ctx *require_webrtc_ctx(napi_env env, napi_value value) {
-    js_webrtc_ctx *w = get_external(env, value);
+    js_webrtc_ctx *w = get_handle(env, value, &TAG_WEBRTC_CTX);
     if (!w) return NULL;
     if (w->freed || !w->ctx) {
         throw_error(env, "cwist: WebRTC context is freed");
@@ -2970,7 +2985,7 @@ static js_webrtc_ctx *require_webrtc_ctx(napi_env env, napi_value value) {
 }
 
 static js_webrtc_conn *require_webrtc_conn(napi_env env, napi_value value) {
-    js_webrtc_conn *jc = get_external(env, value);
+    js_webrtc_conn *jc = get_handle(env, value, &TAG_WEBRTC_CONN);
     if (!jc) return NULL;
     if (!jc->conn || jc->js_refs == 0) {
         throw_error(env, "cwist: WebRTC connection is released");
@@ -2996,7 +3011,7 @@ static napi_value webrtc_ctx_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist: out of memory");
     }
     w->ctx = raw;
-    if (napi_create_external(env, w, webrtc_ctx_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, w, webrtc_ctx_finalize, &TAG_WEBRTC_CTX, &handle) != napi_ok) {
         webrtc_ctx_release(w);
         free(w);
         return throw_error(env, "cwist: cannot create WebRTC context handle");
@@ -3008,7 +3023,7 @@ static napi_value webrtc_ctx_create(napi_env env, napi_callback_info info) {
 static napi_value webrtc_ctx_free(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_webrtc_ctx *w = get_external(env, argv[0]);
+    js_webrtc_ctx *w = get_handle(env, argv[0], &TAG_WEBRTC_CTX);
     if (!w) return NULL;
     webrtc_ctx_release(w);
     return NULL;
@@ -3202,7 +3217,7 @@ static napi_value webrtc_conn_retain(napi_env env, napi_callback_info info) {
 static napi_value webrtc_conn_release(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_webrtc_conn *jc = get_external(env, argv[0]);
+    js_webrtc_conn *jc = get_handle(env, argv[0], &TAG_WEBRTC_CONN);
     if (!jc) return NULL;
     if (jc->conn && jc->js_refs > 0) {
         jc->js_refs--;
@@ -3279,7 +3294,7 @@ static void livemsg_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_livemsg *require_livemsg(napi_env env, napi_value value) {
-    js_livemsg *lm = get_external(env, value);
+    js_livemsg *lm = get_handle(env, value, &TAG_LIVEMSG);
     if (!lm) return NULL;
     if (!lm->ctx) {
         throw_error(env, "cwist: livemsg runtime is destroyed");
@@ -3344,7 +3359,7 @@ static napi_value livemsg_create(napi_env env, napi_callback_info info) {
         free(lm);
         return throw_error(env, "cwist_livemsg_create failed");
     }
-    if (napi_create_external(env, lm, livemsg_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, lm, livemsg_finalize, &TAG_LIVEMSG, &handle) != napi_ok) {
         livemsg_release(lm);
         free(lm);
         return throw_error(env, "cwist: cannot create livemsg handle");
@@ -3376,7 +3391,7 @@ static napi_value livemsg_webrtc_offer(napi_env env, napi_callback_info info) {
 static napi_value livemsg_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_livemsg *lm = get_external(env, argv[0]);
+    js_livemsg *lm = get_handle(env, argv[0], &TAG_LIVEMSG);
     if (!lm) return NULL;
     livemsg_release(lm);
     return NULL;

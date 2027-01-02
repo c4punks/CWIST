@@ -5,6 +5,10 @@
  */
 #include "util.h"
 
+static const napi_type_tag TAG_SESSION = {0x47afa803bfa1f7ceULL, 0x1964c1a61dd04c22ULL};
+static const napi_type_tag TAG_SESSION_MANAGER = {0xa631f4ffbf6eb97eULL, 0x85721bac582f2442ULL};
+static const napi_type_tag TAG_SEQ_AUTH = {0x7ff5e16ab84f23feULL, 0x1609adad82fba51dULL};
+
 /* Copy raw bytes from a Buffer (never returns NULL when *out_ok is true, even
  * for length 0 by returning a static empty byte). */
 static bool get_buffer(napi_env env, napi_value value, const uint8_t **data, size_t *len) {
@@ -240,7 +244,7 @@ static napi_value session_create(napi_env env, napi_callback_info info) {
         free(s);
         return throw_error(env, "cwist_session_start failed");
     }
-    if (napi_create_external(env, s, session_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, session_finalize, &TAG_SESSION, &handle) != napi_ok) {
         session_release(s);
         free(s);
         return throw_error(env, "cwist: cannot create session handle");
@@ -252,7 +256,7 @@ static napi_value session_create(napi_env env, napi_callback_info info) {
 static napi_value session_get(napi_env env, napi_callback_info info) {
     napi_value argv[2], out = NULL;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_session *s = get_external(env, argv[0]);
+    js_session *s = get_handle(env, argv[0], &TAG_SESSION);
     if (!s) return NULL;
     if (!s->session) return throw_error(env, "cwist: session is destroyed");
     char *key = get_text(env, argv[1]);
@@ -271,7 +275,7 @@ static napi_value session_get(napi_env env, napi_callback_info info) {
 static napi_value session_set(napi_env env, napi_callback_info info) {
     napi_value argv[3], out;
     if (!get_args(env, info, 3, argv)) return NULL;
-    js_session *s = get_external(env, argv[0]);
+    js_session *s = get_handle(env, argv[0], &TAG_SESSION);
     if (!s) return NULL;
     if (!s->session) return throw_error(env, "cwist: session is destroyed");
     char *key = get_text(env, argv[1]);
@@ -291,7 +295,7 @@ static napi_value session_set(napi_env env, napi_callback_info info) {
 static napi_value session_delete(napi_env env, napi_callback_info info) {
     napi_value argv[2];
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_session *s = get_external(env, argv[0]);
+    js_session *s = get_handle(env, argv[0], &TAG_SESSION);
     if (!s) return NULL;
     if (!s->session) return throw_error(env, "cwist: session is destroyed");
     char *key = get_text(env, argv[1]);
@@ -305,7 +309,7 @@ static napi_value session_delete(napi_env env, napi_callback_info info) {
 static napi_value session_invalidate(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_session *s = get_external(env, argv[0]);
+    js_session *s = get_handle(env, argv[0], &TAG_SESSION);
     if (!s) return NULL;
     if (!s->session) return throw_error(env, "cwist: session is destroyed");
     cwist_session_invalidate(s->session);
@@ -316,7 +320,7 @@ static napi_value session_invalidate(napi_env env, napi_callback_info info) {
 static napi_value session_commit(napi_env env, napi_callback_info info) {
     napi_value argv[1], out = NULL;
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_session *s = get_external(env, argv[0]);
+    js_session *s = get_handle(env, argv[0], &TAG_SESSION);
     if (!s) return NULL;
     if (!s->session) return throw_error(env, "cwist: session is destroyed");
     cwist_http_response *res = cwist_http_response_create();
@@ -340,7 +344,7 @@ static napi_value session_commit(napi_env env, napi_callback_info info) {
 static napi_value session_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_session *s = get_external(env, argv[0]);
+    js_session *s = get_handle(env, argv[0], &TAG_SESSION);
     if (!s) return NULL;
     session_release(s);
     return NULL;
@@ -379,7 +383,7 @@ static napi_value session_manager_create(napi_env env, napi_callback_info info) 
         return throw_error(env, "cwist: out of memory");
     }
     session_manager_init(&m->mgr, m->buffer, capacity);
-    if (napi_create_external(env, m, session_manager_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, m, session_manager_finalize, &TAG_SESSION_MANAGER, &handle) != napi_ok) {
         free(m->buffer);
         free(m);
         return throw_error(env, "cwist: cannot create session manager handle");
@@ -392,7 +396,7 @@ static napi_value session_manager_alloc(napi_env env, napi_callback_info info) {
     napi_value argv[2], out = NULL;
     uint32_t size = 0;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_session_manager *m = get_external(env, argv[0]);
+    js_session_manager *m = get_handle(env, argv[0], &TAG_SESSION_MANAGER);
     if (!m) return NULL;
     NAPI_OK(env, napi_get_value_uint32(env, argv[1], &size));
     void *ptr = session_arena_alloc(&m->mgr.request_arena, size);
@@ -409,7 +413,7 @@ static napi_value session_manager_alloc(napi_env env, napi_callback_info info) {
 static napi_value session_manager_reset_js(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_session_manager *m = get_external(env, argv[0]);
+    js_session_manager *m = get_handle(env, argv[0], &TAG_SESSION_MANAGER);
     if (!m) return NULL;
     session_manager_reset(&m->mgr);
     return NULL;
@@ -506,7 +510,7 @@ static napi_value seq_auth_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist: out of memory");
     }
     a->ctx = ctx;
-    if (napi_create_external(env, a, seq_auth_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, a, seq_auth_finalize, &TAG_SEQ_AUTH, &handle) != napi_ok) {
         cwist_seq_auth_context_destroy(ctx);
         free(a);
         return throw_error(env, "cwist: cannot create seqAuth handle");
@@ -518,7 +522,7 @@ static napi_value seq_auth_create(napi_env env, napi_callback_info info) {
 static napi_value seq_auth_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_seq_auth *a = get_external(env, argv[0]);
+    js_seq_auth *a = get_handle(env, argv[0], &TAG_SEQ_AUTH);
     if (!a) return NULL;
     if (a->ctx) {
         cwist_seq_auth_context_destroy(a->ctx);
@@ -584,7 +588,7 @@ static napi_value seq_auth_wrap(napi_env env, napi_callback_info info) {
     const uint8_t *msg_id = NULL, *nonce = NULL, *chunk = NULL;
     size_t chunk_len = 0;
     if (!get_args(env, info, 4, argv)) return NULL;
-    js_seq_auth *a = get_external(env, argv[0]);
+    js_seq_auth *a = get_handle(env, argv[0], &TAG_SEQ_AUTH);
     if (!a) return NULL;
     if (!a->ctx) return throw_error(env, "cwist: seqAuth context is destroyed");
     if (!get_fixed_buffer(env, argv[1], CWIST_SEQ_AUTH_MESSAGE_ID_SIZE, &msg_id) ||
@@ -609,7 +613,7 @@ static napi_value seq_auth_unwrap(napi_env env, napi_callback_info info) {
     const uint8_t *data = NULL;
     size_t len = 0;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_seq_auth *a = get_external(env, argv[0]);
+    js_seq_auth *a = get_handle(env, argv[0], &TAG_SEQ_AUTH);
     if (!a) return NULL;
     if (!a->ctx) return throw_error(env, "cwist: seqAuth context is destroyed");
     if (!get_buffer(env, argv[1], &data, &len)) return NULL;
@@ -646,7 +650,7 @@ static napi_value seq_auth_mark_complete(napi_env env, napi_callback_info info) 
     napi_value argv[2];
     const uint8_t *msg_id = NULL;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_seq_auth *a = get_external(env, argv[0]);
+    js_seq_auth *a = get_handle(env, argv[0], &TAG_SEQ_AUTH);
     if (!a) return NULL;
     if (!a->ctx) return throw_error(env, "cwist: seqAuth context is destroyed");
     if (!get_fixed_buffer(env, argv[1], CWIST_SEQ_AUTH_MESSAGE_ID_SIZE, &msg_id)) return NULL;

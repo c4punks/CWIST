@@ -41,6 +41,13 @@ function checkOptionalText(value, label) {
   return checkText(value, label);
 }
 
+function checkSize(value, label) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${label} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
 function resolveMethod(method) {
   if (typeof method === 'number') {
     if (!Number.isInteger(method) || method < 0 || method > 7) {
@@ -132,7 +139,12 @@ class SString {
   }
 
   adoptRegion(data, offset, len) {
-    return native.sstringAdoptRegion(this.#handle, data, offset, len);
+    return native.sstringAdoptRegion(
+      this.#handle,
+      data,
+      checkSize(offset, 'offset'),
+      checkSize(len, 'len'),
+    );
   }
 
   ltrim() {
@@ -148,11 +160,11 @@ class SString {
   }
 
   changeSize(size, blowData = false) {
-    return native.sstringChangeSize(this.#handle, size, Boolean(blowData));
+    return native.sstringChangeSize(this.#handle, checkSize(size, 'size'), Boolean(blowData));
   }
 
   seek(location) {
-    return native.sstringSeek(this.#handle, location);
+    return native.sstringSeek(this.#handle, checkSize(location, 'location'));
   }
 
   copy() {
@@ -772,11 +784,11 @@ class Arena {
   #handle;
 
   constructor(generationBytes = 0) {
-    this.#handle = native.arenaCreate(generationBytes);
+    this.#handle = native.arenaCreate(checkSize(generationBytes, 'generationBytes'));
   }
 
   alloc(size) {
-    return native.arenaAlloc(this.#handle, size);
+    return native.arenaAlloc(this.#handle, checkSize(size, 'size'));
   }
 
   owns(address) {
