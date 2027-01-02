@@ -6,14 +6,41 @@ const { isMainThread } = require('node:worker_threads');
 
 const { HttpClient, multipart, proxy, query } = require('./lib/client');
 const { formatCookie, parseCookies } = require('./lib/cookie');
+const {
+  arena, bdr, compress, cookieExtra, css, flash, html, jsonExtra, jwtExtra,
+  log, nukeExtra, orm, otel, queryMap, runtime, scheduler, seq, shutdownExtra,
+  sstring, templateExtra, testClient, zod,
+} = require('./lib/core_extra');
 const { Db, DbPool, MySql, Postgres, cryptOpen, cryptSeal, migrate, nukeDb } = require('./lib/db');
 const health = require('./lib/health');
+const {
+  Http3Client, MemoryDb, MultipartStream, MySqlPool, MySqlPooledConn,
+  NatsSubClient, PgPool, PgPooledConn, RedisPubClient, RedisPubPool,
+  RedisSubscriber, WebTransportClientSession, WebTransportClientStream,
+  cryptOpenLegacy, dbSync, rdbms, transferSqliteToSocket,
+} = require('./lib/http3');
 const jwt = require('./lib/jwt');
 const { JobQueue, Nats, Redis, RedisPool } = require('./lib/messaging');
 const native = require('./lib/native');
 const { color, config, graphql, logger, metrics, protobuf, sysInfo } = require('./lib/platform');
+const {
+  GRPC_CHANNEL_STATE, GRPC_LB_POLICY, GRPC_STATUS, GraphqlEventSource,
+  GraphqlWsEndpoint, GrpcCall, GrpcChannel, GrpcChannelCall, GrpcClient,
+  GrpcDecoder, LIVEMSG_CODEC, LIVEMSG_TRANSPORT, LiveMsg, PB_WIRE_TYPE,
+  ProtoReader, ProtoWriter, SseResponse, WEBRTC_DATA_TYPE, WS_OPCODE,
+  WebRtcConnection, WebRtcContext, WebSocketConnection, graphqlParseSubscription,
+  graphqlPublish, graphqlServe, graphqlWsUpgrade, graphqlWsUpgradeResponse,
+  grpcBuildError, grpcBuildResponse, grpcDecodeMessage, grpcDecodeNextMessage,
+  grpcEncodeMessage, grpcMetadataGet, grpcMetadataGetBinary, grpcParseTimeout,
+  websocketUpgradeResponse,
+} = require('./lib/realtime');
 const { Schema, SchemaError } = require('./lib/schema');
 const { crypto, csrf, seqAuth, session, waf } = require('./lib/security');
+const {
+  appExtra, connRegistry, healthzExtra, http2FlowControl, http3Extra,
+  httpExtra, httpsExtra, ioQueue, metricsExtra, middleware, multiport, mux,
+  reactor, sockets, streamReq,
+} = require('./lib/server_extra');
 const template = require('./lib/template');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
@@ -499,9 +526,25 @@ function createApp() {
 }
 
 module.exports = {
-  App, Db, DbPool, HttpClient, JobQueue, MySql, Nats, Postgres, Redis, RedisPool,
-  Request, Response, Schema, SchemaError, color, config, createApp, cryptOpen,
-  cryptSeal, crypto, csrf, graphql, health, jwt, logger, metrics, migrate,
-  multipart, nukeDb, protobuf, proxy, query, seqAuth, session, sysInfo, template,
-  waf,
+  App, Db, DbPool, GRPC_CHANNEL_STATE, GRPC_LB_POLICY, GRPC_STATUS,
+  GraphqlEventSource, GraphqlWsEndpoint, GrpcCall, GrpcChannel, GrpcChannelCall,
+  GrpcClient, GrpcDecoder, Http3Client, HttpClient, JobQueue, LIVEMSG_CODEC,
+  LIVEMSG_TRANSPORT, LiveMsg, MemoryDb, MultipartStream, MySql, MySqlPool,
+  MySqlPooledConn, Nats, NatsSubClient, PB_WIRE_TYPE, PgPool, PgPooledConn,
+  Postgres, ProtoReader, ProtoWriter, Redis, RedisPool, RedisPubClient,
+  RedisPubPool, RedisSubscriber, Request, Response, Schema, SchemaError,
+  SseResponse, WEBRTC_DATA_TYPE, WS_OPCODE, WebRtcConnection, WebRtcContext,
+  WebSocketConnection, WebTransportClientSession, WebTransportClientStream,
+  appExtra, arena, bdr, color, compress, config, connRegistry, cookieExtra,
+  createApp, cryptOpen, cryptOpenLegacy, cryptSeal, crypto, csrf, css, dbSync,
+  flash, graphql, graphqlParseSubscription, graphqlPublish, graphqlServe,
+  graphqlWsUpgrade, graphqlWsUpgradeResponse, grpcBuildError, grpcBuildResponse,
+  grpcDecodeMessage, grpcDecodeNextMessage, grpcEncodeMessage, grpcMetadataGet,
+  grpcMetadataGetBinary, grpcParseTimeout, health, healthzExtra, html,
+  http2FlowControl, http3Extra, httpExtra, httpsExtra, ioQueue, jsonExtra, jwt,
+  jwtExtra, log, logger, metrics, metricsExtra, middleware, migrate, multipart,
+  multiport, mux, nukeDb, nukeExtra, orm, otel, protobuf, proxy, query,
+  queryMap, rdbms, reactor, runtime, scheduler, seq, seqAuth, session,
+  shutdownExtra, sockets, sstring, streamReq, sysInfo, template, templateExtra,
+  testClient, transferSqliteToSocket, waf, websocketUpgradeResponse, zod,
 };

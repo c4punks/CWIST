@@ -469,3 +469,183 @@ export const protobuf: {
   zigzagEncode(value: number | bigint): bigint;
   zigzagDecode(value: number | bigint): bigint;
 };
+
+/* Realtime: WebSocket, SSE, GraphQL WS, gRPC, Protobuf, WebRTC, LiveMsg (src/realtime.c) */
+export const WS_OPCODE: Record<string, number>;
+export const GRPC_STATUS: Record<string, number>;
+export const GRPC_LB_POLICY: Record<string, number>;
+export const GRPC_CHANNEL_STATE: Record<string, number>;
+export const PB_WIRE_TYPE: Record<string, number>;
+export const WEBRTC_DATA_TYPE: Record<string, number>;
+export const LIVEMSG_TRANSPORT: Record<string, number>;
+export const LIVEMSG_CODEC: Record<string, number>;
+
+export function websocketUpgradeResponse(key: string, options?: Record<string, unknown>): Buffer;
+export class WebSocketConnection {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class SseResponse {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class GraphqlEventSource {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export function graphqlParseSubscription(query: string): unknown;
+export function graphqlPublish(source: GraphqlEventSource, topic: string, payload: string): number;
+export function graphqlServe(schema: unknown, reqBody: string | Buffer): unknown;
+export function graphqlWsUpgradeResponse(key: string, options?: Record<string, unknown>): Buffer;
+export function graphqlWsUpgrade(endpoint: GraphqlWsEndpoint, fd: number, request: unknown): unknown;
+export class GraphqlWsEndpoint {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export function grpcEncodeMessage(payload: Buffer | Uint8Array, compressed?: boolean): Buffer;
+export function grpcDecodeMessage(frame: Buffer | Uint8Array): unknown;
+export function grpcDecodeNextMessage(data: Buffer | Uint8Array): unknown;
+export function grpcParseTimeout(header: string): number;
+export function grpcMetadataGet(metadata: unknown, key: string): string | null;
+export function grpcMetadataGetBinary(metadata: unknown, key: string): Buffer | null;
+export function grpcBuildResponse(payload: Buffer | Uint8Array, status?: number, message?: string): Buffer;
+export function grpcBuildError(status: number, message?: string): Buffer;
+export class GrpcDecoder {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class GrpcCall {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class GrpcClient {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class GrpcChannelCall {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class GrpcChannel {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class ProtoWriter {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class ProtoReader {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class WebRtcConnection {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class WebRtcContext {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class LiveMsg {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+
+/* HTTP/3, WebTransport, DB Pools, Pub/Sub & Sync (src/http3.c) */
+export class Http3Client {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class WebTransportClientSession {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class WebTransportClientStream {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class PgPool {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class PgPooledConn {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class MySqlPool {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class MySqlPooledConn {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class RedisPubClient {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class RedisPubPool {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class RedisSubscriber {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class NatsSubClient {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class MultipartStream {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export class MemoryDb {
+  constructor(...args: unknown[]);
+  [key: string]: unknown;
+}
+export function cryptOpenLegacy(blob: Buffer, key: Buffer): Buffer;
+export function transferSqliteToSocket(db: MemoryDb | Db, fd: number): number;
+export const dbSync: Record<string, unknown>;
+export const rdbms: Record<string, unknown>;
+
+/* Core utilities, builders, ORM, scheduler, test client & BDR (src/core_extra.c) */
+export const sstring: Record<string, unknown>;
+export const jsonExtra: Record<string, unknown>;
+export const html: Record<string, unknown>;
+export const css: Record<string, unknown>;
+export const cookieExtra: Record<string, unknown>;
+export const queryMap: Record<string, unknown>;
+export const scheduler: Record<string, unknown>;
+export const testClient: Record<string, unknown>;
+export const bdr: Record<string, unknown>;
+export const compress: Record<string, unknown>;
+export const arena: Record<string, unknown>;
+export const orm: Record<string, unknown>;
+export const otel: Record<string, unknown>;
+export const zod: Record<string, unknown>;
+export const templateExtra: Record<string, unknown>;
+export const jwtExtra: Record<string, unknown>;
+export const nukeExtra: Record<string, unknown>;
+export const log: Record<string, unknown>;
+export const shutdownExtra: Record<string, unknown>;
+export const runtime: Record<string, unknown>;
+export const flash: Record<string, unknown>;
+export const seq: Record<string, unknown>;
+
+/* Server, TLS, HTTP/2 flow control, HTTP/3 context, mux, middleware & reactor (src/server_extra.c) */
+export const httpExtra: Record<string, unknown>;
+export const httpsExtra: Record<string, unknown>;
+export const http2FlowControl: Record<string, unknown>;
+export const http3Extra: Record<string, unknown>;
+export const healthzExtra: Record<string, unknown>;
+export const metricsExtra: Record<string, unknown>;
+export const mux: Record<string, unknown>;
+export const middleware: Record<string, unknown>;
+export const reactor: Record<string, unknown>;
+export const ioQueue: Record<string, unknown>;
+export const connRegistry: Record<string, unknown>;
+export const streamReq: Record<string, unknown>;
+export const sockets: Record<string, unknown>;
+export const appExtra: Record<string, unknown>;
+export const multiport: Record<string, unknown>;
