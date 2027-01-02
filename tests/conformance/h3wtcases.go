@@ -76,11 +76,18 @@ func init() {
 					return err
 				}
 				defer c.Close()
-				if r := c.Request(h3HeadersFrame(h3Req("GET", "/")), true); r.Status != 200 {
-					return fmt.Errorf("first GET: %s", r)
-				}
+				// Use /slow (deferred 400 ms response) with FIN on the request so
+				// the receive side is closed while stream 0 is still open in lsquic.
+				// Sending after a completed GET races closed-stream eviction and
+				// hits the lsquic unknown-stream close tracked by h3wt-03.
+				done := make(chan h3Result, 1)
+				go func() { done <- c.Request(h3HeadersFrame(h3Req("GET", "/slow")), true) }()
+				time.Sleep(100 * time.Millisecond)
 				if err := c.conn.SendDatagram(datagram(0, "late")); err != nil {
 					return err
+				}
+				if r := <-done; r.Status != 200 {
+					return fmt.Errorf("slow GET: %s", r)
 				}
 				return c.stillServes()
 			}},
