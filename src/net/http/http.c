@@ -437,9 +437,20 @@ static http_dynamic_pool_t g_dyn_pool;
  * cwist_http_pool_init. */
 static void http_rx_recv_cb(void *conn_ptr, int res);
 static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, bool has_buf);
+static void http_rx_pbuf_mshot_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, bool has_buf,
+                                  bool has_more);
 
 #define CWIST_RX_PBUF_BORROWED  (1u << 0)
 #define CWIST_RX_PBUF_SKIP_ONCE (1u << 1)
+#define CWIST_RX_PBUF_MULTISHOT (1u << 2)
+#define CWIST_RX_PBUF_MSHOT_ST_SHIFT 3u
+#define CWIST_RX_PBUF_MSHOT_ST_MASK  (0x7u << CWIST_RX_PBUF_MSHOT_ST_SHIFT)
+#define CWIST_RX_PBUF_MSHOT_ST_NONE        0u
+#define CWIST_RX_PBUF_MSHOT_ST_CLOSING     1u
+#define CWIST_RX_PBUF_MSHOT_ST_DETACH      2u
+#define CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD 3u
+#define CWIST_RX_PBUF_MSHOT_ST_DEFER       4u
+#define CWIST_RX_PBUF_MSHOT_ST_RESUME      5u
 /* Reuse tls_wait on cleartext connections (!conn->https_conn) to preserve
  * cwist_http_async_conn_t ABI layout unchanged. */
 #define HTTP_CONN_PBUF_IS_BORROWED(c)                                                              \
@@ -461,6 +472,28 @@ static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, b
 #define HTTP_CONN_PBUF_CLR_SKIP_ONCE(c)                                                            \
     do {                                                                                           \
         if (!(c)->https_conn) (c)->tls_wait &= (uint8_t)~CWIST_RX_PBUF_SKIP_ONCE;                  \
+    } while (0)
+#define HTTP_CONN_PBUF_IS_MULTISHOT(c)                                                             \
+    (!(c)->https_conn && (((c)->tls_wait & CWIST_RX_PBUF_MULTISHOT) != 0))
+#define HTTP_CONN_PBUF_SET_MULTISHOT(c)                                                            \
+    do {                                                                                           \
+        if (!(c)->https_conn) (c)->tls_wait |= CWIST_RX_PBUF_MULTISHOT;                            \
+    } while (0)
+#define HTTP_CONN_PBUF_CLR_MULTISHOT(c)                                                            \
+    do {                                                                                           \
+        if (!(c)->https_conn) (c)->tls_wait &= (uint8_t)~CWIST_RX_PBUF_MULTISHOT;                  \
+    } while (0)
+#define HTTP_CONN_PBUF_MSHOT_ST(c)                                                                 \
+    ((c)->https_conn ? CWIST_RX_PBUF_MSHOT_ST_NONE                                                 \
+                     : (uint8_t)(((c)->tls_wait & CWIST_RX_PBUF_MSHOT_ST_MASK) >>                  \
+                                 CWIST_RX_PBUF_MSHOT_ST_SHIFT))
+#define HTTP_CONN_PBUF_SET_MSHOT_ST(c, st)                                                         \
+    do {                                                                                           \
+        if (!(c)->https_conn) {                                                                    \
+            (c)->tls_wait = (uint8_t)(((c)->tls_wait & (uint8_t)~CWIST_RX_PBUF_MSHOT_ST_MASK) |    \
+                                      (((uint8_t)(st) << CWIST_RX_PBUF_MSHOT_ST_SHIFT) &           \
+                                       CWIST_RX_PBUF_MSHOT_ST_MASK));                              \
+        }                                                                                          \
     } while (0)
 
 /* --- Classic connection registry (shutdown) -------------------------------
@@ -815,6 +848,7 @@ int cwist_http_pool_init_mode(bool use_c1m) {
              * HTTP connection state machine (no-op where unsupported). */
             cwist_reactor_set_rx_cb(g_workers[i].reactor, http_rx_recv_cb);
             cwist_reactor_set_rx_pbuf_cb(g_workers[i].reactor, http_rx_pbuf_cb);
+            cwist_reactor_set_rx_pbuf_multishot_cb(g_workers[i].reactor, http_rx_pbuf_mshot_cb);
             g_workers[i].worker_id = (uint32_t)i;
             atomic_init(&g_workers[i].reap_incoming, NULL);
             /* Armed before the reactor runs, which the timer API allows. */
@@ -1086,6 +1120,7 @@ typedef struct {
 /* Defined below; referenced earlier by the RX-uring helpers. */
 static void http_async_event_cb(int fd, void *ctx);
 static bool http_async_stash_grow(cwist_http_async_conn_t *conn, size_t need);
+static void http_async_close(int client_fd, cwist_http_async_conn_t *conn);
 
 /**
  * @brief Keep-alive idle timeout in seconds.
@@ -1320,8 +1355,9 @@ static void http_reap_teardown(http_thread_worker_t *w) {
         cwist_http_async_conn_t *next = c->reap_next;
         bool dead = __atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE);
         bool waiting = __atomic_load_n(&c->reap_waiting, __ATOMIC_ACQUIRE);
-        if (dead || waiting) {
-            if (dead) {
+        bool mshot_closing = HTTP_CONN_PBUF_MSHOT_ST(c) == CWIST_RX_PBUF_MSHOT_ST_CLOSING;
+        if (dead || waiting || mshot_closing) {
+            if (dead || mshot_closing) {
                 if (!c->https_conn && c->fd >= 0) {
                     if (c->reactor) cwist_reactor_rx_release(c->reactor, c->fd);
                     close(c->fd);
@@ -1602,6 +1638,40 @@ static bool http_async_pbuf_detach(cwist_http_async_conn_t *conn) {
     return true;
 }
 
+static bool http_async_pbuf_append(cwist_http_async_conn_t *conn, const char *pbuf, size_t n) {
+    if (!conn || !pbuf || n == 0) return true;
+    /* Provided buffer SQEs read into the reactor ring, never conn->rbuf, so
+     * growing conn->rbuf while a multishot pbuf SQE is in flight is safe. */
+    if (conn->len > SIZE_MAX - n - 1) return false;
+    bool saved_inflight = conn->rx_recv_inflight;
+    conn->rx_recv_inflight = false;
+    bool ok = http_async_stash_grow(conn, conn->len + n + 1);
+    conn->rx_recv_inflight = saved_inflight;
+    if (!ok) return false;
+    memcpy(conn->rbuf + conn->len, pbuf, n);
+    conn->len += n;
+    conn->rbuf[conn->len] = '\0';
+    return true;
+}
+
+static void http_async_detach_finish(cwist_http_async_conn_t *conn, bool held) {
+    if (conn->fd >= 0 && conn->reactor) cwist_reactor_rx_release(conn->reactor, conn->fd);
+    cwist_http_coalesce_clear_broken(conn);
+    http_reap_unlink(conn);
+    http_nb_state_discard(conn);
+    if (g_worker_loads && conn->worker_id < (uint32_t)g_http_thread_count) {
+        atomic_fetch_sub_explicit(&g_worker_loads[conn->worker_id], 1, memory_order_relaxed);
+    }
+    if (!HTTP_CONN_PBUF_IS_BORROWED(conn)) {
+        cwist_free(conn->rbuf);
+    }
+    cwist_free(conn->obuf);
+    cwist_free(conn);
+    if (!held) {
+        atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
+    }
+}
+
 static bool http_async_arm_wait(int fd, cwist_http_async_conn_t *conn,
                                 cwist_async_handler_t handler, void *ctx,
                                 cwist_reactor_t *reactor) {
@@ -1616,10 +1686,26 @@ static bool http_async_arm_wait(int fd, cwist_http_async_conn_t *conn,
      * the wait is armed the owner thread may complete and free conn. */
     __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
     __atomic_store_n(&conn->reap_waiting, true, __ATOMIC_RELEASE);
+    if (!conn->https_conn && HTTP_CONN_PBUF_IS_MULTISHOT(conn) && conn->rx_recv_inflight) {
+        /* Multishot pbuf RECV is still active (IORING_CQE_F_MORE was set):
+         * never arm a second RECV or POLL on top of it (#1923, #1955). */
+        return true;
+    }
     if (!conn->https_conn && cwist_reactor_rx_supported(reactor) && !conn->peer_eof &&
         !conn->rx_recv_inflight && !conn->rx_prefers_poll) {
         if (conn->len == 0 && conn->rbuf == NULL && cwist_reactor_rx_pbuf_supported(reactor)) {
-            /* Provided buffer ring path (#1955): arm one-shot RECV with
+            if (cwist_reactor_rx_pbuf_multishot_supported(reactor)) {
+                /* Bounded multishot pbuf RECV (#1955 Step 2): mark in flight
+                 * and multishot BEFORE submitting, matching Step 1. */
+                HTTP_CONN_PBUF_SET_MULTISHOT(conn);
+                conn->rx_recv_inflight = true;
+                if (cwist_reactor_recv_pbuf_multishot_arm(reactor, fd, conn, &conn->rx_armed_ns)) {
+                    return true;
+                }
+                conn->rx_recv_inflight = false;
+                HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+            }
+            /* Provided buffer ring path (#1955 Step 1): arm one-shot RECV with
              * IOSQE_BUFFER_SELECT so idle keep-alive connections hold no
              * per-connection rbuf stash. */
             conn->rx_recv_inflight = true;
@@ -1705,6 +1791,17 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
         if (!http_async_pbuf_detach(conn)) {
             conn->peer_eof = true;
         }
+        if (HTTP_CONN_PBUF_IS_MULTISHOT(conn)) {
+            /* Cancel the active multishot SQE while the request is parked so
+             * it does not dispatch re-entrantly; keep conn alive until the
+             * terminal CQE (!IORING_CQE_F_MORE) lands. */
+            if (cwist_reactor_rx_cancel(reactor, fd)) {
+                HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_DEFER);
+            } else {
+                HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+                conn->rx_recv_inflight = false;
+            }
+        }
         conn->stash_grown_sec = 0;
         http_async_stash_idle_shrink(conn);
         return;
@@ -1715,24 +1812,24 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
          * stays armed in this reactor's epoll_fd (#1927), then free the shell
          * without touching the fd. DETACH_HELD keeps the inflight slot counted
          * until the handler calls cwist_http_inflight_release(). */
-        if (conn->fd >= 0 && conn->reactor) cwist_reactor_rx_release(conn->reactor, conn->fd);
-        cwist_http_coalesce_clear_broken(conn);
-        http_reap_unlink(conn);
-        http_nb_state_discard(conn);
-        if (g_worker_loads && conn->worker_id < (uint32_t)g_http_thread_count) {
-            atomic_fetch_sub_explicit(&g_worker_loads[conn->worker_id], 1, memory_order_relaxed);
+        if (HTTP_CONN_PBUF_IS_MULTISHOT(conn)) {
+            if (cwist_reactor_rx_cancel(reactor, fd)) {
+                HTTP_CONN_PBUF_SET_MSHOT_ST(conn, action == CWIST_ASYNC_DETACH_HELD
+                                                      ? CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD
+                                                      : CWIST_RX_PBUF_MSHOT_ST_DETACH);
+                return;
+            }
+            HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+            conn->rx_recv_inflight = false;
         }
-        if (!HTTP_CONN_PBUF_IS_BORROWED(conn)) {
-            cwist_free(conn->rbuf);
-        }
-        cwist_free(conn->obuf);
-        cwist_free(conn);
-        if (action == CWIST_ASYNC_DETACH) {
-            atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
-        }
+        http_async_detach_finish(conn, action == CWIST_ASYNC_DETACH_HELD);
         return;
     }
     if (action == CWIST_ASYNC_CLOSE) {
+        if (HTTP_CONN_PBUF_IS_MULTISHOT(conn)) {
+            http_async_close(fd, conn);
+            return;
+        }
         if (!http_async_close_https(conn)) close(fd);
         http_async_conn_release(conn);
         return;
@@ -1874,44 +1971,153 @@ static void http_rx_recv_cb(void *conn_ptr, int res) {
  *  lends @p pbuf to @p conn for in-place parsing and always returns @p bid
  *  to the ring as soon as http_async_dispatch() returns. */
 static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, bool has_buf) {
+    http_rx_pbuf_mshot_cb(conn_ptr, res, pbuf, bid, has_buf, false);
+}
+
+/** Bounded multishot provided-buffer RX completion entry (#1955 Step 2).
+ *  Strictly tracks @p has_more (IORING_CQE_F_MORE): conn->rx_recv_inflight
+ *  remains true while has_more is true, and conn is never freed while a
+ *  multishot SQE can still deliver CQEs.  Provided buffers are always
+ *  returned immediately on every completion. */
+static void http_rx_pbuf_mshot_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, bool has_buf,
+                                  bool has_more) {
     cwist_http_async_conn_t *conn = (cwist_http_async_conn_t *)conn_ptr;
     cwist_reactor_t *reactor = conn->reactor;
+    uint8_t mshot_st = HTTP_CONN_PBUF_MSHOT_ST(conn);
+    bool was_multishot = HTTP_CONN_PBUF_IS_MULTISHOT(conn);
 
-    if (res == -ENOBUFS) {
+    if (mshot_st == CWIST_RX_PBUF_MSHOT_ST_CLOSING) {
         if (has_buf) cwist_reactor_rx_pbuf_return(reactor, bid);
+        if (!has_more) {
+            HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+            HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_NONE);
+            conn->rx_recv_inflight = false;
+            http_async_conn_release(conn);
+        }
+        return;
+    }
+    if (mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH ||
+        mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD) {
+        if (has_buf) cwist_reactor_rx_pbuf_return(reactor, bid);
+        if (!has_more) {
+            bool held = (mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD);
+            HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+            HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_NONE);
+            conn->rx_recv_inflight = false;
+            http_async_detach_finish(conn, held);
+        }
+        return;
+    }
+    if (mshot_st == CWIST_RX_PBUF_MSHOT_ST_DEFER ||
+        mshot_st == CWIST_RX_PBUF_MSHOT_ST_RESUME) {
+        if (res > 0 && has_buf && pbuf) {
+            if (!http_async_pbuf_append(conn, pbuf, (size_t)res)) {
+                conn->peer_eof = true;
+            }
+            cwist_reactor_rx_pbuf_return(reactor, bid);
+        } else if (has_buf) {
+            cwist_reactor_rx_pbuf_return(reactor, bid);
+        }
+        if (res == 0) conn->peer_eof = true;
+        if (!has_more) {
+            HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+            HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_NONE);
+            conn->rx_recv_inflight = false;
+            if (mshot_st == CWIST_RX_PBUF_MSHOT_ST_RESUME) {
+                if (res == -ENOBUFS) {
+                    (void)cwist_reactor_rx_pbuf_grow(reactor);
+                    HTTP_CONN_PBUF_SET_SKIP_ONCE(conn);
+                    __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(),
+                                     __ATOMIC_RELEASE);
+                    __atomic_store_n(&conn->reap_waiting, true, __ATOMIC_RELEASE);
+                    http_async_ctx_t next = {
+                        .client_fd = conn->fd,
+                        .handler = conn->handler,
+                        .ctx = conn->user_ctx,
+                        .reactor = reactor,
+                        .conn = conn,
+                    };
+                    if (!cwist_reactor_add(reactor, conn->fd, http_async_event_cb, &next,
+                                           sizeof(next))) {
+                        http_async_close(conn->fd, conn);
+                    }
+                    return;
+                }
+                (void)cwist_http_async_rearm(conn->fd, reactor, conn);
+            }
+        }
+        return;
+    }
+
+    if (!has_more && (res == -EINVAL || res == -EOPNOTSUPP) && was_multishot) {
+        /* Kernel rejected bounded multishot (e.g. Linux < 6.17): disable on
+         * this reactor and seamlessly fall back to Step 1 one-shot pbuf. */
+        if (has_buf) cwist_reactor_rx_pbuf_return(reactor, bid);
+        HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
         conn->rx_recv_inflight = false;
         __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
-        (void)cwist_reactor_rx_pbuf_grow(reactor);
-        HTTP_CONN_PBUF_SET_SKIP_ONCE(conn);
-        __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
-        __atomic_store_n(&conn->reap_waiting, true, __ATOMIC_RELEASE);
-        http_async_ctx_t next = {
-            .client_fd = conn->fd,
-            .handler = conn->handler,
-            .ctx = conn->user_ctx,
-            .reactor = reactor,
-            .conn = conn,
-        };
-        if (!cwist_reactor_add(reactor, conn->fd, http_async_event_cb, &next, sizeof(next))) {
+        cwist_reactor_rx_pbuf_multishot_disable(reactor);
+        if (!http_async_arm_wait(conn->fd, conn, conn->handler, conn->user_ctx, reactor)) {
             close(conn->fd);
             http_async_conn_release(conn);
         }
         return;
     }
 
+    if (res == -ENOBUFS) {
+        if (has_buf) cwist_reactor_rx_pbuf_return(reactor, bid);
+        __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
+        if (!has_more) {
+            HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+            conn->rx_recv_inflight = false;
+            (void)cwist_reactor_rx_pbuf_grow(reactor);
+            HTTP_CONN_PBUF_SET_SKIP_ONCE(conn);
+            __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
+            __atomic_store_n(&conn->reap_waiting, true, __ATOMIC_RELEASE);
+            http_async_ctx_t next = {
+                .client_fd = conn->fd,
+                .handler = conn->handler,
+                .ctx = conn->user_ctx,
+                .reactor = reactor,
+                .conn = conn,
+            };
+            if (!cwist_reactor_add(reactor, conn->fd, http_async_event_cb, &next, sizeof(next))) {
+                close(conn->fd);
+                http_async_conn_release(conn);
+            }
+        }
+        return;
+    }
+
+    if (!has_more) {
+        HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+    }
+
     if (!has_buf) {
+        if (has_more) {
+            if (res == 0) conn->peer_eof = true;
+            return;
+        }
         http_rx_recv_cb(conn_ptr, res);
         return;
     }
 
     if (res <= 0) {
         cwist_reactor_rx_pbuf_return(reactor, bid);
+        if (has_more) {
+            if (res == 0) conn->peer_eof = true;
+            return;
+        }
         http_rx_recv_cb(conn_ptr, res);
         return;
     }
 
     if (!pbuf) {
         cwist_reactor_rx_pbuf_return(reactor, bid);
+        if (has_more) {
+            http_async_close(conn->fd, conn);
+            return;
+        }
         conn->rx_recv_inflight = false;
         __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
         close(conn->fd);
@@ -1919,7 +2125,7 @@ static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, b
         return;
     }
 
-    conn->rx_recv_inflight = false;
+    conn->rx_recv_inflight = has_more;
     __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
 
     uint64_t t0 = 0;
@@ -1931,11 +2137,22 @@ static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, b
     }
     __atomic_store_n(&conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
 
-    pbuf[res] = '\0';
-    conn->rbuf = pbuf;
-    conn->len = (size_t)res;
-    conn->cap = CWIST_RX_PBUF_SIZE;
-    HTTP_CONN_PBUF_SET_BORROWED(conn);
+    bool hold_bid = false;
+    if (conn->len == 0 && conn->rbuf == NULL) {
+        pbuf[res] = '\0';
+        conn->rbuf = pbuf;
+        conn->len = (size_t)res;
+        conn->cap = CWIST_RX_PBUF_SIZE;
+        HTTP_CONN_PBUF_SET_BORROWED(conn);
+        hold_bid = true;
+    } else {
+        bool appended = http_async_pbuf_append(conn, pbuf, (size_t)res);
+        cwist_reactor_rx_pbuf_return(reactor, bid);
+        if (!appended) {
+            http_async_close(conn->fd, conn);
+            return;
+        }
+    }
     conn->virgin = false;
     conn->rx_data_ready = true;
     conn->rx_prefers_poll = false;
@@ -1943,7 +2160,7 @@ static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, b
     http_async_dispatch(conn->fd, conn, conn->handler, conn->user_ctx, reactor);
     /* Always return the provided buffer immediately after dispatch: every
      * exit path (REARM, DEFER, DETACH, CLOSE) has detached or freed conn. */
-    cwist_reactor_rx_pbuf_return(reactor, bid);
+    if (hold_bid) cwist_reactor_rx_pbuf_return(reactor, bid);
 
     if (armed_ns) {
         uint64_t queue_us = (t0 - armed_ns) / 1000;
@@ -1959,7 +2176,6 @@ static void http_rx_pbuf_cb(void *conn_ptr, int res, char *pbuf, uint16_t bid, b
  * bytes so the kernel answers with FIN instead of RST, then close and release.
  * Must run on the connection's reactor owner thread (the reactor may still
  * have the fd armed); not part of the public API. Defined below. */
-static void http_async_close(int client_fd, cwist_http_async_conn_t *conn);
 
 /** Reactor one-shot callback for an async connection.
  *
@@ -2050,6 +2266,25 @@ bool cwist_http_async_rearm(int client_fd, cwist_reactor_t *reactor,
         http_async_close(client_fd, conn);
         return false;
     }
+    if (HTTP_CONN_PBUF_IS_MULTISHOT(conn)) {
+        uint8_t mshot_st = HTTP_CONN_PBUF_MSHOT_ST(conn);
+        if (mshot_st == CWIST_RX_PBUF_MSHOT_ST_DEFER) {
+            /* Cancel is still in flight; resume once terminal !has_more lands. */
+            HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_RESUME);
+            return true;
+        }
+        if (mshot_st == CWIST_RX_PBUF_MSHOT_ST_RESUME) {
+            return true;
+        }
+        if (mshot_st == CWIST_RX_PBUF_MSHOT_ST_CLOSING ||
+            mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH ||
+            mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD) {
+            return false;
+        }
+        if (conn->rx_recv_inflight) {
+            return true;
+        }
+    }
     if (conn->peer_eof && conn->len == 0) {
         http_async_close(client_fd, conn);
         return false;
@@ -2111,6 +2346,26 @@ bool cwist_http_async_rearm(int client_fd, cwist_reactor_t *reactor,
  * shell.  Must run on the connection's reactor owner thread.
  */
 static void http_async_close(int client_fd, cwist_http_async_conn_t *conn) {
+    if (HTTP_CONN_PBUF_IS_MULTISHOT(conn)) {
+        bool wait_cqe = (client_fd >= 0 && conn->reactor)
+                            ? cwist_reactor_rx_cancel(conn->reactor, client_fd)
+                            : false;
+        if (!http_async_close_https(conn) && client_fd >= 0) {
+            if (conn->reactor) cwist_reactor_rx_release(conn->reactor, client_fd);
+            close(client_fd);
+            conn->fd = -1;
+        }
+        if (wait_cqe) {
+            HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_CLOSING);
+            __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
+            return;
+        }
+        HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+        HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_NONE);
+        conn->rx_recv_inflight = false;
+        http_async_conn_release(conn);
+        return;
+    }
     if (!http_async_close_https(conn) && client_fd >= 0) {
         char drain[2048];
         ssize_t n;

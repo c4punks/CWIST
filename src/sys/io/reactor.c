@@ -51,6 +51,9 @@
 #if __has_include(<linux/time_types.h>)
 #include <linux/time_types.h>
 #endif
+#if __has_include(<linux/version.h>)
+#include <linux/version.h>
+#endif
 #endif
 #include <sys/mman.h>
 #include <sys/epoll.h>
@@ -94,6 +97,16 @@ struct io_uring_getevents_arg {
 #if defined(IOSQE_BUFFER_SELECT) && defined(IORING_CQE_F_BUFFER) &&                                \
     defined(IORING_CQE_BUFFER_SHIFT) && defined(IORING_RECVSEND_POLL_FIRST)
 #define REACTOR_HAS_PBUF_RING 1
+#endif
+
+/* struct io_uring_sqe::optlen (__u32, union with splice_fd_in/file_index) was
+ * added in Linux 6.7 UAPI headers; Linux 6.17+ interprets it as a cumulative
+ * byte cap for IORING_RECV_MULTISHOT.  Older running kernels reject it with
+ * -EINVAL/-EOPNOTSUPP, triggering per-reactor runtime fallback to Step 1. */
+#if defined(REACTOR_HAS_PBUF_RING) && defined(IORING_RECV_MULTISHOT) &&                             \
+    defined(IORING_CQE_F_MORE) && defined(LINUX_VERSION_CODE) && defined(KERNEL_VERSION) &&        \
+    (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0))
+#define REACTOR_HAS_PBUF_MULTISHOT 1
 #endif
 
 /* accept4-style flags for the SQE; on Linux these equal the O_* values. */
@@ -347,6 +360,7 @@ struct cwist_reactor {
      * registered by the HTTP layer once per worker reactor. */
     cwist_rx_cb_t rx_cb;
     cwist_rx_pbuf_cb_t rx_pbuf_cb;
+    cwist_rx_pbuf_multishot_cb_t rx_pbuf_mshot_cb;
 #ifdef REACTOR_HAS_PBUF_RING
 #define CWIST_RX_PBUF_MAX_GROUPS 4
     struct {
@@ -366,6 +380,10 @@ struct cwist_reactor {
     bool pbuf_active;
     bool pbuf_grew_this_round;
     uint32_t pbuf_next_bid;
+#endif
+#ifdef REACTOR_HAS_PBUF_MULTISHOT
+    _Atomic bool rx_multishot_attempted;
+    _Atomic bool rx_multishot_disabled;
 #endif
     /* Persistent multishot-accept registrations (bit-1-tagged ACCEPT SQEs);
      * freed on terminal completion or at destroy. */
@@ -836,6 +854,11 @@ void cwist_reactor_set_rx_pbuf_cb(cwist_reactor_t *reactor, cwist_rx_pbuf_cb_t c
     if (reactor) reactor->rx_pbuf_cb = cb;
 }
 
+void cwist_reactor_set_rx_pbuf_multishot_cb(cwist_reactor_t *reactor,
+                                            cwist_rx_pbuf_multishot_cb_t cb) {
+    if (reactor) reactor->rx_pbuf_mshot_cb = cb;
+}
+
 #ifdef REACTOR_HAS_PBUF_RING
 static bool cwist_rx_pbuf_env_enabled(void) {
     static _Atomic int cached = -1;
@@ -1065,6 +1088,117 @@ bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor) {
     return reactor_pbuf_add_group(reactor, next_entries);
 #else
     (void)reactor;
+    return false;
+#endif
+}
+
+#ifdef REACTOR_HAS_PBUF_MULTISHOT
+static bool cwist_rx_multishot_env_enabled(void) {
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        const char *s = getenv("CWIST_RX_MULTISHOT");
+        v = (s && strcmp(s, "1") == 0) ? 1 : 0;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v == 1;
+}
+#endif
+
+uint32_t cwist_reactor_rx_pbuf_multishot_limit(void) {
+#ifdef REACTOR_HAS_PBUF_MULTISHOT
+    static _Atomic int64_t cached = -1;
+    int64_t v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        uint32_t limit = CWIST_RX_MULTISHOT_LIMIT_DEFAULT;
+        const char *s = getenv("CWIST_RX_MULTISHOT_LIMIT");
+        if (s && *s && s[0] >= '0' && s[0] <= '9') {
+            char *end = NULL;
+            errno = 0;
+            unsigned long parsed = strtoul(s, &end, 10);
+            if (end != s && *end == '\0' && errno == 0) {
+                if (parsed < CWIST_RX_MULTISHOT_LIMIT_MIN) {
+                    limit = CWIST_RX_MULTISHOT_LIMIT_MIN;
+                } else if (parsed > CWIST_RX_MULTISHOT_LIMIT_MAX) {
+                    limit = CWIST_RX_MULTISHOT_LIMIT_MAX;
+                } else {
+                    limit = (uint32_t)parsed;
+                }
+            }
+        }
+        v = (int64_t)limit;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return (uint32_t)v;
+#else
+    return CWIST_RX_MULTISHOT_LIMIT_DEFAULT;
+#endif
+}
+
+bool cwist_reactor_rx_pbuf_multishot_supported(const cwist_reactor_t *reactor) {
+#ifdef REACTOR_HAS_PBUF_MULTISHOT
+    return cwist_reactor_rx_pbuf_supported(reactor) && cwist_rx_multishot_env_enabled() &&
+           !atomic_load_explicit(&reactor->rx_multishot_disabled, memory_order_relaxed);
+#else
+    (void)reactor;
+    return false;
+#endif
+}
+
+void cwist_reactor_rx_pbuf_multishot_disable(cwist_reactor_t *reactor) {
+#ifdef REACTOR_HAS_PBUF_MULTISHOT
+    if (reactor) atomic_store_explicit(&reactor->rx_multishot_disabled, true, memory_order_relaxed);
+#else
+    (void)reactor;
+#endif
+}
+
+bool cwist_reactor_recv_pbuf_multishot_arm(cwist_reactor_t *reactor, int fd, void *conn,
+                                           uint64_t *armed_ns) {
+#ifdef REACTOR_HAS_PBUF_MULTISHOT
+    if (!reactor || fd < 0 || !conn) return false;
+    if (!cwist_reactor_rx_pbuf_multishot_supported(reactor)) return false;
+    if (((uintptr_t)conn & 1u) != 0) return false;
+
+    uint16_t bgid = atomic_load_explicit(&reactor->pbuf_active_bgid, memory_order_acquire);
+    uint32_t limit = cwist_reactor_rx_pbuf_multishot_limit();
+    struct io_uring_sqe sqe;
+    memset(&sqe, 0, sizeof(sqe));
+    sqe.opcode = IORING_OP_RECV;
+    sqe.fd = fd;
+    sqe.len = 0;
+    sqe.flags = IOSQE_BUFFER_SELECT;
+    sqe.buf_group = bgid;
+    /* Do not combine IORING_RECVSEND_POLL_FIRST with IORING_RECV_MULTISHOT:
+     * on Linux 7.1.13 AF_UNIX stream sockets with data+FIN already queued
+     * before submission, POLL_FIRST delivers data (MORE=1) and can stall
+     * before reporting EOF (res=0, MORE=0).  Without POLL_FIRST, empty
+     * sockets still arm internal poll silently without emitting -EAGAIN. */
+    sqe.ioprio = IORING_RECV_MULTISHOT;
+    sqe.optlen = limit;
+    sqe.user_data = (uint64_t)(uintptr_t)conn | 1u;
+    atomic_store_explicit(&reactor->rx_multishot_attempted, true, memory_order_relaxed);
+    if (armed_ns && latency_probe_enabled()) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        *armed_ns = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    }
+
+    if (reactor_on_run_thread(reactor) && reactor->dispatching &&
+        reactor->deferred_n <
+            (uint32_t)(sizeof(reactor->deferred_sqes) / sizeof(reactor->deferred_sqes[0]))) {
+        uint32_t slot = reactor->deferred_n++;
+        reactor->deferred_sqes[slot] = sqe;
+        reactor->deferred_ctxs[slot] = NULL;
+        reactor->deferred_gens[slot] = fd_arm_gen(fd);
+        return true;
+    }
+    return uring_submit(reactor, &sqe);
+#else
+    (void)reactor;
+    (void)fd;
+    (void)conn;
+    (void)armed_ns;
     return false;
 #endif
 }
@@ -2239,7 +2373,8 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
     return false;
 }
 
-bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
+static bool reactor_del_common(cwist_reactor_t *reactor, int fd, bool *out_dropped_rx) {
+    if (out_dropped_rx) *out_dropped_rx = false;
     if (!reactor || fd < 0) return false;
 
 #ifdef __linux__
@@ -2252,6 +2387,9 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
             for (uint32_t i = 0; i < reactor->deferred_n; i++) {
                 reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
                 if (reactor->deferred_sqes[i].fd == fd) {
+                    if (!ev_ctx && (reactor->deferred_sqes[i].user_data & 1u)) {
+                        if (out_dropped_rx) *out_dropped_rx = true;
+                    }
                     if (ev_ctx) free_reactor_ctx(reactor, ev_ctx);
                     continue;
                 }
@@ -2297,6 +2435,19 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
     return false;
 #endif
 }
+
+bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
+    return reactor_del_common(reactor, fd, NULL);
+}
+
+#ifdef __linux__
+bool cwist_reactor_rx_cancel(cwist_reactor_t *reactor, int fd) {
+    if (!reactor || fd < 0 || reactor->impl.use_epoll) return false;
+    bool dropped_rx = false;
+    (void)reactor_del_common(reactor, fd, &dropped_rx);
+    return !dropped_rx;
+}
+#endif
 
 /* CWIST_REACTOR_DRAIN_CHUNK: cooperative-queuing knob (see the comments at
  * its call sites in cwist_reactor_run()). Values > 0 bound how many
@@ -2631,9 +2782,24 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                     void *conn = (void *)(uintptr_t)(user_data & ~(uint64_t)1u);
 #ifdef REACTOR_HAS_PBUF_RING
                     bool has_buf = (cqe->flags & IORING_CQE_F_BUFFER) != 0;
+                    bool has_more = (cqe->flags & IORING_CQE_F_MORE) != 0;
                     uint16_t bid =
                         has_buf ? (uint16_t)(cqe->flags >> IORING_CQE_BUFFER_SHIFT) : 0;
-                    if (reactor->rx_pbuf_cb) {
+#ifdef REACTOR_HAS_PBUF_MULTISHOT
+                    if (!has_more && !has_buf &&
+                        (cqe->res == -EINVAL || cqe->res == -EOPNOTSUPP) &&
+                        atomic_load_explicit(&reactor->rx_multishot_attempted,
+                                             memory_order_relaxed) &&
+                        !atomic_load_explicit(&reactor->rx_multishot_disabled,
+                                              memory_order_relaxed)) {
+                        atomic_store_explicit(&reactor->rx_multishot_disabled, true,
+                                              memory_order_relaxed);
+                    }
+#endif
+                    if (reactor->rx_pbuf_mshot_cb) {
+                        char *pbuf = has_buf ? reactor_pbuf_lookup(reactor, bid) : NULL;
+                        reactor->rx_pbuf_mshot_cb(conn, cqe->res, pbuf, bid, has_buf, has_more);
+                    } else if (reactor->rx_pbuf_cb) {
                         char *pbuf = has_buf ? reactor_pbuf_lookup(reactor, bid) : NULL;
                         reactor->rx_pbuf_cb(conn, cqe->res, pbuf, bid, has_buf);
                     } else if (reactor->rx_cb) {
@@ -2643,7 +2809,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                         cwist_reactor_rx_pbuf_return(reactor, bid);
                     }
 #else
-                    if (reactor->rx_pbuf_cb) {
+                    if (reactor->rx_pbuf_mshot_cb) {
+                        reactor->rx_pbuf_mshot_cb(conn, cqe->res, NULL, 0, false, false);
+                    } else if (reactor->rx_pbuf_cb) {
                         reactor->rx_pbuf_cb(conn, cqe->res, NULL, 0, false);
                     } else if (reactor->rx_cb) {
                         reactor->rx_cb(conn, cqe->res);
