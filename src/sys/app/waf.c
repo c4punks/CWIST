@@ -400,6 +400,9 @@ static int waf_hex(unsigned char c) {
     return -1;
 }
 
+#define WAF_MAX_URL_DECODE_PASSES 3
+#define WAF_AUDIT_PATH_MAX 512
+
 static bool waf_text_safe(const char *data, size_t len);
 
 static bool waf_url_safe(const cwist_sstring *input, bool plus_is_space) {
@@ -409,67 +412,156 @@ static bool waf_url_safe(const cwist_sstring *input, bool plus_is_space) {
     if (!memchr(data, '%', len) && !(plus_is_space && memchr(data, '+', len)))
         return waf_text_safe(data, len);
 
-    char *decoded = (char *)cwist_alloc(len + 1);
-    if (!decoded) return false;
-    size_t out = 0;
+    /* Pass 0: strict decoding rejects malformed '%' escapes in raw URL input. */
+    char *cur = (char *)cwist_alloc(len + 1);
+    if (!cur) return false;
+    size_t cur_len = 0;
     for (size_t i = 0; i < len;) {
         if (data[i] == '%') {
-            if (i + 2 >= len) goto invalid;
+            if (i + 2 >= len) {
+                cwist_free(cur);
+                return false;
+            }
             int hi = waf_hex((unsigned char)data[i + 1]);
             int lo = waf_hex((unsigned char)data[i + 2]);
-            if (hi < 0 || lo < 0) goto invalid;
-            decoded[out++] = (char)((hi << 4) | lo);
+            if (hi < 0 || lo < 0) {
+                cwist_free(cur);
+                return false;
+            }
+            cur[cur_len++] = (char)((hi << 4) | lo);
             i += 3;
         } else {
-            decoded[out++] = plus_is_space && data[i] == '+' ? ' ' : data[i];
+            cur[cur_len++] = plus_is_space && data[i] == '+' ? ' ' : data[i];
             i++;
         }
     }
-    bool safe = waf_text_safe(decoded, out);
-    cwist_free(decoded);
-    return safe;
+    if (!waf_text_safe(cur, cur_len)) {
+        cwist_free(cur);
+        return false;
+    }
 
-invalid:
-    cwist_free(decoded);
-    return false;
+    /* Subsequent passes decode nested percent-encoding leniently until stable
+     * (so legitimate decoded literals such as "100% off" are not rejected). */
+    for (int pass = 1; pass < WAF_MAX_URL_DECODE_PASSES; ++pass) {
+        if (!memchr(cur, '%', cur_len) && !(plus_is_space && memchr(cur, '+', cur_len))) break;
+        char *next = (char *)cwist_alloc(cur_len + 1);
+        if (!next) {
+            cwist_free(cur);
+            return false;
+        }
+        size_t out = 0;
+        bool changed = false;
+        for (size_t i = 0; i < cur_len;) {
+            if (cur[i] == '%' && i + 2 < cur_len) {
+                int hi = waf_hex((unsigned char)cur[i + 1]);
+                int lo = waf_hex((unsigned char)cur[i + 2]);
+                if (hi >= 0 && lo >= 0) {
+                    next[out++] = (char)((hi << 4) | lo);
+                    i += 3;
+                    changed = true;
+                    continue;
+                }
+            }
+            if (plus_is_space && cur[i] == '+') {
+                next[out++] = ' ';
+                changed = true;
+            } else {
+                next[out++] = cur[i];
+            }
+            i++;
+        }
+        if (!changed) {
+            cwist_free(next);
+            break;
+        }
+        cwist_free(cur);
+        cur = next;
+        cur_len = out;
+        if (!waf_text_safe(cur, cur_len)) {
+            cwist_free(cur);
+            return false;
+        }
+    }
+    cwist_free(cur);
+    return true;
 }
 
-/** @brief Screen a lenient URL-decoded view of a text body without rejecting literal '%'. */
+/** @brief Screen a lenient URL-decoded view (up to 3 passes) without rejecting literal '%'. */
 static bool waf_url_lenient_safe(const char *data, size_t len, bool plus_is_space) {
-    if (!data || (!memchr(data, '%', len) && !(plus_is_space && memchr(data, '+', len))))
-        return true;
-    char *decoded = (char *)cwist_alloc(len + 1);
-    if (!decoded) return false;
-    size_t out = 0;
-    for (size_t i = 0; i < len;) {
-        if (data[i] == '%' && i + 2 < len) {
-            int hi = waf_hex((unsigned char)data[i + 1]);
-            int lo = waf_hex((unsigned char)data[i + 2]);
-            if (hi >= 0 && lo >= 0) {
-                decoded[out++] = (char)((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
+    if (!data) return true;
+    const char *cur = data;
+    size_t cur_len = len;
+    char *owned = NULL;
+    bool safe = true;
+
+    for (int pass = 0; pass < WAF_MAX_URL_DECODE_PASSES; ++pass) {
+        if (!memchr(cur, '%', cur_len) && !(plus_is_space && memchr(cur, '+', cur_len))) break;
+        char *next = (char *)cwist_alloc(cur_len + 1);
+        if (!next) {
+            safe = false;
+            break;
         }
-        decoded[out++] = plus_is_space && data[i] == '+' ? ' ' : data[i];
-        i++;
+        size_t out = 0;
+        bool changed = false;
+        for (size_t i = 0; i < cur_len;) {
+            if (cur[i] == '%' && i + 2 < cur_len) {
+                int hi = waf_hex((unsigned char)cur[i + 1]);
+                int lo = waf_hex((unsigned char)cur[i + 2]);
+                if (hi >= 0 && lo >= 0) {
+                    next[out++] = (char)((hi << 4) | lo);
+                    i += 3;
+                    changed = true;
+                    continue;
+                }
+            }
+            if (plus_is_space && cur[i] == '+') {
+                next[out++] = ' ';
+                changed = true;
+            } else {
+                next[out++] = cur[i];
+            }
+            i++;
+        }
+        if (!changed) {
+            cwist_free(next);
+            break;
+        }
+        cwist_free(owned);
+        owned = next;
+        cur = owned;
+        cur_len = out;
+        if (!waf_text_safe(cur, cur_len)) {
+            safe = false;
+            break;
+        }
     }
-    bool safe = waf_text_safe(decoded, out);
-    cwist_free(decoded);
+    cwist_free(owned);
     return safe;
 }
 
 static bool waf_header_value_inspected(const char *name) {
     return name && (strcasecmp(name, "User-Agent") == 0 || strcasecmp(name, "Referer") == 0 ||
-                    strcasecmp(name, "X-Forwarded-For") == 0);
+                    strcasecmp(name, "X-Forwarded-For") == 0 || strcasecmp(name, "Cookie") == 0 ||
+                    strcasecmp(name, "Origin") == 0 || strcasecmp(name, "Host") == 0 ||
+                    strcasecmp(name, "X-Original-URL") == 0 ||
+                    strcasecmp(name, "X-Rewrite-URL") == 0);
+}
+
+static bool waf_header_plus_is_space(const char *name) {
+    return name && (strcasecmp(name, "Referer") == 0 || strcasecmp(name, "Cookie") == 0 ||
+                    strcasecmp(name, "X-Original-URL") == 0 ||
+                    strcasecmp(name, "X-Rewrite-URL") == 0);
 }
 
 static bool waf_headers_safe(const cwist_http_header_node *header) {
     for (; header; header = header->next) {
         if (header->key && !cwist_waf_is_safe(header->key->data, header->key->size)) return false;
-        if (header->key && header->value && waf_header_value_inspected(header->key->data) &&
-            !cwist_waf_is_safe(header->value->data, header->value->size)) {
-            return false;
+        if (header->key && header->value && waf_header_value_inspected(header->key->data)) {
+            if (!cwist_waf_is_safe(header->value->data, header->value->size) ||
+                !waf_url_lenient_safe(header->value->data, header->value->size,
+                                      waf_header_plus_is_space(header->key->data))) {
+                return false;
+            }
         }
     }
     return true;
@@ -669,14 +761,36 @@ static bool waf_body_safe(const cwist_http_request *req) {
  * @param req Request to screen; NULL is treated as safe for its fields.
  * @param res Response to fill when the request is rejected.
  * @param next Next handler in the chain, invoked when the request passes. */
+static void waf_audit_log_path(const char *path, size_t len) {
+    fputs("[CWIST][WAF][AUDIT] suspicious request flagged on ", stderr);
+    if (!path) {
+        fputs("-\n", stderr);
+        return;
+    }
+    size_t limit = len > WAF_AUDIT_PATH_MAX ? WAF_AUDIT_PATH_MAX : len;
+    for (size_t i = 0; i < limit; ++i) {
+        unsigned char c = (unsigned char)path[i];
+        if (c < 0x20U || c == 0x7fU) {
+            fprintf(stderr, "\\x%02x", c);
+        } else {
+            fputc(c, stderr);
+        }
+    }
+    if (len > limit) fputs("...", stderr);
+    fputc('\n', stderr);
+}
+
 static void waf_handler(cwist_http_request *req, cwist_http_response *res,
                         cwist_handler_func next) {
     bool safe = req && waf_url_safe(req->path, false) && waf_url_safe(req->query, true) &&
                 waf_body_safe(req) && waf_headers_safe(req->headers);
     if (!safe) {
         if (atomic_load_explicit(&waf_audit_mode, memory_order_acquire)) {
-            const char *path = (req && req->path && req->path->data) ? req->path->data : "-";
-            fprintf(stderr, "[CWIST][WAF][AUDIT] suspicious request flagged on %s\n", path);
+            if (req && req->path && req->path->data) {
+                waf_audit_log_path(req->path->data, req->path->size);
+            } else {
+                waf_audit_log_path(NULL, 0);
+            }
             if (res) {
                 cwist_error_t err = cwist_http_header_add(&res->headers, "X-WAF-Audit", "flagged");
                 cwist_error_dispose(&err);

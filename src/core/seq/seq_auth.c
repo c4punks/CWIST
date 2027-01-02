@@ -181,6 +181,12 @@ static bool auth_tag(const cwist_seq_auth_context_t *ctx, const uint8_t *header_
     SEQ_AUTH_CLEANSE(inner, sizeof(inner));
     return true;
 #else
+    /* NOTE (#2095): The v2 wire format has no direction byte or monotonic
+     * epoch/sequence counter, and callers/tests share a single context across
+     * wrap() and unwrap(). Changing the MAC input or header layout requires a
+     * v3 wire bump and separate send/receive APIs. Until then, callers that
+     * need reflection resistance must use distinct keys/contexts per direction
+     * and size replay_window to cover the session lifetime. */
     HMAC_CTX *h = HMAC_CTX_new();
     unsigned int tag_len = 0;
     bool ok = h && HMAC_Init_ex(h, ctx->key, sizeof(ctx->key), EVP_sha256(), NULL) == 1 &&
@@ -372,6 +378,7 @@ bool cwist_seq_auth_wrap(const cwist_seq_auth_context_t *ctx,
     memcpy(wire + CWIST_SEQ_HEADER_SIZE + CWIST_SEQ_AUTH_MESSAGE_ID_SIZE +
                CWIST_SEQ_AUTH_NONCE_SIZE,
            tag, CWIST_SEQ_AUTH_TAG_SIZE);
+    SEQ_AUTH_CLEANSE(tag, sizeof(tag));
     *out = wire;
     *out_len = CWIST_SEQ_AUTH_HEADER_SIZE + parsed.payload_len;
     return true;
@@ -406,12 +413,13 @@ bool cwist_seq_auth_unwrap(cwist_seq_auth_context_t *ctx, const uint8_t *data, s
     const uint8_t *nonce = message_id + CWIST_SEQ_AUTH_MESSAGE_ID_SIZE;
     const uint8_t *tag = nonce + CWIST_SEQ_AUTH_NONCE_SIZE;
     uint8_t expected[SEQ_AUTH_TAG_CAP];
-    if (!auth_tag(ctx, data,
-                  CWIST_SEQ_HEADER_SIZE + CWIST_SEQ_AUTH_MESSAGE_ID_SIZE +
-                      CWIST_SEQ_AUTH_NONCE_SIZE,
-                  parsed.payload, parsed.payload_len, expected) ||
-        SEQ_AUTH_MEMCMP(tag, expected, CWIST_SEQ_AUTH_TAG_SIZE) != 0)
-        return false;
+    bool tag_ok = auth_tag(ctx, data,
+                           CWIST_SEQ_HEADER_SIZE + CWIST_SEQ_AUTH_MESSAGE_ID_SIZE +
+                               CWIST_SEQ_AUTH_NONCE_SIZE,
+                           parsed.payload, parsed.payload_len, expected) &&
+                  SEQ_AUTH_MEMCMP(tag, expected, CWIST_SEQ_AUTH_TAG_SIZE) == 0;
+    SEQ_AUTH_CLEANSE(expected, sizeof(expected));
+    if (!tag_ok) return false;
     pthread_mutex_lock(&ctx->lock);
     bool replayed =
         cache_contains(ctx->nonces, ctx->nonce_count, CWIST_SEQ_AUTH_NONCE_SIZE, nonce) ||
