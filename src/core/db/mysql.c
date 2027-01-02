@@ -6,6 +6,7 @@
 #include <cwist/core/db/mysql.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
+#include <openssl/crypto.h>
 #include <ctype.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -432,11 +433,18 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
         if (!host_present) host[0] = '\0';
     }
 
+    unsigned int local_infile = 0;
+    if (mysql_options(mysql->conn, MYSQL_OPT_LOCAL_INFILE, &local_infile) != 0) goto invalid;
+
     if (ssl_mode != CWIST_MYSQL_SSL_UNSET) {
 #if defined(LIBMARIADB) || defined(MARIADB_BASE_VERSION)
         cwist_mysql_bool_t enforce = (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) ? 1 : 0;
         if (mysql_options(mysql->conn, MYSQL_OPT_SSL_ENFORCE, &enforce) != 0) goto invalid;
-        if (ssl_mode == CWIST_MYSQL_SSL_DISABLED) {
+        if (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) {
+            cwist_mysql_bool_t verify = 1;
+            if (mysql_options(mysql->conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify) != 0)
+                goto invalid;
+        } else if (ssl_mode == CWIST_MYSQL_SSL_DISABLED) {
             cwist_mysql_bool_t verify = 0;
             (void)mysql_options(mysql->conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify);
         }
@@ -474,11 +482,13 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
         goto invalid;
     }
 
+    OPENSSL_cleanse(password, sizeof(password));
     mysql_set_last_error(mysql, NULL);
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(mysql);
     return mysql;
 
 invalid:
+    OPENSSL_cleanse(password, sizeof(password));
     mysql_close(mysql->conn);
     cwist_free(mysql);
     return NULL;
@@ -824,6 +834,7 @@ fail:
     cwist_free(pool->leased);
     cwist_free(pool->idle_slots);
     cwist_free(pool->conns);
+    if (pool->conninfo) OPENSSL_cleanse(pool->conninfo, strlen(pool->conninfo));
     cwist_free(pool->conninfo);
     cwist_free(pool);
     return NULL;
@@ -846,6 +857,7 @@ void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool) {
     cwist_free(pool->leased);
     cwist_free(pool->idle_slots);
     cwist_free(pool->conns);
+    if (pool->conninfo) OPENSSL_cleanse(pool->conninfo, strlen(pool->conninfo));
     cwist_free(pool->conninfo);
     cwist_free(pool);
 }

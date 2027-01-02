@@ -202,7 +202,7 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
 
     unsigned char dek_plain[CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN + 16];
     int dek_plain_len = aes256_decrypt(wrap_key, kek_iv, blob + off, enc_dek_len, dek_plain);
-    if (dek_plain_len < (int)(CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN)) {
+    if (dek_plain_len != (int)(CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN)) {
         OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
         return NULL;
     }
@@ -210,6 +210,11 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
 
     const unsigned char *dek_iv = dek_plain;
     const unsigned char *dek = dek_plain + CWIST_DB_CRYPT_IV_LEN;
+    const unsigned char *hdr_dek_iv = blob + off;
+    if (CRYPTO_memcmp(hdr_dek_iv, dek_iv, CWIST_DB_CRYPT_IV_LEN) != 0) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
 
     off += CWIST_DB_CRYPT_IV_LEN;
 

@@ -107,12 +107,21 @@ static const char *csrf_session_cookie_value(const cwist_http_request *req,
     const char *val = NULL;
     bool selected_host = false;
     if (req && req->app && req->app->use_ssl && strncasecmp(session_name, "__Host-", 7) != 0) {
-        char host_name[128];
-        int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
-        if (n > 0 && (size_t)n < sizeof(host_name)) {
-            val = cwist_cookie_get(cookies, host_name);
-            if (val) selected_host = true;
+        size_t s_len = strlen(session_name);
+        if (s_len > SIZE_MAX - 8) {
+            cwist_free(name_copy);
+            return NULL;
         }
+        char *host_name = (char *)cwist_alloc(7 + s_len + 1);
+        if (!host_name) {
+            cwist_free(name_copy);
+            return NULL;
+        }
+        memcpy(host_name, "__Host-", 7);
+        memcpy(host_name + 7, session_name, s_len + 1);
+        val = cwist_cookie_get(cookies, host_name);
+        if (val) selected_host = true;
+        cwist_free(host_name);
     }
     if (!selected_host) {
         val = cwist_cookie_get(cookies, session_name);
