@@ -102,6 +102,13 @@ test('arguments are checked', () => {
   assert.throws(() => jwt.sign({}, SECRET), /expiresIn/);
   assert.throws(() => jwt.sign({}, SECRET, { expiresIn: 0 }), /expiresIn/);
   assert.throws(() => jwt.sign([], SECRET, options), /must be an object/);
+  for (const expiresIn of [60, null]) {
+    assert.throws(() => jwt.sign({ exp: now() + 9 }, SECRET, { expiresIn }), /not both/);
+  }
+  for (const bad of ['1', null, NaN, new Date()]) {
+    assert.throws(() => jwt.sign({ exp: bad }, SECRET), /exp in the payload/);
+    assert.throws(() => jwt.sign({ nbf: bad }, SECRET, options), /nbf in the payload/);
+  }
   assert.throws(() => jwt.sign({}, '', options), /key must be/);
   assert.throws(() => jwt.sign({}, 'a\0b', options), /NUL/);
   assert.throws(() => jwt.sign({}, SECRET, { ...options, algorithm: 'none' }), /algorithm/);

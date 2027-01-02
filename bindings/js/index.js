@@ -191,8 +191,8 @@ class Response {
   }
 
   /** Deletes a cookie. `path` and `domain` must be those it was set with. */
-  clearCookie(name, { path, domain, httpOnly, secure, sameSite } = {}) {
-    const options = { path, domain, httpOnly, secure, sameSite };
+  clearCookie(name, { path, domain, httpOnly, secure, sameSite, partitioned } = {}) {
+    const options = { path, domain, httpOnly, secure, sameSite, partitioned };
     return this.append('Set-Cookie', formatCookie(name, null, options));
   }
 

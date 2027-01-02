@@ -15,14 +15,16 @@ function request(cookie) {
     http.get({ port, headers, agent: false, timeout: 5000 }, (res) => {
       let body = '';
       res.setEncoding('utf8').on('data', (c) => (body += c));
-      res.on('end', () => resolve({ set: res.headers['set-cookie'] ?? [], body }));
+      res.on('end', () => resolve({ status: res.statusCode, set: res.headers['set-cookie'] ?? [], body }));
     }).on('error', reject).on('timeout', function () { this.destroy(new Error('timeout')); });
   });
 }
 
 async function setCookies(fn) {
   action = fn;
-  return (await request()).set;
+  const { status, set } = await request();
+  assert.equal(status, 200); // An assertion that fails in the handler gives 500.
+  return set;
 }
 
 before(async () => {
@@ -69,8 +71,14 @@ test('clearCookie', async () => {
   const set = await setCookies((res) => {
     res.clearCookie('a');
     res.clearCookie('__Host-id', { secure: true, httpOnly: true });
+    res.clearCookie('part', { secure: true, sameSite: 'None', partitioned: true });
+    assert.throws(() => res.clearCookie('part', { partitioned: true }), /invalid name or options/);
   });
-  assert.deepEqual(set, ['a=; Max-Age=0; Path=/', '__Host-id=; Max-Age=0; Path=/; HttpOnly; Secure']);
+  assert.deepEqual(set, [
+    'a=; Max-Age=0; Path=/',
+    '__Host-id=; Max-Age=0; Path=/; HttpOnly; Secure',
+    'part=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=None; Partitioned',
+  ]);
 });
 
 test('invalid cookies throw and add no header', async () => {
