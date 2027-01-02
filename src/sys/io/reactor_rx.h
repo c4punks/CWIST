@@ -122,6 +122,54 @@ void cwist_reactor_rx_pbuf_return(cwist_reactor_t *reactor, uint16_t bid);
  * new group was registered. */
 bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor);
 
+/* --- Bounded multishot receive (IORING_RECV_MULTISHOT + sqe->optlen, #1955 Step 2) ---
+ * Linux 6.17+ supports bounding multishot IORING_OP_RECV with a cumulative byte
+ * cap in sqe->optlen; once delivered bytes reach or exceed the cap the kernel
+ * terminates the multishot op by clearing IORING_CQE_F_MORE.  Opt-in via
+ * CWIST_RX_MULTISHOT=1, optional cap via CWIST_RX_MULTISHOT_LIMIT (default
+ * 1 MiB, clamped to [4096, 16*1024*1024]). */
+#define CWIST_RX_MULTISHOT_LIMIT_DEFAULT (1024u * 1024u)
+#define CWIST_RX_MULTISHOT_LIMIT_MIN     4096u
+#define CWIST_RX_MULTISHOT_LIMIT_MAX     (16u * 1024u * 1024u)
+
+/* Completion handler with explicit IORING_CQE_F_MORE status.  While has_more
+ * is true the multishot SQE remains active and may emit additional CQEs for
+ * @p conn, so the caller MUST keep @p conn alive until a completion arrives
+ * with has_more=false.  When has_buf is true, the caller must return @p bid
+ * via cwist_reactor_rx_pbuf_return(reactor, bid) before returning. */
+typedef void (*cwist_rx_pbuf_multishot_cb_t)(void *conn, int res, char *buf, uint16_t bid,
+                                             bool has_buf, bool has_more);
+
+void cwist_reactor_set_rx_pbuf_multishot_cb(cwist_reactor_t *reactor,
+                                            cwist_rx_pbuf_multishot_cb_t cb);
+
+/* True iff bounded multishot pbuf RECV is compiled in, CWIST_RX_MULTISHOT=1,
+ * the reactor has an active pbuf ring, and the kernel has not disabled it via
+ * runtime -EINVAL/-EOPNOTSUPP fallback. */
+bool cwist_reactor_rx_pbuf_multishot_supported(const cwist_reactor_t *reactor);
+
+/* Effective sqe->optlen byte cap (CWIST_RX_MULTISHOT_LIMIT clamped to
+ * [4096, 16*1024*1024], default 1 MiB). */
+uint32_t cwist_reactor_rx_pbuf_multishot_limit(void);
+
+/* Disable bounded multishot on @p reactor (called after kernel -EINVAL or
+ * -EOPNOTSUPP so subsequent arms use Step 1 one-shot pbuf RECV). */
+void cwist_reactor_rx_pbuf_multishot_disable(cwist_reactor_t *reactor);
+
+/* Arm one bounded multishot IORING_OP_RECV with IOSQE_BUFFER_SELECT and
+ * sqe->optlen set to cwist_reactor_rx_pbuf_multishot_limit().  Returns false
+ * when unsupported or on submission failure (caller falls back to Step 1
+ * cwist_reactor_recv_pbuf_arm). */
+bool cwist_reactor_recv_pbuf_multishot_arm(cwist_reactor_t *reactor, int fd, void *conn,
+                                           uint64_t *armed_ns);
+
+/* Cancel an armed RX SQE on @p fd.  Returns true if the SQE was NOT dropped
+ * locally from the deferred queue (i.e., an in-kernel cancel was attempted or
+ * the SQE may still produce a terminal CQE with has_more=false).  Returns
+ * false if a pending unsubmitted RX SQE was dropped locally before reaching
+ * the kernel, so no further CQE will arrive for it. */
+bool cwist_reactor_rx_cancel(cwist_reactor_t *reactor, int fd);
+
 /* Arm one IORING_OP_RECV on the reactor ring.  The SQE references
  * [buf, buf+len) and must stay valid until the completion arrives, so the
  * caller must not move or consume that buffer while the SQE is in flight.
@@ -211,6 +259,39 @@ static inline void cwist_reactor_rx_pbuf_return(cwist_reactor_t *reactor, uint16
 }
 static inline bool cwist_reactor_rx_pbuf_grow(cwist_reactor_t *reactor) {
     (void)reactor;
+    return false;
+}
+#define CWIST_RX_MULTISHOT_LIMIT_DEFAULT (1024u * 1024u)
+#define CWIST_RX_MULTISHOT_LIMIT_MIN     4096u
+#define CWIST_RX_MULTISHOT_LIMIT_MAX     (16u * 1024u * 1024u)
+typedef void (*cwist_rx_pbuf_multishot_cb_t)(void *conn, int res, char *buf, uint16_t bid,
+                                             bool has_buf, bool has_more);
+static inline void cwist_reactor_set_rx_pbuf_multishot_cb(cwist_reactor_t *reactor,
+                                                          cwist_rx_pbuf_multishot_cb_t cb) {
+    (void)reactor;
+    (void)cb;
+}
+static inline bool cwist_reactor_rx_pbuf_multishot_supported(const cwist_reactor_t *reactor) {
+    (void)reactor;
+    return false;
+}
+static inline uint32_t cwist_reactor_rx_pbuf_multishot_limit(void) {
+    return CWIST_RX_MULTISHOT_LIMIT_DEFAULT;
+}
+static inline void cwist_reactor_rx_pbuf_multishot_disable(cwist_reactor_t *reactor) {
+    (void)reactor;
+}
+static inline bool cwist_reactor_recv_pbuf_multishot_arm(cwist_reactor_t *reactor, int fd,
+                                                         void *conn, uint64_t *armed_ns) {
+    (void)reactor;
+    (void)fd;
+    (void)conn;
+    (void)armed_ns;
+    return false;
+}
+static inline bool cwist_reactor_rx_cancel(cwist_reactor_t *reactor, int fd) {
+    (void)reactor;
+    (void)fd;
     return false;
 }
 static inline bool cwist_reactor_recv_arm(cwist_reactor_t *reactor, int fd, void *buf, unsigned len,
