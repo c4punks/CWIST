@@ -655,6 +655,9 @@ int cwist_nuke_deserialize(unsigned char *data, sqlite3_int64 data_len) {
         sqlite3_free(data);
         return -1;
     }
+    /* Harden the scratch handle before exposing it to an untrusted image. */
+    sqlite3_db_config(scratch, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);
+    sqlite3_db_config(scratch, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);
     /* An image serialized from a WAL-mode database (what cwist_nuke_serialize()
      * returns) has file format versions 2 in header bytes 18 and 19. An
      * in-memory database cannot use WAL, so reading such an image fails with
@@ -666,7 +669,7 @@ int cwist_nuke_deserialize(unsigned char *data, sqlite3_int64 data_len) {
     }
     int rc = sqlite3_deserialize(scratch, "main", data, data_len, data_len,
                                  SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_RESIZEABLE);
-    if (rc != SQLITE_OK) {
+    if (rc != SQLITE_OK || !nuke_integrity_ok(scratch)) {
         sqlite3_close_v2(scratch);
         return -1;
     }

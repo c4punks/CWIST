@@ -33,6 +33,74 @@
 #ifndef CWIST_GRAPHQL_MAX_VALUE_NODES
 #define CWIST_GRAPHQL_MAX_VALUE_NODES 1024U
 #endif
+#ifndef CWIST_GRAPHQL_MAX_JSON_DUP_DEPTH
+#define CWIST_GRAPHQL_MAX_JSON_DUP_DEPTH 32U
+#endif
+#ifndef CWIST_GRAPHQL_MAX_JSON_DUP_NODES
+#define CWIST_GRAPHQL_MAX_JSON_DUP_NODES 16384U
+#endif
+
+static int gql_cmp_key(const void *a, const void *b) {
+    const char *sa = *(const char *const *)a;
+    const char *sb = *(const char *const *)b;
+    return strcmp(sa, sb);
+}
+
+static bool gql_has_dup_keys_walk(const cJSON *node, unsigned int depth, size_t *nodes) {
+    if (!node) return false;
+    if (depth > CWIST_GRAPHQL_MAX_JSON_DUP_DEPTH) return true;
+    if (*nodes >= CWIST_GRAPHQL_MAX_JSON_DUP_NODES) return true;
+    (*nodes)++;
+
+    if (cJSON_IsObject(node)) {
+        size_t count = 0;
+        size_t remaining = CWIST_GRAPHQL_MAX_JSON_DUP_NODES - *nodes;
+        for (const cJSON *child = node->child; child; child = child->next) {
+            if (!child->string) return true;
+            if (count >= remaining) return true;
+            count++;
+        }
+        if (count > 1) {
+            if (count <= 32) {
+                for (const cJSON *a = node->child; a; a = a->next) {
+                    for (const cJSON *b = a->next; b; b = b->next) {
+                        if (strcmp(a->string, b->string) == 0) return true;
+                    }
+                }
+            } else {
+                const char **keys = (const char **)cwist_alloc_array(count, sizeof(*keys));
+                if (!keys) return true; /* fail closed on OOM */
+                size_t idx = 0;
+                for (const cJSON *child = node->child; child; child = child->next) {
+                    keys[idx++] = child->string;
+                }
+                qsort(keys, count, sizeof(*keys), gql_cmp_key);
+                bool dup = false;
+                for (size_t i = 1; i < count; i++) {
+                    if (strcmp(keys[i - 1], keys[i]) == 0) {
+                        dup = true;
+                        break;
+                    }
+                }
+                cwist_free(keys);
+                if (dup) return true;
+            }
+        }
+        for (const cJSON *child = node->child; child; child = child->next) {
+            if (gql_has_dup_keys_walk(child, depth + 1, nodes)) return true;
+        }
+    } else if (cJSON_IsArray(node)) {
+        for (const cJSON *child = node->child; child; child = child->next) {
+            if (gql_has_dup_keys_walk(child, depth + 1, nodes)) return true;
+        }
+    }
+    return false;
+}
+
+bool cwist_graphql_internal_has_duplicate_keys(const cJSON *node) {
+    size_t nodes = 0;
+    return gql_has_dup_keys_walk(node, 0, &nodes);
+}
 
 static bool gql_check_json_budget(const cJSON *node, unsigned int depth, size_t *count,
                                   size_t max_nodes) {
@@ -1225,11 +1293,15 @@ cwist_error_t cwist_graphql_execute(cwist_graphql_schema_t *schema, const char *
     if (cwist_json_has_nul_escape(request_json)) return gql_error(-1);
 
     cJSON *request = cJSON_ParseWithOpts(request_json, NULL, true);
+    if (!request || cwist_graphql_internal_has_duplicate_keys(request)) {
+        cJSON_Delete(request);
+        return gql_error(-1);
+    }
     cJSON *root = cJSON_CreateObject();
     cJSON *data = cJSON_CreateObject();
     cJSON *errors = cJSON_CreateArray();
 
-    if (!request || !root || !data || !errors) {
+    if (!root || !data || !errors) {
         cJSON_Delete(request);
         cJSON_Delete(root);
         cJSON_Delete(data);

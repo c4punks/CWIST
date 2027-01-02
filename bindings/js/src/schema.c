@@ -4,6 +4,8 @@
  */
 #include "util.h"
 
+static const napi_type_tag TAG_SCHEMA = {0xd105fe07fbd074daULL, 0x1d1c82b13e6dc91bULL};
+
 typedef struct js_schema {
     cwist_schema_t schema;
     uint32_t count;
@@ -69,7 +71,7 @@ static napi_value create_schema(napi_env env, napi_callback_info info) {
             return throw_error(env, "cwist: cannot read the schema");
         }
     }
-    if (napi_create_external(env, s, schema_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, schema_finalize, &TAG_SCHEMA, &handle) != napi_ok) {
         schema_free(s);
         return throw_error(env, "cwist: cannot create a handle");
     }
@@ -80,7 +82,7 @@ static napi_value create_schema(napi_env env, napi_callback_info info) {
 static napi_value check_schema(napi_env env, napi_callback_info info) {
     napi_value argv[2], out;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_schema *s = get_external(env, argv[0]);
+    js_schema *s = get_handle(env, argv[0], &TAG_SCHEMA);
     char *json = s ? get_text(env, argv[1]) : NULL;
     if (!json) return NULL;
     cwist_zod_result_t result = cwist_zod_parse(json, &s->schema, NULL);
@@ -101,7 +103,7 @@ static napi_value check_schema(napi_env env, napi_callback_info info) {
 static napi_value heal_json(napi_env env, napi_callback_info info) {
     napi_value argv[2], out, json, changed, log;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_schema *s = get_external(env, argv[0]);
+    js_schema *s = get_handle(env, argv[0], &TAG_SCHEMA);
     char *text = s ? get_text(env, argv[1]) : NULL;
     if (!text) return NULL;
     const cwist_heal_config_t config = {.schema = &s->schema};

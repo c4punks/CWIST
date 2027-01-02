@@ -286,6 +286,9 @@ static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_respo
     if (ws_header_count(req->headers, "Sec-WebSocket-Key") > 1 ||
         ws_header_count(req->headers, "Sec-WebSocket-Version") > 1)
         return false;
+    if (ws_header_count(req->headers, "Origin") > 1 ||
+        ws_header_count(req->headers, "Host") > 1)
+        return ws_reject(res, CWIST_HTTP_BAD_REQUEST, "Duplicate Origin or Host Header");
     char *key = cwist_http_header_get(req->headers, "Sec-WebSocket-Key");
 
     if (!key) return false;

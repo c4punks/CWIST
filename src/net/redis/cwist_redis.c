@@ -1120,6 +1120,9 @@ static bool redis_peer_is_loopback(const cwist_redis_t *r) {
     return redis_sockaddr_is_loopback(&peer, peer_len);
 }
 
+static int redis_frame_size(size_t argc, const void *const *argv, const size_t *argv_lens,
+                            size_t *out);
+
 cwist_error_t cwist_redis_auth(cwist_redis_t *r, const char *username, const char *password) {
     if (!r || !password) return redis_fail(-EINVAL);
     const char *allow_insecure = getenv("CWIST_REDIS_ALLOW_INSECURE_AUTH");
@@ -1128,17 +1131,40 @@ cwist_error_t cwist_redis_auth(cwist_redis_t *r, const char *username, const cha
         err.error.err_i16 = -EPERM;
         return err;
     }
-    cwist_redis_reply_t *reply = NULL;
-    cwist_error_t err;
+    const void *args[3];
+    size_t lengths[3];
+    size_t argc = 0;
     if (username) {
-        const void *args[3] = {"AUTH", username, password};
-        size_t lengths[3] = {4, strlen(username), strlen(password)};
-        err = cwist_redis_command_argv_reply(r, 3, args, lengths, &reply);
+        args[0] = "AUTH";
+        args[1] = username;
+        args[2] = password;
+        lengths[0] = 4;
+        lengths[1] = strlen(username);
+        lengths[2] = strlen(password);
+        argc = 3;
     } else {
-        const void *args[2] = {"AUTH", password};
-        size_t lengths[2] = {4, strlen(password)};
-        err = cwist_redis_command_argv_reply(r, 2, args, lengths, &reply);
+        args[0] = "AUTH";
+        args[1] = password;
+        lengths[0] = 4;
+        lengths[1] = strlen(password);
+        argc = 2;
     }
+    size_t frame_len = 0;
+    int rc = redis_frame_size(argc, args, lengths, &frame_len);
+    if (rc != 0) return redis_fail((int16_t)rc);
+    char *frame = cwist_alloc(frame_len + 1);
+    if (!frame) return redis_fail(-ENOMEM);
+    rc = redis_frame_fill(frame, frame_len + 1, argc, args, lengths);
+    if (rc != 0) {
+        OPENSSL_cleanse(frame, frame_len + 1);
+        cwist_free(frame);
+        return redis_fail((int16_t)rc);
+    }
+    cwist_redis_reply_t *reply = NULL;
+    cwist_error_t err = redis_command_frame_tree(r, frame, frame_len, &reply);
+    OPENSSL_cleanse(frame, frame_len + 1);
+    cwist_free(frame);
+    if (cwist_error_is_ok(&err) && reply && reply->type == '-') err = redis_fail(-EPROTO);
     cwist_redis_reply_free(reply);
     return err;
 }
@@ -1723,7 +1749,7 @@ fail:
 
 /** Destroy a pool, closing every connection it owns. Safe to call with NULL. */
 void cwist_redis_pool_destroy(cwist_redis_pool_t *pool) {
-    if (!pool) return;
+    if (!pool || pool->owner_pid != getpid()) return;
     pthread_mutex_lock(&pool->mtx);
     pool->destroying = true;
     pthread_cond_broadcast(&pool->cond);
@@ -1854,7 +1880,7 @@ static cwist_redis_t *redis_pool_acquire(cwist_redis_pool_t *pool) {
 /** Return a connection to the pool and signal a waiting acquirer (one
  * condition waiter plus, when present, the timed waiters' wake pipe). */
 static void redis_pool_release(cwist_redis_pool_t *pool, cwist_redis_t *r) {
-    if (!pool || !r) return;
+    if (!pool || !r || pool->owner_pid != getpid()) return;
     pthread_mutex_lock(&pool->mtx);
     for (size_t i = 0; i < pool->max_conns; i++) {
         if (pool->conns[i] == r) {

@@ -4,6 +4,11 @@
  */
 #include "util.h"
 
+static const napi_type_tag TAG_DB = {0x81b4c6157cf82e4eULL, 0xcf3cc3f92a965f33ULL};
+static const napi_type_tag TAG_DB_POOL = {0x88eac760c6b3b5b6ULL, 0x0c8d0525c0db85acULL};
+static const napi_type_tag TAG_PG = {0x50cbc36c1b0b25cdULL, 0x3de6e96e9f743501ULL};
+static const napi_type_tag TAG_MYSQL = {0x76582399988be23fULL, 0x9fa3a5a8173969e8ULL};
+
 #include <limits.h>
 #include <stdint.h>
 
@@ -207,7 +212,7 @@ static void db_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_db *require_open_db(napi_env env, napi_value value) {
-    js_db *h = get_external(env, value);
+    js_db *h = get_handle(env, value, &TAG_DB);
     if (!h) return NULL;
     if (h->closed || !h->db || !h->db->conn) {
         throw_error(env, "cwist: database handle is closed");
@@ -217,7 +222,7 @@ static js_db *require_open_db(napi_env env, napi_value value) {
 }
 
 static js_db_pool *require_open_pool(napi_env env, napi_value value) {
-    js_db_pool *p = get_external(env, value);
+    js_db_pool *p = get_handle(env, value, &TAG_DB_POOL);
     if (!p) return NULL;
     if (p->closing || !p->pool) {
         throw_error(env, "cwist: database pool is closed");
@@ -226,9 +231,14 @@ static js_db_pool *require_open_pool(napi_env env, napi_value value) {
     return p;
 }
 
+cwist_db_pool_t *unwrap_db_pool(napi_env env, napi_value value) {
+    js_db_pool *p = get_handle(env, value, &TAG_DB_POOL);
+    return p ? p->pool : NULL;
+}
+
 static napi_value wrap_db(napi_env env, js_db *h) {
     napi_value handle = NULL;
-    if (napi_create_external(env, h, db_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, h, db_finalize, &TAG_DB, &handle) != napi_ok) {
         db_release_native(h);
         free(h);
         return throw_error(env, "cwist: cannot create database handle");
@@ -266,7 +276,7 @@ static napi_value db_open(napi_env env, napi_callback_info info) {
 static napi_value db_close(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_db *h = get_external(env, argv[0]);
+    js_db *h = get_handle(env, argv[0], &TAG_DB);
     if (!h) return NULL;
     db_release_native(h);
     return NULL;
@@ -371,7 +381,7 @@ static napi_value db_pool_create(napi_env env, napi_callback_info info) {
     }
     p->pool = raw;
     p->refs = 1;
-    if (napi_create_external(env, p, db_pool_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, p, db_pool_finalize, &TAG_DB_POOL, &handle) != napi_ok) {
         cwist_db_pool_destroy(raw);
         free(p);
         return throw_error(env, "cwist: cannot create pool handle");
@@ -379,15 +389,42 @@ static napi_value db_pool_create(napi_env env, napi_callback_info info) {
     return handle;
 }
 
-/* dbPoolDestroy(pool) */
+/* dbPoolDestroy(pool[, timeoutMs]) -> boolean */
 static napi_value db_pool_destroy(napi_env env, napi_callback_info info) {
-    napi_value argv[1];
-    if (!get_args(env, info, 1, argv)) return NULL;
-    js_db_pool *p = get_external(env, argv[0]);
+    napi_value argv[2], out = NULL;
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc < 1) {
+        return throw_error(env, "cwist: wrong number of arguments");
+    }
+    js_db_pool *p = get_handle(env, argv[0], &TAG_DB_POOL);
     if (!p) return NULL;
+    bool use_timeout = false;
+    int32_t timeout_ms = -1;
+    if (argc >= 2) {
+        napi_valuetype type = napi_undefined;
+        if (napi_typeof(env, argv[1], &type) != napi_ok) {
+            return throw_error(env, "cwist: cannot inspect timeout argument");
+        }
+        if (type != napi_undefined && type != napi_null) {
+            NAPI_OK(env, napi_get_value_int32(env, argv[1], &timeout_ms));
+            use_timeout = true;
+        }
+    }
+    bool destroyed = false;
     p->closing = true;
-    pool_maybe_destroy(p);
-    return NULL;
+    if (use_timeout) {
+        if (p->pool) {
+            destroyed = cwist_db_pool_destroy_timeout(p->pool, (int)timeout_ms);
+            if (destroyed) p->pool = NULL;
+        } else {
+            destroyed = true;
+        }
+    } else {
+        pool_maybe_destroy(p);
+        destroyed = (p->pool == NULL);
+    }
+    NAPI_OK(env, napi_get_boolean(env, destroyed, &out));
+    return out;
 }
 
 /* dbPoolAcquire(pool, timeoutMs) -> db handle or null on timeout/error */
@@ -421,7 +458,7 @@ static napi_value db_pool_acquire(napi_env env, napi_callback_info info) {
 static napi_value db_pool_release(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_db *h = get_external(env, argv[0]);
+    js_db *h = get_handle(env, argv[0], &TAG_DB);
     if (!h) return NULL;
     if (h->kind != DB_POOLED) {
         return throw_error(env, "cwist: handle was not acquired from a pool");
@@ -434,7 +471,7 @@ static napi_value db_pool_release(napi_env env, napi_callback_info info) {
 static napi_value db_pool_in_use(napi_env env, napi_callback_info info) {
     napi_value argv[1], out = NULL;
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_db_pool *p = get_external(env, argv[0]);
+    js_db_pool *p = get_handle(env, argv[0], &TAG_DB_POOL);
     if (!p) return NULL;
     size_t count = p->pool ? cwist_db_pool_in_use(p->pool) : 0;
     NAPI_OK(env, napi_create_double(env, (double)count, &out));
@@ -797,7 +834,7 @@ static void pg_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_pg *require_open_pg(napi_env env, napi_value value) {
-    js_pg *h = get_external(env, value);
+    js_pg *h = get_handle(env, value, &TAG_PG);
     if (!h) return NULL;
     if (h->closed || !h->conn) {
         throw_error(env, "cwist: PostgreSQL connection is closed");
@@ -821,7 +858,7 @@ static napi_value pg_connect(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist: out of memory");
     }
     h->conn = raw;
-    if (napi_create_external(env, h, pg_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, h, pg_finalize, &TAG_PG, &handle) != napi_ok) {
         pg_release_native(h);
         free(h);
         return throw_error(env, "cwist: cannot create PostgreSQL handle");
@@ -833,7 +870,7 @@ static napi_value pg_connect(napi_env env, napi_callback_info info) {
 static napi_value pg_disconnect(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_pg *h = get_external(env, argv[0]);
+    js_pg *h = get_handle(env, argv[0], &TAG_PG);
     if (!h) return NULL;
     pg_release_native(h);
     return NULL;
@@ -843,7 +880,7 @@ static napi_value pg_disconnect(napi_env env, napi_callback_info info) {
 static napi_value pg_is_connected(napi_env env, napi_callback_info info) {
     napi_value argv[1], out = NULL;
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_pg *h = get_external(env, argv[0]);
+    js_pg *h = get_handle(env, argv[0], &TAG_PG);
     if (!h) return NULL;
     bool ok = !h->closed && h->conn && cwist_pg_is_connected(h->conn);
     NAPI_OK(env, napi_get_boolean(env, ok, &out));
@@ -934,7 +971,7 @@ static napi_value pg_rollback(napi_env env, napi_callback_info info) {
 static napi_value pg_last_error(napi_env env, napi_callback_info info) {
     napi_value argv[1], out = NULL;
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_pg *h = get_external(env, argv[0]);
+    js_pg *h = get_handle(env, argv[0], &TAG_PG);
     if (!h) return NULL;
     const char *msg = (!h->closed && h->conn) ? cwist_pg_last_error(h->conn) : "";
     NAPI_OK(env, napi_create_string_utf8(env, msg ? msg : "", NAPI_AUTO_LENGTH, &out));
@@ -986,7 +1023,7 @@ static void mysql_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_mysql *require_open_mysql(napi_env env, napi_value value) {
-    js_mysql *h = get_external(env, value);
+    js_mysql *h = get_handle(env, value, &TAG_MYSQL);
     if (!h) return NULL;
     if (h->closed || !h->conn) {
         throw_error(env, "cwist: MySQL connection is closed");
@@ -1010,7 +1047,7 @@ static napi_value mysql_connect(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist: out of memory");
     }
     h->conn = raw;
-    if (napi_create_external(env, h, mysql_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, h, mysql_finalize, &TAG_MYSQL, &handle) != napi_ok) {
         mysql_release_native(h);
         free(h);
         return throw_error(env, "cwist: cannot create MySQL handle");
@@ -1022,7 +1059,7 @@ static napi_value mysql_connect(napi_env env, napi_callback_info info) {
 static napi_value mysql_disconnect(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_mysql *h = get_external(env, argv[0]);
+    js_mysql *h = get_handle(env, argv[0], &TAG_MYSQL);
     if (!h) return NULL;
     mysql_release_native(h);
     return NULL;
@@ -1032,7 +1069,7 @@ static napi_value mysql_disconnect(napi_env env, napi_callback_info info) {
 static napi_value mysql_is_connected(napi_env env, napi_callback_info info) {
     napi_value argv[1], out = NULL;
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_mysql *h = get_external(env, argv[0]);
+    js_mysql *h = get_handle(env, argv[0], &TAG_MYSQL);
     if (!h) return NULL;
     bool ok = !h->closed && h->conn && cwist_mysql_is_connected(h->conn);
     NAPI_OK(env, napi_get_boolean(env, ok, &out));
@@ -1126,7 +1163,7 @@ static napi_value mysql_rollback(napi_env env, napi_callback_info info) {
 static napi_value mysql_last_error(napi_env env, napi_callback_info info) {
     napi_value argv[1], out = NULL;
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_mysql *h = get_external(env, argv[0]);
+    js_mysql *h = get_handle(env, argv[0], &TAG_MYSQL);
     if (!h) return NULL;
     const char *msg = (!h->closed && h->conn) ? cwist_mysql_last_error(h->conn) : "";
     NAPI_OK(env, napi_create_string_utf8(env, msg ? msg : "", NAPI_AUTO_LENGTH, &out));

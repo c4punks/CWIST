@@ -31,7 +31,7 @@ typedef enum cwist_health_status {
 
 /** @brief Result of a single probe. */
 typedef struct cwist_health_probe {
-    const char *name;           /**< Probe name (e.g., "database"). NULL uses the registered name. */
+    const char *name;           /**< Probe name (e.g., "database"). NULL: the JSON shows the registered name. */
     cwist_health_status_t status;
     const char *message;        /**< Human-readable detail (optional). */
 } cwist_health_probe_t;

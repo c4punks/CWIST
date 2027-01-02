@@ -229,43 +229,79 @@ static int bind_key_compare(const void *a, const void *b) {
     return strcmp(*left, *right);
 }
 
-static bool bind_has_duplicate_keys(const cJSON *obj, cwist_bind_result_t *r) {
+#ifndef CWIST_BIND_MAX_JSON_DEPTH
+#define CWIST_BIND_MAX_JSON_DEPTH 64
+#endif
+
+static bool bind_has_duplicate_keys_depth(const cJSON *node, cwist_bind_result_t *r, size_t depth) {
+    if (!node) return false;
+    if (depth > CWIST_BIND_MAX_JSON_DEPTH) {
+        bind_add_error(r, "(root)", "JSON nesting depth exceeded");
+        return true;
+    }
+    if (cJSON_IsArray(node)) {
+        bool dup = false;
+        for (const cJSON *item = node->child; item != NULL; item = item->next) {
+            if ((cJSON_IsObject(item) || cJSON_IsArray(item)) &&
+                bind_has_duplicate_keys_depth(item, r, depth + 1)) {
+                dup = true;
+                if (r->error_count >= CWIST_BIND_MAX_ERRORS) break;
+            }
+        }
+        return dup;
+    }
+    if (!cJSON_IsObject(node)) return false;
+
     size_t count = 0;
-    for (const cJSON *item = obj->child; item != NULL; item = item->next) {
+    for (const cJSON *item = node->child; item != NULL; item = item->next) {
         if (!item->string) {
             bind_add_error(r, "(root)", "object member has null key");
             return true;
         }
         count++;
     }
-    if (count < 2) return false;
-    if (count > SIZE_MAX / sizeof(const char *)) {
-        bind_add_error(r, "(root)", "too many object members");
-        return true;
-    }
-    const char **keys = (const char **)cwist_alloc(count * sizeof(*keys));
-    if (!keys) {
-        bind_add_error(r, "(root)", "out of memory while checking duplicate keys");
-        return true;
-    }
-    size_t index = 0;
-    for (const cJSON *item = obj->child; item != NULL; item = item->next) {
-        keys[index++] = item->string;
-    }
-    qsort(keys, count, sizeof(*keys), bind_key_compare);
     bool dup = false;
-    for (size_t i = 1; i < count; i++) {
-        if (strcmp(keys[i - 1], keys[i]) == 0 &&
-            (i == 1 || strcmp(keys[i - 2], keys[i]) != 0)) {
-            char msg[CWIST_BIND_MSG_MAX];
-            snprintf(msg, sizeof(msg), "duplicate field '%s'", keys[i]);
-            bind_add_error(r, keys[i], msg);
-            dup = true;
-            if (r->error_count >= CWIST_BIND_MAX_ERRORS) break;
+    if (count >= 2) {
+        if (count > SIZE_MAX / sizeof(const char *)) {
+            bind_add_error(r, "(root)", "too many object members");
+            return true;
+        }
+        const char **keys = (const char **)cwist_alloc(count * sizeof(*keys));
+        if (!keys) {
+            bind_add_error(r, "(root)", "out of memory while checking duplicate keys");
+            return true;
+        }
+        size_t index = 0;
+        for (const cJSON *item = node->child; item != NULL; item = item->next) {
+            keys[index++] = item->string;
+        }
+        qsort(keys, count, sizeof(*keys), bind_key_compare);
+        for (size_t i = 1; i < count; i++) {
+            if (strcmp(keys[i - 1], keys[i]) == 0 &&
+                (i == 1 || strcmp(keys[i - 2], keys[i]) != 0)) {
+                char msg[CWIST_BIND_MSG_MAX];
+                snprintf(msg, sizeof(msg), "duplicate field '%s'", keys[i]);
+                bind_add_error(r, keys[i], msg);
+                dup = true;
+                if (r->error_count >= CWIST_BIND_MAX_ERRORS) break;
+            }
+        }
+        cwist_free(keys);
+    }
+    if (r->error_count < CWIST_BIND_MAX_ERRORS) {
+        for (const cJSON *item = node->child; item != NULL; item = item->next) {
+            if ((cJSON_IsObject(item) || cJSON_IsArray(item)) &&
+                bind_has_duplicate_keys_depth(item, r, depth + 1)) {
+                dup = true;
+                if (r->error_count >= CWIST_BIND_MAX_ERRORS) break;
+            }
         }
     }
-    cwist_free(keys);
     return dup;
+}
+
+static bool bind_has_duplicate_keys(const cJSON *obj, cwist_bind_result_t *r) {
+    return bind_has_duplicate_keys_depth(obj, r, 0);
 }
 
 /**
@@ -631,6 +667,11 @@ static bool write_value(const cwist_bind_field_t *f, const char *value, void *ou
                 *pp = cJSON_ParseWithOpts(value, NULL, true);
                 if (!*pp) {
                     bind_add_error(r, f->json_key, "invalid nested JSON");
+                    return false;
+                }
+                if (bind_has_duplicate_keys(*pp, r)) {
+                    cJSON_Delete(*pp);
+                    *pp = NULL;
                     return false;
                 }
             }

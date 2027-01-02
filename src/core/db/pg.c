@@ -6,9 +6,12 @@
 #include <cwist/core/db/pg.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
+#include <openssl/crypto.h>
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <errno.h>
 #include <poll.h>
 #include <pthread.h>
@@ -176,8 +179,98 @@ fail:
     return NULL;
 }
 
+static bool pg_addr_is_loopback(const char *addr) {
+    struct in_addr v4;
+    if (inet_pton(AF_INET, addr, &v4) == 1) {
+        return (ntohl(v4.s_addr) >> 24) == 127U;
+    }
+    struct in6_addr v6;
+    if (inet_pton(AF_INET6, addr, &v6) == 1) {
+        return IN6_IS_ADDR_LOOPBACK(&v6) != 0;
+    }
+    return false;
+}
+
+static bool pg_host_list_is_local(const char *list, bool allow_hostname) {
+    if (!list || list[0] == '\0') return true;
+    const char *p = list;
+    while (*p != '\0') {
+        const char *comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        if (len == 0 || len >= 256) return false;
+        char token[256];
+        memcpy(token, p, len);
+        token[len] = '\0';
+        bool local = false;
+        if (allow_hostname && (token[0] == '/' || token[0] == '@' ||
+                               strcasecmp(token, "localhost") == 0)) {
+            local = true;
+        } else if (pg_addr_is_loopback(token)) {
+            local = true;
+        }
+        if (!local) return false;
+        p = comma ? comma + 1 : p + len;
+    }
+    return true;
+}
+
+static bool pg_check_tls_policy(const char *conninfo) {
+    char *errmsg = NULL;
+    PQconninfoOption *opts = PQconninfoParse(conninfo, &errmsg);
+    if (!opts) {
+        if (errmsg) PQfreemem(errmsg);
+        return true;
+    }
+
+    const char *host = NULL;
+    const char *hostaddr = NULL;
+    const char *sslmode = NULL;
+    for (PQconninfoOption *o = opts; o->keyword != NULL; o++) {
+        if (strcmp(o->keyword, "host") == 0) {
+            host = o->val;
+        } else if (strcmp(o->keyword, "hostaddr") == 0) {
+            hostaddr = o->val;
+        } else if (strcmp(o->keyword, "sslmode") == 0) {
+            sslmode = o->val;
+        }
+    }
+
+    if (!host && !hostaddr) {
+        host = getenv("PGHOST");
+        hostaddr = getenv("PGHOSTADDR");
+    }
+    if (!sslmode || sslmode[0] == '\0') {
+        sslmode = getenv("PGSSLMODE");
+    }
+
+    bool is_local = (hostaddr && hostaddr[0] != '\0')
+                        ? pg_host_list_is_local(hostaddr, false)
+                        : pg_host_list_is_local(host, true);
+    bool ssl_unset = (!sslmode || sslmode[0] == '\0');
+    bool allowed = true;
+    if (!is_local && ssl_unset) {
+        const char *allow_env = getenv("CWIST_PG_ALLOW_INSECURE");
+        if (allow_env && strcmp(allow_env, "1") == 0) {
+            fprintf(stderr, "[cwist][pg] warning: non-local connection without explicit sslmode\n");
+        } else {
+            fprintf(stderr,
+                    "[cwist][pg] error: refusing non-local connection without explicit sslmode "
+                    "(set sslmode=require/verify-full or CWIST_PG_ALLOW_INSECURE=1)\n");
+            allowed = false;
+        }
+    } else if (!is_local && (strcasecmp(sslmode, "disable") == 0 ||
+                             strcasecmp(sslmode, "allow") == 0)) {
+        fprintf(stderr, "[cwist][pg] warning: non-local connection configured with sslmode=%s\n",
+                sslmode);
+    }
+
+    PQconninfoFree(opts);
+    return allowed;
+}
+
 cwist_pg_t *cwist_pg_connect(const char *conninfo) {
     if (!conninfo || conninfo[0] == '\0') return NULL;
+    if (!pg_check_tls_policy(conninfo)) return NULL;
 
     cwist_pg_t *pg = (cwist_pg_t *)cwist_alloc(sizeof(*pg));
     if (!pg) return NULL;
@@ -464,6 +557,7 @@ fail:
     cwist_free(pool->leased);
     cwist_free(pool->idle_slots);
     cwist_free(pool->conns);
+    if (pool->conninfo) OPENSSL_cleanse(pool->conninfo, strlen(pool->conninfo));
     cwist_free(pool->conninfo);
     cwist_free(pool);
     return NULL;
@@ -486,6 +580,7 @@ void cwist_pg_pool_destroy(cwist_pg_pool_t *pool) {
     cwist_free(pool->leased);
     cwist_free(pool->idle_slots);
     cwist_free(pool->conns);
+    if (pool->conninfo) OPENSSL_cleanse(pool->conninfo, strlen(pool->conninfo));
     cwist_free(pool->conninfo);
     cwist_free(pool);
 }

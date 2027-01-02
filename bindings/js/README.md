@@ -2,9 +2,11 @@
 
 JavaScript bindings for CWIST, built on Node-API. HTTP parsing, routing and
 socket I/O run in C on CWIST's threads; handlers are ordinary JavaScript
-functions and run on the JavaScript thread. The binding is experimental: it
-covers routes, middleware, static files, requests, responses and the server
-with HTTP/1.1, HTTP/2 and TLS, and its API may change.
+functions and run on the JavaScript thread. The binding covers 802 wrapped
+CWIST C APIs organized across the core server, data, security, realtime,
+HTTP/3, utility, and low-level server modules. Internal C allocator, garbage
+collector, epoch-based reclamation (EBR), and low-level engine-loop symbols are
+intentionally kept private to CWIST.
 
 ```js
 const { createApp } = require('cwist');
@@ -50,6 +52,24 @@ cd bindings/js && npm install && npm test
 | `Request` | `method`, `path`, `httpVersion`, `params`, `query` (`URLSearchParams`), `headers`, `get(name)`, `cookies`, `body` (`Buffer`), `text()`, `json()` |
 | `Response` | `status(code)`, `set(name, value)`, `append(name, value)`, `get(name)`, `cookie(name, value, options)`, `clearCookie(name, options)`, `send(body)`, `json(value)`, `sent`, `statusCode` |
 
+### Additional Modules (802 Wrapped APIs)
+
+All exports are typed in `index.d.ts`.
+
+| Module | Exports |
+|---|---|
+| Data & messaging (`lib/db.js`, `lib/messaging.js`) | `Db`, `DbPool`, `Postgres`, `MySql`, `migrate`, `nukeDb`, `cryptSeal`, `cryptOpen`, `Redis`, `RedisPool`, `Nats`, `JobQueue` |
+| Security, client & platform (`lib/security.js`, `lib/client.js`, `lib/platform.js`) | `jwt`, `waf`, `csrf`, `session`, `crypto`, `seqAuth`, `HttpClient`, `multipart`, `query`, `proxy`, `metrics`, `config`, `logger`, `sysInfo`, `color`, `graphql`, `protobuf`, `template`, `Schema`, `SchemaError`, `health` |
+| Realtime (`lib/realtime.js`) | `WS_OPCODE`, `websocketUpgradeResponse`, `WebSocketConnection`, `SseResponse`, `GraphqlEventSource`, `graphqlParseSubscription`, `graphqlPublish`, `graphqlServe`, `graphqlWsUpgradeResponse`, `graphqlWsUpgrade`, `GraphqlWsEndpoint`, `GRPC_STATUS`, `GRPC_LB_POLICY`, `GRPC_CHANNEL_STATE`, `grpcEncodeMessage`, `grpcDecodeMessage`, `grpcDecodeNextMessage`, `grpcParseTimeout`, `grpcMetadataGet`, `grpcMetadataGetBinary`, `grpcBuildResponse`, `grpcBuildError`, `GrpcDecoder`, `GrpcCall`, `GrpcClient`, `GrpcChannelCall`, `GrpcChannel`, `PB_WIRE_TYPE`, `ProtoWriter`, `ProtoReader`, `WEBRTC_DATA_TYPE`, `WebRtcConnection`, `WebRtcContext`, `LIVEMSG_TRANSPORT`, `LIVEMSG_CODEC`, `LiveMsg` |
+| HTTP/3, WebTransport & pools (`lib/http3.js`) | `Http3Client`, `WebTransportClientSession`, `WebTransportClientStream`, `PgPool`, `PgPooledConn`, `MySqlPool`, `MySqlPooledConn`, `RedisPubClient`, `RedisPubPool`, `RedisSubscriber`, `NatsSubClient`, `MultipartStream`, `MemoryDb`, `cryptOpenLegacy`, `transferSqliteToSocket`, `dbSync`, `rdbms` |
+| Core utilities (`lib/core_extra.js`) | `sstring`, `jsonExtra`, `html`, `css`, `cookieExtra`, `queryMap`, `scheduler`, `testClient`, `bdr`, `compress`, `arena`, `orm`, `otel`, `zod`, `templateExtra`, `jwtExtra`, `nukeExtra`, `log`, `shutdownExtra`, `runtime`, `flash`, `seq` |
+| Server extras (`lib/server_extra.js`) | `httpExtra`, `httpsExtra`, `http2FlowControl`, `http3Extra`, `healthzExtra`, `metricsExtra`, `mux`, `middleware`, `reactor`, `ioQueue`, `connRegistry`, `streamReq`, `sockets`, `appExtra`, `multiport` |
+
+Internal C allocator (`cwist_malloc`/`cwist_realloc`/`cwist_alloc`/`cwist_calloc`),
+garbage collector (`cwist_gc_*`), epoch-based reclamation (`cwist_ebr_*`), and
+low-level C server/engine-loop symbols are intentionally kept private to CWIST
+rather than exposed directly to JavaScript.
+
 - A handler may answer at once, after an `await`, or from a callback. When it
   throws or its promise rejects, the client gets 500 and the error is written
   to stderr. `onError` replaces that answer.
@@ -59,8 +79,10 @@ cd bindings/js && npm install && npm test
 - A handler that never answers leaves its request open. When the garbage
   collector frees the `Response`, CWIST answers 500.
 - `res.cookie` percent-encodes the value and `req.cookies` decodes it. CWIST
-  checks the options, so a `__Host-` name or `sameSite: 'None'` without `secure`
-  throws.
+  checks the options: `sameSite: 'None'`, `partitioned` and a `__Host-` name need
+  `secure`, and a `__Host-` name also needs the path `/` and no `domain`.
+- `res.clearCookie` needs the `path`, `domain` and `partitioned` the cookie was
+  set with.
 - CWIST writes `Content-Length`, `Transfer-Encoding` and `Connection` itself,
   so `set` refuses them.
 
@@ -100,7 +122,7 @@ const claims = jwt.verify(token, secret); // null when the token is not valid
   sign, the public one to verify.
 - `verify` accepts only the algorithm it is called with, HS256 by default. It also
   checks `exp` and `nbf`, and `issuer`, `audience` and `subject` when they are given.
-- `sign` needs `expiresIn` or an `exp` claim. `expiresIn: null` makes a token that
+- `sign` needs either `expiresIn` or an `exp` claim. `expiresIn: null` makes a token that
   never expires.
 
 ## Templates

@@ -25,6 +25,9 @@
 
 #include "util.h"
 
+static const napi_type_tag TAG_APP = {0x0248e04992aa2c7aULL, 0x7f6db76f19298117ULL};
+static const napi_type_tag TAG_EXCHANGE = {0x7e82491b3ada55dbULL, 0xb72d1eabf92fa2b9ULL};
+
 #include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -137,6 +140,11 @@ static void app_finalize(napi_env env, void *data, void *hint) {
     (void)env;
     (void)hint;
     app_unref((js_app *)data);
+}
+
+cwist_app *unwrap_app(napi_env env, napi_value value) {
+    js_app *app = get_handle(env, value, &TAG_APP);
+    return app ? app->app : NULL;
 }
 
 /* --- Exchange ------------------------------------------------------------- */
@@ -468,7 +476,8 @@ static void answer_now(cwist_http_response *res, cwist_http_status_t status) {
 static bool queue_enter(js_app *app, size_t bytes) {
     unsigned requests = atomic_fetch_add(&app->queued, 1);
     size_t before = atomic_fetch_add(&app->queued_bytes, bytes);
-    return requests < MAX_QUEUED && (before == 0 || before + bytes <= MAX_QUEUED_BYTES);
+    return requests < MAX_QUEUED &&
+           (before == 0 || (before < MAX_QUEUED_BYTES && bytes <= MAX_QUEUED_BYTES - before));
 }
 
 static void queue_leave(js_app *app, size_t bytes) {
@@ -478,6 +487,10 @@ static void queue_leave(js_app *app, size_t bytes) {
 
 /* Hand a request to JavaScript handler @p r, on a CWIST thread. */
 static void forward(route *r, cwist_http_request *req, cwist_http_response *res) {
+    if (in_memory_dispatch()) {
+        answer_now(res, CWIST_HTTP_NOT_IMPLEMENTED);
+        return;
+    }
     js_app *app = r->app;
     size_t bytes = 0;
     (void)cwist_http_request_body(req, &bytes);
@@ -672,7 +685,7 @@ static void deliver_request(napi_env env, napi_value callback, exchange *ex) {
     queue_leave(ex->app, ex->body.len);
     napi_value argv[11];
     napi_create_string_latin1(env, "request", NAPI_AUTO_LENGTH, &argv[0]);
-    if (napi_create_external(env, ex, exchange_finalize, NULL, &argv[1]) != napi_ok) {
+    if (make_handle(env, ex, exchange_finalize, &TAG_EXCHANGE, &argv[1]) != napi_ok) {
         exchange_destroy(ex, CWIST_HTTP_INTERNAL_ERROR);
         return;
     }
@@ -740,7 +753,7 @@ static napi_value create_app(napi_env env, napi_callback_info info) {
     app->listening.kind = MSG_LISTENING;
     app->closed.kind = MSG_CLOSED;
     napi_value handle;
-    if (napi_create_external(env, app, app_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, app, app_finalize, &TAG_APP, &handle) != napi_ok) {
         app_unref(app);
         return throw_error(env, "cwist: cannot create a handle");
     }
@@ -751,13 +764,13 @@ static napi_value create_app(napi_env env, napi_callback_info info) {
 static napi_value add_route(napi_env env, napi_callback_info info) {
     napi_value argv[4];
     if (!get_args(env, info, 4, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     uint32_t id = 0;
     if (!app) return NULL;
     if (app->serving) return throw_error(env, "routes cannot be added while the server runs");
     NAPI_OK(env, napi_get_value_uint32(env, argv[3], &id));
-    char *method = get_string(env, argv[1], true);
-    char *path = method ? get_string(env, argv[2], false) : NULL;
+    char *method = get_latin1_text(env, argv[1]);
+    char *path = method ? get_text(env, argv[2]) : NULL;
     route *r = path ? malloc(sizeof(*r)) : NULL;
     if (r) {
         *r = (route){app, id};
@@ -778,7 +791,7 @@ static napi_value add_route(napi_env env, napi_callback_info info) {
 static napi_value add_status(napi_env env, napi_callback_info info) {
     napi_value argv[3];
     if (!get_args(env, info, 3, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     int32_t status = 0;
     uint32_t id = 0;
     if (!app) return NULL;
@@ -800,12 +813,12 @@ static napi_value add_status(napi_env env, napi_callback_info info) {
 static napi_value add_static(napi_env env, napi_callback_info info) {
     napi_value argv[4];
     if (!get_args(env, info, 4, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     if (!app) return NULL;
     if (app->serving) return throw_error(env, "directories cannot be added while the server runs");
-    char *prefix = get_string(env, argv[1], false);
-    char *directory = prefix ? get_string(env, argv[2], false) : NULL;
-    char *cache = directory ? get_string(env, argv[3], true) : NULL;
+    char *prefix = get_text(env, argv[1]);
+    char *directory = prefix ? get_text(env, argv[2]) : NULL;
+    char *cache = directory ? get_latin1_text(env, argv[3]) : NULL;
     if (cache) {
         cwist_error_t err = cache[0]
                                 ? cwist_app_static_with_cache(app->app, prefix, directory, cache)
@@ -822,13 +835,13 @@ static napi_value add_static(napi_env env, napi_callback_info info) {
 static napi_value use_https(napi_env env, napi_callback_info info) {
     napi_value argv[4];
     if (!get_args(env, info, 4, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     bool http2 = false;
     if (!app) return NULL;
     if (app->serving) return throw_error(env, "HTTPS cannot be enabled while the server runs");
     NAPI_OK(env, napi_get_value_bool(env, argv[3], &http2));
-    char *cert = get_string(env, argv[1], false);
-    char *key = cert ? get_string(env, argv[2], false) : NULL;
+    char *cert = get_text(env, argv[1]);
+    char *key = cert ? get_text(env, argv[2]) : NULL;
     if (key) {
         /* First, so that the TLS context is built once, with the right ALPN. */
         (void)take_error(cwist_app_use_https2(app->app, http2));
@@ -845,10 +858,10 @@ static napi_value use_https(napi_env env, napi_callback_info info) {
 static napi_value reload_tls(napi_env env, napi_callback_info info) {
     napi_value argv[3];
     if (!get_args(env, info, 3, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     if (!app) return NULL;
-    char *cert = get_string(env, argv[1], false);
-    char *key = cert ? get_string(env, argv[2], false) : NULL;
+    char *cert = get_text(env, argv[1]);
+    char *key = cert ? get_text(env, argv[2]) : NULL;
     if (key) {
         (void)throw_tls_error(env, cwist_app_reload_tls(app->app, cert, key),
                               "cannot use the certificate and key");
@@ -862,7 +875,7 @@ static napi_value reload_tls(napi_env env, napi_callback_info info) {
 static napi_value use_http2(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     if (!app) return NULL;
     if (app->serving) return throw_error(env, "HTTP/2 cannot be enabled while the server runs");
     if (take_error(cwist_app_use_http2(app->app, true))) {
@@ -875,7 +888,7 @@ static napi_value use_http2(napi_env env, napi_callback_info info) {
 static napi_value enable_health(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     if (!app) return NULL;
     if (app->serving) return throw_error(env, "routes cannot be added while the server runs");
     cwist_app_enable_healthz(app->app);
@@ -887,7 +900,7 @@ static napi_value add_rate_limit(napi_env env, napi_callback_info info) {
     napi_value argv[2];
     int32_t limit = 0;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     if (!app) return NULL;
     if (app->serving) return throw_error(env, "a limit cannot be added while the server runs");
     NAPI_OK(env, napi_get_value_int32(env, argv[1], &limit));
@@ -904,7 +917,7 @@ static napi_value add_rate_limit(napi_env env, napi_callback_info info) {
 static napi_value start_listening(napi_env env, napi_callback_info info) {
     napi_value argv[5], name;
     if (!get_args(env, info, 5, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     int32_t port = 0, drain_timeout = 0;
     bool signals = true;
     if (!app) return NULL;
@@ -965,7 +978,7 @@ static napi_value start_listening(napi_env env, napi_callback_info info) {
 static napi_value request_shutdown(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_app *app = get_external(env, argv[0]);
+    js_app *app = get_handle(env, argv[0], &TAG_APP);
     if (app && app->serving) stop_request();
     return NULL;
 }
@@ -976,7 +989,7 @@ static napi_value request_shutdown(napi_env env, napi_callback_info info) {
 static napi_value respond(napi_env env, napi_callback_info info) {
     napi_value argv[4];
     if (!get_args(env, info, 4, argv)) return NULL;
-    exchange *ex = get_external(env, argv[0]);
+    exchange *ex = get_handle(env, argv[0], &TAG_EXCHANGE);
     int32_t status = 0;
     uint32_t count = 0;
     void *body = NULL;
@@ -995,8 +1008,8 @@ static napi_value respond(napi_env env, napi_callback_info info) {
         napi_value name, value;
         napi_get_element(env, argv[2], i * 2, &name);
         napi_get_element(env, argv[2], i * 2 + 1, &value);
-        char *n = get_string(env, name, true);
-        char *v = n ? get_string(env, value, true) : NULL;
+        char *n = get_latin1_text(env, name);
+        char *v = n ? get_latin1_text(env, value) : NULL;
         ok = v && !take_error(cwist_http_response_header_add(res, n, v));
         free(v);
         free(n);
@@ -1027,11 +1040,14 @@ static napi_value init(napi_env env, napi_value exports) {
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},
     };
     if (!define_functions(env, exports, functions, sizeof(functions) / sizeof(functions[0])) ||
+        !register_app_realtime(env, exports) ||
         !register_client(env, exports) || !register_cookie(env, exports) ||
-        !register_db(env, exports) || !register_health(env, exports) ||
+        !register_core_extra(env, exports) || !register_db(env, exports) ||
+        !register_health(env, exports) || !register_http3(env, exports) ||
         !register_jwt(env, exports) || !register_messaging(env, exports) ||
-        !register_platform(env, exports) || !register_schema(env, exports) ||
-        !register_security(env, exports) || !register_template(env, exports)) {
+        !register_platform(env, exports) || !register_realtime(env, exports) ||
+        !register_schema(env, exports) || !register_security(env, exports) ||
+        !register_server_extra(env, exports) || !register_template(env, exports)) {
         return throw_error(env, "cwist: cannot define the functions of the addon");
     }
     return exports;

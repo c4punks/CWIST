@@ -20,6 +20,7 @@
 #include <stdint.h>
 #else
 #include <openssl/hmac.h>
+#include <openssl/crypto.h>
 #include <openssl/sha.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
@@ -502,11 +503,15 @@ static bool jwt_verify_bytes(jwt_alg_t alg, const char *key, const char *msg, si
         unsigned char expected[32];
         if (sig_len != 32) return false;
         if (!hmac_sha256(key, strlen(key), msg, msg_len, expected)) return false;
-        int cmp = 0;
+#if defined(CWIST_TLS_MBEDTLS)
+        volatile unsigned char cmp = 0;
         for (int i = 0; i < 32; i++) {
-            cmp |= expected[i] ^ sig[i];
+            cmp |= (unsigned char)(expected[i] ^ sig[i]);
         }
         return cmp == 0;
+#else
+        return CRYPTO_memcmp(expected, sig, 32) == 0;
+#endif
     }
 
 #if defined(CWIST_TLS_MBEDTLS)
@@ -601,28 +606,58 @@ static int jwt_name_compare(const void *a, const void *b) {
     return strcmp(*left, *right);
 }
 
-static bool jwt_json_names_unique(const cJSON *object) {
+#ifndef CWIST_JWT_MAX_JSON_DEPTH
+#define CWIST_JWT_MAX_JSON_DEPTH 32
+#endif
+
+#ifndef CWIST_JWT_MAX_TOKEN_SIZE
+#define CWIST_JWT_MAX_TOKEN_SIZE (64U * 1024U)
+#endif
+
+static bool jwt_json_names_unique_depth(const cJSON *node, size_t depth) {
+    if (!node) return true;
+    if (depth > CWIST_JWT_MAX_JSON_DEPTH) return false;
+    if (cJSON_IsArray(node)) {
+        for (const cJSON *item = node->child; item; item = item->next) {
+            if (!jwt_json_names_unique_depth(item, depth + 1)) return false;
+        }
+        return true;
+    }
+    if (!cJSON_IsObject(node)) return true;
+
     size_t count = 0;
-    for (const cJSON *item = object ? object->child : NULL; item; item = item->next) {
+    for (const cJSON *item = node->child; item; item = item->next) {
         if (!item->string) return false;
         count++;
     }
-    if (count < 2) return true;
-    if (count > SIZE_MAX / sizeof(char *)) return false;
-    const char **names = cwist_alloc(count * sizeof(*names));
-    if (!names) return false;
-    size_t index = 0;
-    for (const cJSON *item = object->child; item; item = item->next) names[index++] = item->string;
-    qsort(names, count, sizeof(*names), jwt_name_compare);
-    bool unique = true;
-    for (size_t i = 1; i < count; i++) {
-        if (strcmp(names[i - 1], names[i]) == 0) {
-            unique = false;
-            break;
+    if (count >= 2) {
+        if (count > SIZE_MAX / sizeof(char *)) return false;
+        const char **names = cwist_alloc(count * sizeof(*names));
+        if (!names) return false;
+        size_t index = 0;
+        for (const cJSON *item = node->child; item; item = item->next) names[index++] = item->string;
+        qsort(names, count, sizeof(*names), jwt_name_compare);
+        bool unique = true;
+        for (size_t i = 1; i < count; i++) {
+            if (strcmp(names[i - 1], names[i]) == 0) {
+                unique = false;
+                break;
+            }
+        }
+        cwist_free(names);
+        if (!unique) return false;
+    }
+    for (const cJSON *item = node->child; item; item = item->next) {
+        if ((cJSON_IsObject(item) || cJSON_IsArray(item)) &&
+            !jwt_json_names_unique_depth(item, depth + 1)) {
+            return false;
         }
     }
-    cwist_free(names);
-    return unique;
+    return true;
+}
+
+static bool jwt_json_names_unique(const cJSON *object) {
+    return jwt_json_names_unique_depth(object, 0);
 }
 
 /* --------------------------------------------------------------------------
@@ -1124,7 +1159,7 @@ void cwist_jwt_chunks_free(cwist_jwt_chunk_t *chunks, size_t count) {
 char *cwist_jwt_join_chunks(const cwist_jwt_chunk_t *chunks, size_t count) {
     if (!chunks || count == 0) return NULL;
 
-    cwist_seq_assembler_t *a = cwist_seq_assembler_create();
+    cwist_seq_assembler_t *a = cwist_seq_assembler_create_limited(CWIST_JWT_MAX_TOKEN_SIZE);
     if (!a) return NULL;
 
     for (size_t i = 0; i < count; i++) {

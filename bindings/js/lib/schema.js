@@ -61,9 +61,13 @@ class Schema {
 
   /** Parses JSON text and checks it. Throws a SchemaError when it does not fit. */
   parse(text) {
-    const errors = this.#errors(String(text));
+    const json = String(text);
+    // A NUL character is not valid JSON, and CWIST strings end at one.
+    const errors = json.includes('\0')
+      ? [{ field: '(root)', message: 'JSON parse error: invalid syntax' }]
+      : this.#errors(json);
     if (errors.length > 0) throw new SchemaError(errors);
-    return JSON.parse(text);
+    return JSON.parse(json);
   }
 
   /**

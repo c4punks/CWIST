@@ -2483,10 +2483,26 @@ cwist_error_t cwist_https_add_sni_cert(cwist_https_context *ctx, const char *hos
 
     pthread_mutex_lock(&g_https_reload_lock);
 
-    cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
-                                   .enable_http3 = ctx->http3_enabled};
+    cwist_https_options options = {0};
+    bool pqc_enabled = false;
+    char *pqc_groups = NULL;
+    pthread_rwlock_rdlock(&ctx->ctx_lock);
+    options.enable_http2 = ctx->http2_enabled;
+    options.enable_http3 = ctx->http3_enabled;
+    pqc_enabled = ext->pqc_layer_enabled;
+    pqc_groups = cwist_https_dup_owned(ext->pqc_groups);
+    if (ext->pqc_groups && !pqc_groups) {
+        pthread_rwlock_unlock(&ctx->ctx_lock);
+        pthread_mutex_unlock(&g_https_reload_lock);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return err;
+    }
+    pthread_rwlock_unlock(&ctx->ctx_lock);
+
     SSL_CTX *sni_ssl_ctx = NULL;
-    err = cwist_https_build_ssl_ctx(&sni_ssl_ctx, cert_path, key_path, &options, false, NULL);
+    err = cwist_https_build_ssl_ctx(&sni_ssl_ctx, cert_path, key_path, &options, pqc_enabled,
+                                    pqc_groups);
+    cwist_free(pqc_groups);
     if (!cwist_error_is_ok(&err)) {
         pthread_mutex_unlock(&g_https_reload_lock);
         return err;
@@ -2713,7 +2729,8 @@ static cwist_error_t cwist_https_rebuild(cwist_https_context *ctx,
     for (size_t i = 0; i < sni_count; i++) {
         SSL_CTX *sni_ctx = NULL;
         err = cwist_https_build_ssl_ctx(&sni_ctx, sni_rebuilds[i].cert_path,
-                                        sni_rebuilds[i].key_path, &options, false, NULL);
+                                        sni_rebuilds[i].key_path, &options, pqc_enabled,
+                                        pqc_groups);
         if (!cwist_error_is_ok(&err)) {
             goto fail;
         }
@@ -2933,9 +2950,11 @@ cwist_error_t cwist_https_rotate_ticket_key(cwist_https_context *ctx) {
 #ifdef CWIST_TLS_MBEDTLS
     unsigned char new_name[16];
     unsigned char new_aes[32];
+    uint64_t new_gen = 0;
     if (ok) {
         memcpy(new_name, ring->keys[0].name, sizeof(new_name));
         memcpy(new_aes, ring->keys[0].aes_key, sizeof(new_aes));
+        new_gen = ring->generation;
     }
 #endif
     pthread_rwlock_unlock(&ring->lock);
@@ -2946,15 +2965,15 @@ cwist_error_t cwist_https_rotate_ticket_key(cwist_https_context *ctx) {
     }
 #ifdef CWIST_TLS_MBEDTLS
     extern void cwist_mtls_ticket_rotate_key(SSL_CTX *ssl_ctx, const unsigned char name[16],
-                                             const unsigned char aes_key[32]);
+                                             const unsigned char aes_key[32], uint64_t generation);
     pthread_rwlock_rdlock(&ctx->ctx_lock);
     if (ctx->ctx) {
-        cwist_mtls_ticket_rotate_key(ctx->ctx, new_name, new_aes);
+        cwist_mtls_ticket_rotate_key(ctx->ctx, new_name, new_aes, new_gen);
     }
     cwist_https_context_ext *ext = cwist_https_ext(ctx);
     if (ext) {
         for (cwist_https_sni_entry *e = ext->sni_head; e; e = e->next) {
-            if (e->ssl_ctx) cwist_mtls_ticket_rotate_key(e->ssl_ctx, new_name, new_aes);
+            if (e->ssl_ctx) cwist_mtls_ticket_rotate_key(e->ssl_ctx, new_name, new_aes, new_gen);
         }
     }
     pthread_rwlock_unlock(&ctx->ctx_lock);
