@@ -195,7 +195,7 @@ export type JwtAlgorithm = 'HS256' | 'ES256' | 'RS256' | 'EdDSA';
 /** JSON Web Tokens. The key is the secret for HS256 and a PEM key for the others. */
 export const jwt: {
   /**
-   * Signs `payload` with a secret or a PEM private key. One of `expiresIn` and
+   * Signs `payload` with a secret or a PEM private key. Either `expiresIn` or
    * an `exp` claim in the payload is required, so a token cannot lose its
    * expiry by accident.
    */

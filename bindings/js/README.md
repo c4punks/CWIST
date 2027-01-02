@@ -122,7 +122,7 @@ const claims = jwt.verify(token, secret); // null when the token is not valid
   sign, the public one to verify.
 - `verify` accepts only the algorithm it is called with, HS256 by default. It also
   checks `exp` and `nbf`, and `issuer`, `audience` and `subject` when they are given.
-- `sign` needs `expiresIn` or an `exp` claim. `expiresIn: null` makes a token that
+- `sign` needs either `expiresIn` or an `exp` claim. `expiresIn: null` makes a token that
   never expires.
 
 ## Templates
