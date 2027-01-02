@@ -638,6 +638,14 @@ cwist_multipart_result *cwist_multipart_parse(const char *body, size_t body_len,
                                               const char *boundary) {
     if (!body || body_len == 0 || !boundary) return NULL;
 
+    /* Reject empty or over-limit boundaries (RFC 2046 section 5.1.1 caps
+     * boundary length at 70 bytes) before calling multipart_parser_init(),
+     * which computes its allocation from strlen(boundary) without overflow
+     * checks. The bounded scan avoids reading past 71 bytes on input. */
+    size_t blen = 0;
+    while (blen <= 70 && boundary[blen] != '\0') blen++;
+    if (blen == 0 || blen > 70) return NULL;
+
     cwist_multipart_result *result =
         (cwist_multipart_result *)cwist_alloc(sizeof(cwist_multipart_result));
     if (!result) return NULL;
@@ -660,7 +668,6 @@ cwist_multipart_result *cwist_multipart_parse(const char *body, size_t body_len,
     };
 
     /* multipart-parser-c expects the leading dashes in the boundary. */
-    size_t blen = strlen(boundary);
     cwist_scratch_t parser_boundary_s CWIST_SCRATCH_DEFER = {0};
     char *parser_boundary = (char *)cwist_scratch_alloc(&parser_boundary_s, blen + 3);
     if (!parser_boundary) {
