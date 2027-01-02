@@ -41,6 +41,9 @@ static inline int fuzz_lsquic_stream_wantwrite(lsquic_stream_t *s, int is_want) 
 #define lsquic_stream_wantwrite fuzz_lsquic_stream_wantwrite
 
 #include "../src/net/http/http3.c"
+#include "../src/net/http/http3_early_dgram.c"
+#include "../src/net/http/http3_wt.c"
+#include "../src/net/http/http3_tls.c"
 
 static cwist_http3_context *g_fuzz_h3_ctx = NULL;
 static lsquic_engine_t *g_fuzz_h3_engine = NULL;
@@ -68,7 +71,7 @@ static void fuzz_h3_cleanup(void) {
         g_fuzz_h3_engine = NULL;
     }
     if (g_fuzz_h3_ctx) {
-        cwist_h3_hset_sweep(g_fuzz_h3_ctx);
+        cwist_h3_priv_hset_sweep(g_fuzz_h3_ctx);
         cwist_http3_destroy_context(g_fuzz_h3_ctx);
         g_fuzz_h3_ctx = NULL;
     }
@@ -90,7 +93,7 @@ static void fuzz_h3_ensure_engine(void) {
     g_fuzz_h3_api.ea_stream_if_ctx = g_fuzz_h3_ctx;
     g_fuzz_h3_api.ea_packets_out = fuzz_packets_out;
     g_fuzz_h3_api.ea_packets_out_ctx = NULL;
-    g_fuzz_h3_api.ea_get_ssl_ctx = cwist_h3_get_ssl_ctx;
+    g_fuzz_h3_api.ea_get_ssl_ctx = cwist_h3_priv_get_ssl_ctx;
     g_fuzz_h3_api.ea_hsi_if = &cwist_h3_hset_if;
     g_fuzz_h3_api.ea_hsi_ctx = g_fuzz_h3_ctx;
 

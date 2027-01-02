@@ -263,6 +263,9 @@ static int mock_push_stream(lsquic_conn_t *c, void *hset, lsquic_stream_t *s,
 #endif
 
 #include "../src/net/http/http3.c"
+#include "../src/net/http/http3_early_dgram.c"
+#include "../src/net/http/http3_wt.c"
+#include "../src/net/http/http3_tls.c"
 
 #undef sendmsg
 #if defined(__linux__) && defined(_GNU_SOURCE)
@@ -576,10 +579,10 @@ static void test_push_resource_overflow(void) {
     cwist_http_header_add(&req->headers, "host", "example.com");
 
     lsquic_stream_t *stream = (lsquic_stream_t *)&g_mock_stream_obj;
-    const cwist_http_request *prev_req = t_h3_handler_req;
-    lsquic_stream_t *prev_stream = t_h3_handler_stream;
-    t_h3_handler_req = req;
-    t_h3_handler_stream = stream;
+    const cwist_http_request *prev_req = cwist_h3_priv_handler_req;
+    lsquic_stream_t *prev_stream = cwist_h3_priv_handler_stream;
+    cwist_h3_priv_handler_req = req;
+    cwist_h3_priv_handler_stream = stream;
 
     char long_path[2200];
     long_path[0] = '/';
@@ -595,8 +598,8 @@ static void test_push_resource_overflow(void) {
           "valid push path succeeds");
     CHECK(g_push_calls == 1, "lsquic_conn_push_stream called once for valid push");
 
-    t_h3_handler_req = prev_req;
-    t_h3_handler_stream = prev_stream;
+    cwist_h3_priv_handler_req = prev_req;
+    cwist_h3_priv_handler_stream = prev_stream;
     cwist_http_request_destroy(req);
     report(f0, "HTTP/3 push_resource rejects header overflow (#1731)");
 }
@@ -725,10 +728,10 @@ static void test_r10_security_hardening(cwist_http3_context *ctx, h3_conn_ctx_t 
         const uint8_t h3_list[] = {2, 'h', '3'};
         const uint8_t *out = NULL;
         uint8_t outlen = 0;
-        CHECK(cwist_h3_alpn_select_cb(NULL, &out, &outlen, h2_only, sizeof(h2_only), NULL) ==
+        CHECK(cwist_h3_priv_alpn_select_cb(NULL, &out, &outlen, h2_only, sizeof(h2_only), NULL) ==
                   SSL_TLSEXT_ERR_ALERT_FATAL,
               "ALPN mismatch returns SSL_TLSEXT_ERR_ALERT_FATAL");
-        CHECK(cwist_h3_alpn_select_cb(NULL, &out, &outlen, h3_list, sizeof(h3_list), NULL) ==
+        CHECK(cwist_h3_priv_alpn_select_cb(NULL, &out, &outlen, h3_list, sizeof(h3_list), NULL) ==
                       SSL_TLSEXT_ERR_OK &&
                   outlen == 2 && memcmp(out, "h3", 2) == 0,
               "ALPN selects h3");
@@ -756,21 +759,21 @@ static void test_r10_security_hardening(cwist_http3_context *ctx, h3_conn_ctx_t 
         lsquic_conn_t *mini_conn = (lsquic_conn_t *)&mini_obj;
         lsquic_conn_t *full_conn = (lsquic_conn_t *)&full_obj;
 
-        h3_early_clear_engine(g_mock_engine);
+        cwist_h3_priv_early_clear_engine(g_mock_engine);
         /* Repeated calls for the same mini_conn must deduplicate to 1 pending failure. */
-        h3_early_note_fail(mini_conn);
-        h3_early_note_fail(mini_conn);
+        cwist_h3_priv_early_note_fail(mini_conn);
+        cwist_h3_priv_early_note_fail(mini_conn);
         bool done = false;
         int group = 0;
-        CHECK(h3_early_claim(full_conn, &done, &group) && !done,
+        CHECK(cwist_h3_priv_early_claim(full_conn, &done, &group) && !done,
               "full_conn at new address inherits mini-conn early tracking failure");
-        CHECK(!h3_early_claim(full_conn, &done, &group),
+        CHECK(!cwist_h3_priv_early_claim(full_conn, &done, &group),
               "deduplicated mini-conn failure consumed once");
 
         /* Engine teardown clears unconsumed failures without leaking slots. */
-        h3_early_note_fail(mini_conn);
-        h3_early_clear_engine(g_mock_engine);
-        CHECK(!h3_early_claim(full_conn, &done, &group),
+        cwist_h3_priv_early_note_fail(mini_conn);
+        cwist_h3_priv_early_clear_engine(g_mock_engine);
+        CHECK(!cwist_h3_priv_early_claim(full_conn, &done, &group),
               "h3_early_clear_engine reclaims unconsumed mini-conn failure");
         g_mock_engine = saved_eng;
     }
@@ -862,7 +865,7 @@ static void test_r10_security_hardening(cwist_http3_context *ctx, h3_conn_ctx_t 
             CHECK(node != NULL, "allocate dgc test node");
             if (node) {
                 pthread_mutex_lock(&cc->dgram_lock);
-                h3_dgram_append_locked(cc, &cc->dgc_head, &cc->dgc_tail, node);
+                cwist_h3_priv_dgram_append_locked(cc, &cc->dgc_head, &cc->dgc_tail, node);
                 pthread_mutex_unlock(&cc->dgram_lock);
             }
             g_mock.read_errno = ECONNRESET;

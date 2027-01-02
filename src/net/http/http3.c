@@ -17,89 +17,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #endif
-#include <cwist/net/http/http3.h>
-#include <cwist/net/http/http2.h>
-#include <cwist/net/http/async.h>
-#include <cwist/core/log.h>
-#include <cwist/core/mem/alloc.h>
-#include <cwist/core/mem/gc.h>
-#include <cwist/core/seq/seq.h>
-#include <cwist/sys/err/cwist_err.h>
-#include <cwist/sys/app/shutdown.h>
-#include <ttak/timing/timing.h>
-#include <ttak/async/sched.h>
-#include "http_header_internal.h"
-#include "tls_chain.h"
-#include "h3_hdr_out.h"
-#include "http3_global.h"
-#include "async_internal.h"
-#include "tls_info.h"
-#include "path_decode.h"
-
-#include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdatomic.h>
-#include <stdint.h>
-#include <string.h>
-#include <unistd.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/uio.h>
-#include <sys/stat.h>
-#include <poll.h>
-#include <pthread.h>
-#ifdef __linux__
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
-#endif
-#include <ctype.h>
-#include <strings.h>
-#include <inttypes.h>
-
-#include <openssl/ssl.h>
-#include <openssl/x509.h>
-#include <openssl/evp.h>
-#include <openssl/rsa.h>
-#include <openssl/bn.h>
-#include <openssl/rand.h>
-#include <openssl/hmac.h>
-
-#include <lsquic.h>
-/* WebTransport server backends (CWIST_WEBTRANSPORT=server, see Makefile):
- *  - CWIST_WT_SESSION_API: lsquic's WebTransport session API (lsquic_wt.h,
- *    LSQUIC PR #629). Sessions, peer and local uni/bidi streams, datagrams.
- *  - CWIST_WT_STOCK_LSQUIC: the client-bidi-stream support stock lsquic
- *    ships (LSQUIC_WEBTRANSPORT_SERVER_SUPPORT, draft-02 SETTINGS). Sessions,
- *    peer-opened bidi streams and datagrams; stock lsquic cannot open server
- *    streams and drops peer uni streams, so those calls return -1. */
-#ifdef CWIST_WEBTRANSPORT_SERVER
-#ifdef CWIST_HAVE_LSQUIC_WT
-#include <lsquic_wt.h>
-#define CWIST_WT_SESSION_API 1
-#elif LSQUIC_WEBTRANSPORT_SERVER_SUPPORT
-#define CWIST_WT_STOCK_LSQUIC 1
-#else
-#error "CWIST_WEBTRANSPORT_SERVER needs lsquic_wt.h or LSQUIC_WEBTRANSPORT_SERVER_SUPPORT"
-#endif
-#endif
-#include <lsxpack_header.h>
-
-/* BSD sockets do not universally provide MSG_DONTWAIT.  The UDP socket is
- * configured non-blocking before lsquic can emit packets, so no flag is
- * needed on platforms that omit it. */
-#ifndef MSG_DONTWAIT
-#define MSG_DONTWAIT 0
-#endif
-
-/* ECN ancillary data is optional across supported socket implementations. */
-#if defined(CMSG_SPACE) && defined(CMSG_FIRSTHDR) && defined(CMSG_NXTHDR) && defined(IP_TOS)
-#define CWIST_H3_HAVE_ECN_CMSG 1
-#endif
-
+#include "http3_internal.h"
 /* ------------------------------------------------------------------ */
 /* Globals                                                            */
 /* ------------------------------------------------------------------ */
@@ -138,607 +56,6 @@ void cwist_h3_global_release(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Internal stream context                                            */
-/* ------------------------------------------------------------------ */
-
-/* RFC 9114 Section 4.3.1 request pseudo-header tracking (bitmask) */
-#define H3_PSEUDO_METHOD 0x01u
-#define H3_PSEUDO_SCHEME 0x02u
-#define H3_PSEUDO_PATH 0x04u
-#define H3_PSEUDO_AUTHORITY 0x08u
-#define H3_PSEUDO_PROTOCOL 0x10u
-
-typedef struct h3_stream_ctx {
-    /* Must stay the first member and NULL. Once a WebTransport session
-     * exists on a connection, lsquic's WT layer installs a connection-wide
-     * "stream committed" hook (wt_on_stream_committed in lsquic_wt.c) that
-     * reads every stream's context as its own struct wt_stream_ctx, whose
-     * first member is the session pointer, and follows it when non-NULL.
-     * Any ordinary request stream whose FIN is acked after the session
-     * opened would otherwise be dereferenced as a session (SIGSEGV). */
-    void *wt_ctx_guard;
-    lsquic_stream_t *stream;
-    cwist_http_request *req;
-    cwist_http_response *res;
-    char *body;
-    size_t body_len;
-    size_t body_cap;
-    int headers_done;
-    int response_ready;
-    int write_state; /* 0=headers, 1=body, 2=done */
-    size_t body_sent;
-    uint8_t recv_xor; /* running XOR of received body bytes */
-    uint8_t send_xor; /* running XOR of sent body bytes */
-    int sequenced_data; /* X-CWIST-Sequenced-Data: 1 request body */
-    unsigned char *seq_buf;
-    size_t seq_len;
-    size_t seq_cap;
-    cwist_seq_assembler_t *body_assembler;
-    unsigned pseudo_seen;    /* H3_PSEUDO_* bits seen so far */
-    int seen_regular_header; /* a non-pseudo header already arrived */
-    int is_connect;          /* :method CONNECT */
-    int saw_empty_path;      /* :path arrived with a zero-length value */
-    int invalid_path;
-    int expectation_failed;
-    int malformed;           /* RFC 9114 Section 4.3.1 violation */
-    bool has_content_length; /* content-length was present and valid */
-    int early_seen;          /* stream observed activity before handshake completed */
-#ifdef CWIST_WEBTRANSPORT_SERVER
-    int is_webtransport; /* extended CONNECT with :protocol webtransport */
-    int wt_taken;
-#endif
-#ifdef CWIST_WT_SESSION_API
-    int is_dgram_channel; /* extended CONNECT with :protocol cwist-datagram */
-    int dgc_taken;        /* stream is this connection's datagram channel */
-#endif
-#ifdef CWIST_WT_STOCK_LSQUIC
-    int wt_dispatched;                  /* session handler already ran */
-    struct cwist_wt_handle *wt_session; /* CONNECT stream: accepted session */
-    struct cwist_wt_handle *wt_stream;  /* stream is a peer-opened WT bidi */
-#endif
-    struct cwist_h3_pending *pending; /* set while the handler's response is deferred */
-    struct cwist_h3_sse_handle *sse_handle; /* set while live SSE owns this stream */
-    struct h3_conn_ctx *conn_ctx;     /* owning connection; outlives the stream */
-    size_t body_charged;              /* body_cap charged to conn_ctx->body_bytes */
-} h3_stream_ctx_t;
-_Static_assert(offsetof(h3_stream_ctx_t, wt_ctx_guard) == 0, "wt_ctx_guard must be first");
-
-/* ------------------------------------------------------------------ */
-/* Per-connection context                                             */
-/* ------------------------------------------------------------------ */
-
-/* One queued outgoing datagram (see h3_conn_ctx_t::dgram_head below). */
-typedef struct h3_dgram_node {
-    struct h3_dgram_node *next;
-    size_t len;
-    int unchecked; /* queued off the engine thread: size not yet checked */
-    unsigned char data[];
-} h3_dgram_node_t;
-
-/* lsquic_conn_set_ctx()'s payload for every connection this stream_if
- * services. Previously every connection shared the single, unlocked
- * cwist_http3_context pointer directly, which put datagram state
- * (g_h3_dgram) in a process-wide global: one connection's pending
- * datagram could be freed/overwritten by a concurrent send on a
- * different connection (double-free/UAF), with no lock protecting any
- * of it. This wrapper keeps the shared, read-mostly server config
- * (h3_ctx) reachable exactly as before while giving each connection its
- * own mutex-guarded outgoing-datagram queue. */
-typedef struct h3_conn_ctx {
-    cwist_http3_context *h3_ctx; /* shared server config, not owned here */
-    pthread_mutex_t dgram_lock;
-    h3_dgram_node_t *dgram_head;
-    h3_dgram_node_t *dgram_tail;
-#ifdef CWIST_WT_SESSION_API
-    /* Datagram channel (see h3_dgc_accept): once the peer opens one, the
-     * application's raw datagrams travel as RFC 9297 HTTP Datagrams bound
-     * to this stream. Guarded by dgram_lock. */
-    lsquic_stream_t *dgc_stream;
-    h3_dgram_node_t *dgc_head;
-    h3_dgram_node_t *dgc_tail;
-#endif
-#ifdef CWIST_WT_STOCK_LSQUIC
-    struct cwist_wt_handle *wt_sessions; /* accepted sessions, engine thread only */
-#endif
-    uint16_t tls_group; /* key-exchange group, recorded at handshake done (0 = unknown) */
-    int tls_early;      /* TLS handshake still open: requests are 0-RTT early data
-                           (see h3_early_*); engine thread only */
-    int tls_done;       /* SSL_CB_HANDSHAKE_DONE seen; engine thread only */
-    unsigned early_requests; /* requests served from early data; engine thread only */
-    size_t body_bytes;  /* request-body buffer bytes held by this connection's streams;
-                           engine thread only */
-    /* Datagram send bookkeeping (see cwist_http3_send_datagram()). */
-    lsquic_conn_t *conn;           /* registry key */
-    struct h3_conn_ctx *reg_next;  /* registry bucket chain */
-    pthread_t owner;               /* engine thread that serves the connection */
-    unsigned dgram_count;          /* queued datagrams, both queues; dgram_lock */
-    size_t dgram_bytes;            /* their payload bytes; dgram_lock */
-    int dgram_kick;                /* engine-thread kick posted; dgram_lock */
-} h3_conn_ctx_t;
-
-/* ------------------------------------------------------------------ */
-/* Live-connection registry and outgoing datagram queues               */
-/* ------------------------------------------------------------------ */
-
-/* cwist_http3_send_datagram() takes a bare connection pointer from any
- * thread. lsquic connection state may only be touched on the engine thread,
- * and the connection may already be gone. Live connections are therefore
- * registered here (on_new_conn .. on_conn_closed): a send looks its
- * connection up under the bucket's stripe lock, which keeps the context
- * alive while it queues. A send on the engine thread arms lsquic directly;
- * a send from another thread posts a kick through the loop's async queue
- * and the engine thread arms lsquic (h3_dgram_kick()). A freed connection
- * whose address is reused by a new one is indistinguishable from it; such
- * a late send goes to the new connection instead of touching freed state. */
-#define H3_REG_BUCKETS 1024u
-#define H3_REG_STRIPES 64u
-static h3_conn_ctx_t *g_h3_reg[H3_REG_BUCKETS];
-static pthread_mutex_t g_h3_reg_lock[H3_REG_STRIPES];
-static pthread_once_t g_h3_reg_once = PTHREAD_ONCE_INIT;
-
-/* Per-connection cap on queued outgoing datagrams (both queues together):
- * a peer that stalls while the application keeps sending gets -1 from
- * cwist_http3_send_datagram() instead of unbounded memory. */
-#define H3_DGRAM_QUEUE_MAX 1024u
-#define H3_DGRAM_QUEUE_BYTES ((size_t)1024 * 1024)
-
-static void h3_reg_init(void) {
-    for (unsigned i = 0; i < H3_REG_STRIPES; i++) pthread_mutex_init(&g_h3_reg_lock[i], NULL);
-}
-
-static size_t h3_reg_bucket(const lsquic_conn_t *conn) {
-    uint64_t h = (uint64_t)((uintptr_t)conn >> 4) * UINT64_C(0x9E3779B97F4A7C15);
-    return (size_t)(h >> 54) & (H3_REG_BUCKETS - 1);
-}
-
-static pthread_mutex_t *h3_reg_lock_for(size_t bucket) {
-    pthread_once(&g_h3_reg_once, h3_reg_init);
-    return &g_h3_reg_lock[bucket & (H3_REG_STRIPES - 1)];
-}
-
-static void h3_reg_add(h3_conn_ctx_t *cc) {
-    size_t b = h3_reg_bucket(cc->conn);
-    pthread_mutex_t *lk = h3_reg_lock_for(b);
-    pthread_mutex_lock(lk);
-    cc->reg_next = g_h3_reg[b];
-    g_h3_reg[b] = cc;
-    pthread_mutex_unlock(lk);
-}
-
-static void h3_reg_remove(h3_conn_ctx_t *cc) {
-    size_t b = h3_reg_bucket(cc->conn);
-    pthread_mutex_t *lk = h3_reg_lock_for(b);
-    pthread_mutex_lock(lk);
-    for (h3_conn_ctx_t **pp = &g_h3_reg[b]; *pp; pp = &(*pp)->reg_next) {
-        if (*pp == cc) {
-            *pp = cc->reg_next;
-            break;
-        }
-    }
-    pthread_mutex_unlock(lk);
-}
-
-/* Find @p conn's context; the caller holds the stripe lock of its bucket. */
-static h3_conn_ctx_t *h3_reg_find_locked(const lsquic_conn_t *conn, size_t bucket) {
-    for (h3_conn_ctx_t *cc = g_h3_reg[bucket]; cc; cc = cc->reg_next) {
-        if (cc->conn == conn) return cc;
-    }
-    return NULL;
-}
-
-/* Copy optional @p prefix followed by @p data into a single-allocation queue
- * node (raw malloc: nodes are queued by any thread and freed on the engine
- * thread, so no cwist_alloc scope owns them). */
-static h3_dgram_node_t *h3_dgram_node_new_prefixed(const void *prefix, size_t prefix_len,
-                                                   const void *data, size_t len) {
-    if (len > SIZE_MAX - prefix_len || prefix_len + len > SIZE_MAX - sizeof(h3_dgram_node_t))
-        return NULL;
-    size_t total = prefix_len + len;
-    h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node) + total);
-    if (!node) return NULL;
-    if (prefix_len > 0) memcpy(node->data, prefix, prefix_len);
-    if (len > 0) memcpy(node->data + prefix_len, data, len);
-    node->len = total;
-    node->next = NULL;
-    node->unchecked = 0;
-    return node;
-}
-
-/* Free a chain of queue nodes. */
-static void h3_dgram_free_list(h3_dgram_node_t *n) {
-    while (n) {
-        h3_dgram_node_t *next = n->next;
-        free(n);
-        n = next;
-    }
-}
-
-/* Take @p n off the queue accounting; dgram_lock held. */
-static void h3_dgram_unaccount_locked(h3_conn_ctx_t *cc, const h3_dgram_node_t *n) {
-    cc->dgram_count--;
-    cc->dgram_bytes -= n->len;
-}
-
-static bool h3_dgram_room_locked(const h3_conn_ctx_t *cc, size_t len) {
-    return cc->dgram_count < H3_DGRAM_QUEUE_MAX && len <= H3_DGRAM_QUEUE_BYTES - cc->dgram_bytes;
-}
-
-static void h3_dgram_append_locked(h3_conn_ctx_t *cc, h3_dgram_node_t **head,
-                                   h3_dgram_node_t **tail, h3_dgram_node_t *node) {
-    if (*tail)
-        (*tail)->next = node;
-    else
-        *head = node;
-    *tail = node;
-    cc->dgram_count++;
-    cc->dgram_bytes += node->len;
-}
-
-/* Engine thread: datagrams were queued from another thread. Raise the
- * minimum datagram size for them (dropping one the peer cannot take) and
- * ask lsquic to drain the queues. */
-static void h3_dgram_kick(h3_conn_ctx_t *cc) {
-    lsquic_conn_t *c = cc->conn;
-    h3_dgram_node_t *drop = NULL;
-    pthread_mutex_lock(&cc->dgram_lock);
-    cc->dgram_kick = 0;
-    h3_dgram_node_t **pp = &cc->dgram_head, *prev = NULL;
-    while (*pp) {
-        h3_dgram_node_t *n = *pp;
-        if (n->unchecked) {
-            n->unchecked = 0;
-            if (n->len > lsquic_conn_get_min_datagram_size(c) &&
-                lsquic_conn_set_min_datagram_size(c, n->len) != 0) {
-                /* Over the peer's limit: unreliable, dropped whole. */
-                *pp = n->next;
-                if (cc->dgram_tail == n) cc->dgram_tail = prev;
-                h3_dgram_unaccount_locked(cc, n);
-                n->next = drop;
-                drop = n;
-                continue;
-            }
-        }
-        prev = n;
-        pp = &n->next;
-    }
-    if (cc->dgram_head) lsquic_conn_want_datagram_write(c, 1);
-#ifdef CWIST_WT_SESSION_API
-    if (cc->dgc_stream && cc->dgc_head) lsquic_stream_want_http_dg_write(cc->dgc_stream, 1);
-#endif
-    pthread_mutex_unlock(&cc->dgram_lock);
-    h3_dgram_free_list(drop);
-}
-
-/* ------------------------------------------------------------------ */
-/* 0-RTT tracking                                                     */
-/* ------------------------------------------------------------------ */
-
-/* With early data accepted, BoringSSL returns from the server handshake
- * before the client Finished arrives, lsquic reports the handshake done and
- * promotes the connection, and lsquic_conn_status() reads CONNECTED while
- * 0-RTT requests are served. So the replay guard needs its own signal:
- * TLS 1.3 says the handshake (and early data) ends with the client Finished,
- * which is when BoringSSL raises SSL_CB_HANDSHAKE_DONE.
- *
- * The info callback sees the SSL; request dispatch sees the connection, and
- * lsquic offers no way from a connection to its SSL. An SSL that enters
- * early data is still on its mini connection (no h3_conn_ctx_t yet), so it
- * is parked here until on_new_conn picks it up by matching
- * lsquic_ssl_to_conn(), which lsquic repoints at the full connection before
- * calling on_new_conn. Only SSLs that accepted early data are listed, so the
- * list is short and empty unless 0-RTT is in use. An entry also leaves the
- * list when its SSL is freed (SSL ex-data free callback). Entries record
- * their engine, and an entry's SSL is only touched by a thread running that
- * engine. */
-typedef struct h3_early_ssl {
-    SSL *ssl;
-    lsquic_engine_t *engine;
-    int done;
-    int tls_group;
-    struct h3_early_ssl *prev, *next;
-} h3_early_ssl_t;
-
-typedef struct h3_early_fail_engine {
-    lsquic_engine_t *engine;
-    unsigned int pending;
-} h3_early_fail_engine_t;
-
-typedef struct h3_early_fail_recent {
-    lsquic_engine_t *engine;
-    lsquic_conn_t *conn;
-} h3_early_fail_recent_t;
-
-#define H3_EARLY_FAIL_SLOTS 64
-static pthread_mutex_t g_h3_early_lock = PTHREAD_MUTEX_INITIALIZER;
-static h3_early_ssl_t *g_h3_early_head;
-static _Atomic size_t g_h3_early_count;
-static h3_early_fail_engine_t g_h3_early_fail_engines[H3_EARLY_FAIL_SLOTS];
-static h3_early_fail_recent_t g_h3_early_fail_recent[H3_EARLY_FAIL_SLOTS];
-static size_t g_h3_early_fail_recent_next;
-static _Atomic size_t g_h3_early_fail_pending_total;
-static _Atomic unsigned int g_h3_early_fail_overflow;
-static _Atomic int g_h3_early_ex_fail;
-static int g_h3_early_ex_idx = -1;
-static pthread_once_t g_h3_early_once = PTHREAD_ONCE_INIT;
-/* Ex-data value of an SSL whose handshake completed before its connection
- * had a context: BoringSSL still reports SSL_in_early_data() in the info
- * callbacks right after SSL_CB_HANDSHAKE_DONE, which must not park it. */
-static char g_h3_early_done_marker;
-#define H3_EARLY_DONE ((void *)&g_h3_early_done_marker)
-
-/* Record a mini-connection tracking failure (OOM or SSL_set_ex_data failure).
- * Keyed by engine rather than conn pointer because lsquic promotes mini
- * connections to full connections at a different address before on_new_conn;
- * a circular dedup ring prevents repeated info callbacks on the same mini
- * connection from inflating the pending count without leaking slots. */
-static void h3_early_note_fail(lsquic_conn_t *conn) {
-    lsquic_engine_t *engine = conn ? lsquic_conn_get_engine(conn) : NULL;
-    if (!engine) {
-        atomic_fetch_add_explicit(&g_h3_early_fail_overflow, 1, memory_order_release);
-        return;
-    }
-    pthread_mutex_lock(&g_h3_early_lock);
-    for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
-        if (g_h3_early_fail_recent[i].engine == engine &&
-            g_h3_early_fail_recent[i].conn == conn) {
-            pthread_mutex_unlock(&g_h3_early_lock);
-            return;
-        }
-    }
-    g_h3_early_fail_recent[g_h3_early_fail_recent_next].engine = engine;
-    g_h3_early_fail_recent[g_h3_early_fail_recent_next].conn = conn;
-    g_h3_early_fail_recent_next = (g_h3_early_fail_recent_next + 1) % H3_EARLY_FAIL_SLOTS;
-
-    size_t empty = H3_EARLY_FAIL_SLOTS;
-    for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
-        if (g_h3_early_fail_engines[i].engine == engine) {
-            g_h3_early_fail_engines[i].pending++;
-            atomic_fetch_add_explicit(&g_h3_early_fail_pending_total, 1, memory_order_release);
-            pthread_mutex_unlock(&g_h3_early_lock);
-            return;
-        }
-        if (empty == H3_EARLY_FAIL_SLOTS && !g_h3_early_fail_engines[i].engine) empty = i;
-    }
-    if (empty < H3_EARLY_FAIL_SLOTS) {
-        g_h3_early_fail_engines[empty].engine = engine;
-        g_h3_early_fail_engines[empty].pending = 1;
-        atomic_fetch_add_explicit(&g_h3_early_fail_pending_total, 1, memory_order_release);
-        pthread_mutex_unlock(&g_h3_early_lock);
-        return;
-    }
-    pthread_mutex_unlock(&g_h3_early_lock);
-    atomic_fetch_add_explicit(&g_h3_early_fail_overflow, 1, memory_order_release);
-}
-
-static void h3_early_clear_fail(lsquic_conn_t *conn) {
-    if (!conn || atomic_load_explicit(&g_h3_early_fail_pending_total, memory_order_acquire) == 0)
-        return;
-    pthread_mutex_lock(&g_h3_early_lock);
-    for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
-        if (g_h3_early_fail_recent[i].conn == conn) {
-            g_h3_early_fail_recent[i].engine = NULL;
-            g_h3_early_fail_recent[i].conn = NULL;
-        }
-    }
-    pthread_mutex_unlock(&g_h3_early_lock);
-}
-
-static void h3_early_clear_engine(lsquic_engine_t *engine) {
-    if (!engine) return;
-    pthread_mutex_lock(&g_h3_early_lock);
-    for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
-        if (g_h3_early_fail_engines[i].engine == engine) {
-            unsigned int pending = g_h3_early_fail_engines[i].pending;
-            g_h3_early_fail_engines[i].engine = NULL;
-            g_h3_early_fail_engines[i].pending = 0;
-            if (pending > 0) {
-                atomic_fetch_sub_explicit(&g_h3_early_fail_pending_total, pending,
-                                          memory_order_relaxed);
-            }
-        }
-        if (g_h3_early_fail_recent[i].engine == engine) {
-            g_h3_early_fail_recent[i].engine = NULL;
-            g_h3_early_fail_recent[i].conn = NULL;
-        }
-    }
-    pthread_mutex_unlock(&g_h3_early_lock);
-}
-
-static bool h3_early_consume_fail(lsquic_conn_t *conn) {
-    lsquic_engine_t *engine = conn ? lsquic_conn_get_engine(conn) : NULL;
-    if (engine && atomic_load_explicit(&g_h3_early_fail_pending_total, memory_order_acquire) > 0) {
-        bool found = false;
-        pthread_mutex_lock(&g_h3_early_lock);
-        for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
-            if (g_h3_early_fail_engines[i].engine == engine &&
-                g_h3_early_fail_engines[i].pending > 0) {
-                g_h3_early_fail_engines[i].pending--;
-                atomic_fetch_sub_explicit(&g_h3_early_fail_pending_total, 1, memory_order_relaxed);
-                if (g_h3_early_fail_engines[i].pending == 0) {
-                    g_h3_early_fail_engines[i].engine = NULL;
-                    for (size_t j = 0; j < H3_EARLY_FAIL_SLOTS; j++) {
-                        if (g_h3_early_fail_recent[j].engine == engine) {
-                            g_h3_early_fail_recent[j].engine = NULL;
-                            g_h3_early_fail_recent[j].conn = NULL;
-                        }
-                    }
-                }
-                found = true;
-                break;
-            }
-        }
-        pthread_mutex_unlock(&g_h3_early_lock);
-        if (found) return true;
-    }
-    unsigned int ovf = atomic_load_explicit(&g_h3_early_fail_overflow, memory_order_acquire);
-    while (ovf > 0) {
-        if (atomic_compare_exchange_weak_explicit(&g_h3_early_fail_overflow, &ovf, ovf - 1,
-                                                  memory_order_acq_rel, memory_order_acquire))
-            return true;
-    }
-    return false;
-}
-
-static void h3_early_unlink_locked(h3_early_ssl_t *e) {
-    if (e->prev)
-        e->prev->next = e->next;
-    else
-        g_h3_early_head = e->next;
-    if (e->next) e->next->prev = e->prev;
-    atomic_fetch_sub_explicit(&g_h3_early_count, 1, memory_order_relaxed);
-}
-
-/* SSL ex-data free callback: the SSL is going away. */
-static void h3_early_ex_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad, int index, long argl,
-                             void *argp) {
-    (void)parent, (void)ad, (void)index, (void)argl, (void)argp;
-    h3_early_ssl_t *e = (h3_early_ssl_t *)ptr;
-    if (!e || ptr == H3_EARLY_DONE) return;
-    pthread_mutex_lock(&g_h3_early_lock);
-    h3_early_unlink_locked(e);
-    pthread_mutex_unlock(&g_h3_early_lock);
-    cwist_free(e);
-}
-
-static void h3_early_ex_init(void) {
-    g_h3_early_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, h3_early_ex_free);
-    if (g_h3_early_ex_idx < 0)
-        atomic_store_explicit(&g_h3_early_ex_fail, 1, memory_order_release);
-}
-
-/* Drop @p ssl's entry, if it has one; with @p done, also mark the SSL so
- * that h3_early_note() never parks it again. */
-static void h3_early_forget(SSL *ssl, bool done) {
-    pthread_once(&g_h3_early_once, h3_early_ex_init);
-    if (g_h3_early_ex_idx < 0) return;
-    void *v = SSL_get_ex_data(ssl, g_h3_early_ex_idx);
-    if (v == H3_EARLY_DONE) return;
-    if (done || v) SSL_set_ex_data(ssl, g_h3_early_ex_idx, done ? H3_EARLY_DONE : NULL);
-    h3_early_ssl_t *e = (h3_early_ssl_t *)v;
-    if (!e) return;
-    pthread_mutex_lock(&g_h3_early_lock);
-    h3_early_unlink_locked(e);
-    pthread_mutex_unlock(&g_h3_early_lock);
-    cwist_free(e);
-}
-
-/* Info callback, engine thread: @p ssl is in early data. Mark its
- * connection, or park the SSL until its connection gets a context. */
-static void h3_early_note(SSL *ssl, lsquic_conn_t *conn) {
-    h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
-    if (cc) {
-        if (!cc->tls_done) cc->tls_early = 1;
-        return;
-    }
-    pthread_once(&g_h3_early_once, h3_early_ex_init);
-    if (g_h3_early_ex_idx < 0) {
-        atomic_store_explicit(&g_h3_early_ex_fail, 1, memory_order_release);
-        return;
-    }
-    if (SSL_get_ex_data(ssl, g_h3_early_ex_idx)) return;
-    h3_early_ssl_t *e = (h3_early_ssl_t *)cwist_alloc(sizeof(*e));
-    if (!e) {
-        h3_early_note_fail(conn);
-        return;
-    }
-    cwist_gc_scope_disown(e);
-    e->ssl = ssl;
-    e->engine = lsquic_conn_get_engine(conn);
-    e->done = 0;
-    e->tls_group = 0;
-    e->prev = NULL;
-    if (SSL_set_ex_data(ssl, g_h3_early_ex_idx, e) != 1) {
-        h3_early_note_fail(conn);
-        cwist_free(e);
-        return;
-    }
-    pthread_mutex_lock(&g_h3_early_lock);
-    e->next = g_h3_early_head;
-    if (e->next) e->next->prev = e;
-    g_h3_early_head = e;
-    atomic_fetch_add_explicit(&g_h3_early_count, 1, memory_order_relaxed);
-    pthread_mutex_unlock(&g_h3_early_lock);
-}
-
-/* on_new_conn, engine thread: whether @p conn's SSL was parked as being in
- * early data (and take it off the list). If SSL_CB_HANDSHAKE_DONE already
- * fired for the parked entry, sets *out_done = true and *out_group to the
- * negotiated key-exchange group. */
-static bool h3_early_claim(lsquic_conn_t *conn, bool *out_done, int *out_group) {
-    if (out_done) *out_done = false;
-    if (out_group) *out_group = 0;
-    if (atomic_load_explicit(&g_h3_early_ex_fail, memory_order_acquire) != 0) return true;
-    if (atomic_load_explicit(&g_h3_early_count, memory_order_relaxed) != 0) {
-        lsquic_engine_t *engine = lsquic_conn_get_engine(conn);
-        SSL *found = NULL;
-        bool done = false;
-        int group = 0;
-        pthread_mutex_lock(&g_h3_early_lock);
-        for (h3_early_ssl_t *e = g_h3_early_head; e; e = e->next) {
-            if (e->engine == engine && lsquic_ssl_to_conn(e->ssl) == conn) {
-                found = e->ssl;
-                done = (e->done != 0);
-                group = e->tls_group;
-                break;
-            }
-        }
-        pthread_mutex_unlock(&g_h3_early_lock);
-        if (found) {
-            h3_early_forget(found, done);
-            if (out_done) *out_done = done;
-            if (out_group) *out_group = group;
-            return true;
-        }
-    }
-    if (h3_early_consume_fail(conn)) return true;
-    return false;
-}
-
-/* Request bodies are buffered whole before dispatch, up to
- * CWIST_HTTP_MAX_BODY_SIZE per stream. QUIC flow control does not bound the
- * total (the server reads everything out of lsquic, which keeps returning
- * credit), so without a per-connection budget one client could hold
- * 256 streams x 10 MiB. A stream that would push its connection past this
- * gets 503 and its buffer is released. Sequenced bodies (x-cwist-sequenced-
- * data) are charged too: their wire-chunk buffer and the assembler's
- * reservation. */
-#define H3_CONN_BODY_BUDGET ((size_t)32 * 1024 * 1024)
-
-/* Charge @p n more buffered bytes of @p st to its connection's budget.
- * @return false (nothing charged) when that would exceed the budget. */
-static bool h3_body_charge(h3_stream_ctx_t *st, size_t n) {
-    if (st->conn_ctx) {
-        if (n > H3_CONN_BODY_BUDGET - st->conn_ctx->body_bytes) return false;
-        st->conn_ctx->body_bytes += n;
-    }
-    st->body_charged += n;
-    return true;
-}
-
-/* Release what @p st has charged to its connection's body budget. */
-static void h3_body_uncharge(h3_stream_ctx_t *st) {
-    if (st->conn_ctx && st->body_charged) {
-        st->conn_ctx->body_bytes -= st->body_charged;
-    }
-    st->body_charged = 0;
-}
-
-/* Free @p st's request-body buffers (plain and sequenced) and their share
- * of the budget. */
-static void h3_body_release(h3_stream_ctx_t *st) {
-    free(st->body);
-    st->body = NULL;
-    st->body_len = 0;
-    st->body_cap = 0;
-    free(st->seq_buf);
-    st->seq_buf = NULL;
-    st->seq_len = 0;
-    st->seq_cap = 0;
-    cwist_seq_assembler_destroy(st->body_assembler);
-    st->body_assembler = NULL;
-    h3_body_uncharge(st);
-}
-
 /* ------------------------------------------------------------------ */
 /* Deferred responses (cwist_async_defer on the HTTP/3 path)          */
 /* ------------------------------------------------------------------ */
@@ -784,17 +101,6 @@ static void cwist_h3_sse_handle_release(struct cwist_h3_sse_handle *h) {
     cwist_free(h);
 }
 
-typedef struct h3_async_node {
-    struct cwist_h3_pending *p;
-    cwist_http_request *req;
-    cwist_http_response *send; /* response to transmit (final_res) */
-    cwist_http_response *res;  /* handler's response */
-    bool send_owned;           /* send came from respond_with */
-    lsquic_conn_t *dgram_conn; /* datagram kick (no p/req/res): see h3_dgram_kick() */
-    struct cwist_h3_sse_handle *sse_kick; /* live SSE write/close wake */
-    bool sse_node;             /* allocated via cwist_alloc (free with cwist_free) */
-    struct h3_async_node *next;
-} h3_async_node;
 
 /* One per server loop (engine thread). refs: one held by the loop, one per
  * in-flight cwist_async handle.
@@ -888,9 +194,9 @@ void cwist_h3_async_queue_release(struct cwist_h3_async_queue *q) {
     free(q);
 }
 
-static int h3_async_queue_push(struct cwist_h3_async_queue *q, h3_async_node *n);
+int cwist_h3_priv_async_queue_push(struct cwist_h3_async_queue *q, h3_async_node *n);
 
-static h3_async_node *h3_async_node_new(void) {
+h3_async_node *cwist_h3_priv_async_node_new(void) {
     h3_async_node *n = (h3_async_node *)calloc(1, sizeof(*n));
     return n;
 }
@@ -898,7 +204,7 @@ static h3_async_node *h3_async_node_new(void) {
 int cwist_h3_async_queue_enqueue(struct cwist_h3_async_queue *q, struct cwist_h3_pending *p,
                                  cwist_http_request *req, cwist_http_response *send,
                                  cwist_http_response *res, bool send_owned) {
-    h3_async_node *n = h3_async_node_new();
+    h3_async_node *n = cwist_h3_priv_async_node_new();
     if (!n) {
         if (send_owned && send && send != res) cwist_http_response_destroy(send);
         cwist_http_response_destroy(res);
@@ -911,11 +217,11 @@ int cwist_h3_async_queue_enqueue(struct cwist_h3_async_queue *q, struct cwist_h3
     n->send = send;
     n->res = res;
     n->send_owned = send_owned;
-    return h3_async_queue_push(q, n);
+    return cwist_h3_priv_async_queue_push(q, n);
 }
 
 /* Push @p n onto @p q and wake the loop; on failure @p n is discarded. */
-static int h3_async_queue_push(struct cwist_h3_async_queue *q, h3_async_node *n) {
+int cwist_h3_priv_async_queue_push(struct cwist_h3_async_queue *q, h3_async_node *n) {
     if (!q) {
         h3_async_node_discard(n);
         return -1;
@@ -982,12 +288,12 @@ static void h3_async_drain(struct cwist_h3_async_queue *q) {
         if (n->dgram_conn) {
             /* Datagrams queued off this thread: arm lsquic, if the
              * connection is still alive. Only this thread frees it. */
-            size_t b = h3_reg_bucket(n->dgram_conn);
-            pthread_mutex_t *lk = h3_reg_lock_for(b);
+            size_t b = cwist_h3_priv_reg_bucket(n->dgram_conn);
+            pthread_mutex_t *lk = cwist_h3_priv_reg_lock_for(b);
             pthread_mutex_lock(lk);
-            h3_conn_ctx_t *cc = h3_reg_find_locked(n->dgram_conn, b);
+            h3_conn_ctx_t *cc = cwist_h3_priv_reg_find_locked(n->dgram_conn, b);
             pthread_mutex_unlock(lk);
-            if (cc && pthread_equal(cc->owner, pthread_self())) h3_dgram_kick(cc);
+            if (cc && pthread_equal(cc->owner, pthread_self())) cwist_h3_priv_dgram_kick(cc);
             h3_async_node_discard(n);
             continue;
         }
@@ -1008,139 +314,6 @@ static void h3_async_drain(struct cwist_h3_async_queue *q) {
         lsquic_stream_wantwrite(st->stream, 1);
     }
 }
-
-/* Every lsquic_conn_get_ctx(conn) callsite below reads this wrapper's
- * ->h3_ctx instead of casting the raw ctx pointer directly. */
-/**
- * @brief Extract the shared server context from a connection's context wrapper.
- * @param conn Connection whose ctx was set up as h3_conn_ctx_t, or NULL.
- * @return The shared cwist_http3_context*, or NULL if @p conn or its ctx is
- *         NULL.  Not owned by the caller.
- */
-static inline cwist_http3_context *h3_shared_ctx(lsquic_conn_t *conn) {
-    h3_conn_ctx_t *cc = conn ? (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn) : NULL;
-    return cc ? cc->h3_ctx : NULL;
-}
-
-#ifdef CWIST_WEBTRANSPORT_SERVER
-
-typedef enum cwist_wt_handle_kind {
-    CWIST_WT_HANDLE_SESSION = 1,
-    CWIST_WT_HANDLE_STREAM = 2,
-} cwist_wt_handle_kind_t;
-
-typedef struct cwist_wt_handle {
-    uint64_t magic;
-    uint16_t version;
-    uint16_t kind;
-    uint32_t flags;
-    void *ptr;
-    struct cwist_wt_handle *parent;
-    struct cwist_wt_handle *first_child;
-    struct cwist_wt_handle *next_sibling;
-#ifdef CWIST_WT_STOCK_LSQUIC
-    lsquic_conn_t *conn;                 /* session: owning connection */
-    uint64_t session_id;                 /* session: CONNECT stream id */
-    struct cwist_wt_handle *next_session; /* session: h3_conn_ctx_t list */
-#endif
-} cwist_wt_handle_t;
-
-#define CWIST_WT_HANDLE_MAGIC UINT64_C(0x4357495354575431)
-#define CWIST_WT_HANDLE_VERSION 1
-#define CWIST_WT_HANDLE_FLAG_NOTIFIED (1u << 0)
-
-/**
- * @brief Allocate a new typed WebTransport handle wrapping @p ptr.
- * @param kind Handle kind tag (session or stream).
- * @param ptr Underlying lsquic object to wrap; must not be NULL.
- * @return The new handle, or NULL if @p ptr is NULL or allocation fails.
- */
-static cwist_wt_handle_t *cwist_wt_handle_new(cwist_wt_handle_kind_t kind, void *ptr) {
-    if (!ptr) return NULL;
-    cwist_wt_handle_t *handle = calloc(1, sizeof(*handle));
-    if (!handle) return NULL;
-    handle->magic = CWIST_WT_HANDLE_MAGIC;
-    handle->version = CWIST_WT_HANDLE_VERSION;
-    handle->kind = (uint16_t)kind;
-    handle->ptr = ptr;
-    return handle;
-}
-
-/**
- * @brief Free a handle and, recursively, all of its child handles.
- * Detaches the handle from its parent's child list first.  Safe to call
- * with NULL.
- * @param Handle to free; ownership is consumed.
- */
-static void cwist_wt_handle_free(cwist_wt_handle_t *handle) {
-    if (!handle) return;
-    while (handle->first_child) {
-        cwist_wt_handle_t *next = handle->first_child;
-        handle->first_child = next->next_sibling;
-        next->magic = 0;
-        next->ptr = NULL;
-        next->parent = NULL;
-        next->first_child = NULL;
-        next->next_sibling = NULL;
-        free(next);
-    }
-    if (handle->parent) {
-        cwist_wt_handle_t **link = &handle->parent->first_child;
-        while (*link) {
-            if (*link == handle) {
-                *link = handle->next_sibling;
-                break;
-            }
-            link = &(*link)->next_sibling;
-        }
-    }
-    handle->magic = 0;
-    handle->ptr = NULL;
-    handle->parent = NULL;
-    handle->first_child = NULL;
-    handle->next_sibling = NULL;
-    free(handle);
-}
-
-/**
- * @brief Validate an opaque pointer and cast it to a typed handle.
- * Checks the magic, version, kind tag, and wrapped pointer.
- * @param handle Opaque pointer supplied by the application.
- * @param kind Expected handle kind.
- * @return The typed handle, or NULL if any validation check fails.
- */
-static cwist_wt_handle_t *cwist_wt_handle_cast(void *handle, cwist_wt_handle_kind_t kind) {
-    cwist_wt_handle_t *h = (cwist_wt_handle_t *)handle;
-    if (!h || h->magic != CWIST_WT_HANDLE_MAGIC || h->version != CWIST_WT_HANDLE_VERSION ||
-        h->kind != (uint16_t)kind || !h->ptr) {
-        return NULL;
-    }
-    return h;
-}
-
-/**
- * @brief Resolve an opaque handle to its underlying lsquic stream.
- * @return The wrapped lsquic_stream_t*, or NULL if @p handle is not a valid
- *         stream-kind handle.  Not owned by the caller.
- */
-static lsquic_stream_t *cwist_wt_handle_stream(void *handle) {
-    cwist_wt_handle_t *h = cwist_wt_handle_cast(handle, CWIST_WT_HANDLE_STREAM);
-    return h ? (lsquic_stream_t *)h->ptr : NULL;
-}
-
-#ifdef CWIST_WT_SESSION_API
-/**
- * @brief Resolve an opaque handle to its underlying WebTransport session.
- * @return The wrapped lsquic_wt_session_t*, or NULL if @p handle is not a
- *         valid session-kind handle.  Not owned by the caller.
- */
-static lsquic_wt_session_t *cwist_wt_handle_session(void *handle) {
-    cwist_wt_handle_t *h = cwist_wt_handle_cast(handle, CWIST_WT_HANDLE_SESSION);
-    return h ? (lsquic_wt_session_t *)h->ptr : NULL;
-}
-#endif
-
-#endif /* CWIST_WEBTRANSPORT_SERVER */
 
 /* ------------------------------------------------------------------ */
 /* Header-set interface for lsquic (QPACK decode)                     */
@@ -1215,7 +388,7 @@ static void cwist_h3_hset_untrack(cwist_h3_hset_t *hset) {
  * this.  Must run after lsquic_engine_destroy() so a discard issued during
  * destroy has already untracked its hset (no double-free).
  */
-static void cwist_h3_hset_sweep(cwist_http3_context *ctx) {
+void cwist_h3_priv_hset_sweep(cwist_http3_context *ctx) {
     if (!ctx) return;
     while (ctx->hsets) {
         cwist_h3_hset_t *hset = (cwist_h3_hset_t *)ctx->hsets;
@@ -1347,41 +520,6 @@ static const struct lsquic_hset_if cwist_h3_hset_if = {
     .hsi_process_header = cwist_h3_hsi_process_header,
     .hsi_discard_header_set = cwist_h3_hsi_discard,
 };
-
-#ifdef CWIST_WT_SESSION_API
-static const struct lsquic_webtransport_if cwist_h3_wt_if;
-#endif
-
-/* ------------------------------------------------------------------ */
-/* SSL context callback                                               */
-/* ------------------------------------------------------------------ */
-
-/**
- * @brief ea_get_ssl_ctx callback: pick the server SSL_CTX for a connection.
- * @param peer_ctx The cwist_http3_context registered as stream_if ctx.
- * @return Its current SSL_CTX, or NULL if @p peer_ctx is NULL.
- *
- * lsquic calls SSL_new() on the returned pointer right after this returns,
- * still on the engine thread, and the connection owns that reference from
- * then on. To bridge the window between this return and SSL_new() against a
- * concurrent cwist_http3_reload_context() swap-and-free, the callback takes
- * an extra reference and stores it in ssl_ctx_handout; the next handout (or
- * context destroy) drops the previous one, so at most one extra reference is
- * ever pinned.
- */
-static SSL_CTX *cwist_h3_get_ssl_ctx(void *peer_ctx, const struct sockaddr *local) {
-    (void)local;
-    cwist_http3_context *h3_ctx = (cwist_http3_context *)peer_ctx;
-    if (!h3_ctx) return NULL;
-    pthread_rwlock_wrlock(&h3_ctx->ssl_ctx_lock);
-    SSL_CTX *ssl_ctx = h3_ctx->ssl_ctx;
-    if (ssl_ctx) SSL_CTX_up_ref(ssl_ctx);
-    SSL_CTX *prev = h3_ctx->ssl_ctx_handout;
-    h3_ctx->ssl_ctx_handout = ssl_ctx;
-    pthread_rwlock_unlock(&h3_ctx->ssl_ctx_lock);
-    if (prev) SSL_CTX_free(prev);
-    return ssl_ctx;
-}
 
 /* ------------------------------------------------------------------ */
 /* Packet-out callback                                                */
@@ -1813,41 +951,6 @@ static int cwist_h3_packets_out(void *ctx, const struct lsquic_out_spec *specs, 
 }
 
 /* ------------------------------------------------------------------ */
-/* ALPN selection callback (BoringSSL)                                */
-/* ------------------------------------------------------------------ */
-
-/**
- * @brief ALPN selection callback (BoringSSL): pick "h3" or "h3-29".
- * @param out/onout Receives a pointer into the client's protocol list.
- * @retval SSL_TLSEXT_ERR_OK A supported protocol was selected.
- * @retval SSL_TLSEXT_ERR_ALERT_FATAL No supported protocol offered; abort
- *         the handshake with no_application_protocol (RFC 9001 section 8.1).
- */
-static int cwist_h3_alpn_select_cb(SSL *ssl, const uint8_t **out, uint8_t *outlen,
-                                   const uint8_t *in, unsigned inlen, void *arg) {
-    (void)ssl;
-    (void)arg;
-    static const char *const protos[] = {"h3", "h3-29"};
-    for (size_t p = 0; p < sizeof(protos) / sizeof(protos[0]); ++p) {
-        const char *proto = protos[p];
-        size_t plen = strlen(proto);
-        const uint8_t *ptr = in;
-        const uint8_t *end = in + inlen;
-        while (ptr < end) {
-            uint8_t len = *ptr++;
-            if (ptr + len > end) break;
-            if (len == plen && memcmp(ptr, proto, plen) == 0) {
-                *out = ptr;
-                *outlen = (uint8_t)plen;
-                return SSL_TLSEXT_ERR_OK;
-            }
-            ptr += len;
-        }
-    }
-    return SSL_TLSEXT_ERR_ALERT_FATAL;
-}
-
-/* ------------------------------------------------------------------ */
 /* Stream callbacks                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -1886,7 +989,7 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
     cc->h3_ctx = h3_ctx;
     bool early_done = false;
     int early_group = 0;
-    bool early = h3_early_claim(conn, &early_done, &early_group);
+    bool early = cwist_h3_priv_early_claim(conn, &early_done, &early_group);
     cc->tls_early = (early && !early_done) ? 1 : 0;
     cc->tls_done = early_done ? 1 : 0;
     if (early_done && early_group) cc->tls_group = early_group;
@@ -1894,7 +997,7 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
     cc->conn = conn;
     cc->owner = pthread_self();
     lsquic_conn_set_ctx(conn, (lsquic_conn_ctx_t *)cc);
-    h3_reg_add(cc);
+    cwist_h3_priv_reg_add(cc);
     return (lsquic_conn_ctx_t *)cc;
 }
 
@@ -1908,7 +1011,7 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
  */
 static void cwist_h3_on_conn_closed(lsquic_conn_t *conn) {
     if (!conn) return;
-    h3_early_clear_fail(conn);
+    cwist_h3_priv_early_clear_fail(conn);
     char errbuf[256] = {0};
     enum LSQUIC_CONN_STATUS status = lsquic_conn_status(conn, errbuf, sizeof(errbuf));
     fprintf(stderr, "[HTTP/3] Conn close status=%d msg=%s\n", (int)status,
@@ -1921,7 +1024,7 @@ static void cwist_h3_on_conn_closed(lsquic_conn_t *conn) {
     if (cc) {
         /* After this no sender can reach cc: one that found it before
          * held the stripe lock until it was done with it. */
-        h3_reg_remove(cc);
+        cwist_h3_priv_reg_remove(cc);
         pthread_mutex_lock(&cc->dgram_lock);
         h3_dgram_node_t *n = cc->dgram_head;
         cc->dgram_head = cc->dgram_tail = NULL;
@@ -1936,7 +1039,7 @@ static void cwist_h3_on_conn_closed(lsquic_conn_t *conn) {
         cc->dgc_stream = NULL;
 #endif
         pthread_mutex_unlock(&cc->dgram_lock);
-        h3_dgram_free_list(n);
+        cwist_h3_priv_dgram_free_list(n);
         pthread_mutex_destroy(&cc->dgram_lock);
         free(cc);
     }
@@ -1976,13 +1079,13 @@ static void cwist_h3_on_conncloseframe_received(lsquic_conn_t *conn, int app_err
  * points it at its middleware executor while a route handler runs and
  * clears it afterwards, so inside an app handler it is not a stream, and
  * neither is it for a request that did not arrive over HTTP/3. */
-static _Thread_local const cwist_http_request *t_h3_handler_req;
-static _Thread_local lsquic_stream_t *t_h3_handler_stream;
+_Thread_local const cwist_http_request *cwist_h3_priv_handler_req;
+_Thread_local lsquic_stream_t *cwist_h3_priv_handler_stream;
 
 /* Stream of @p req when it is the HTTP/3 request being handled on this
  * thread, else NULL. */
 static lsquic_stream_t *h3_handler_stream(const cwist_http_request *req) {
-    return (req && req == t_h3_handler_req) ? t_h3_handler_stream : NULL;
+    return (req && req == cwist_h3_priv_handler_req) ? cwist_h3_priv_handler_stream : NULL;
 }
 
 cwist_sstring *cwist_http3_request_client_ip(const cwist_http_request *req) {
@@ -2163,7 +1266,7 @@ int cwist_http3_response_header_value_is_safe(const char *value) {
  * @brief Answer with a JSON error: @p status, @p body_json as the body (when
  *        the response has one) and Content-Type: application/json.
  */
-static void h3_json_error(cwist_http_response *res, int status, const char *body_json) {
+void cwist_h3_priv_json_error(cwist_http_response *res, int status, const char *body_json) {
     res->status_code = status;
     if (res->body) cwist_sstring_assign(res->body, body_json);
     cwist_http_header_add(&res->headers, "Content-Type", "application/json");
@@ -2244,7 +1347,7 @@ static bool h3_port_is_default(const char *port, size_t len, uint16_t default_po
 
 /* Compare Host and :authority per RFC 3986 section 6.2 / RFC 9114 section 4.3.1:
  * host names case-insensitively and omitted port equal to default port 443 (#1867). */
-static bool h3_authority_matches(const char *a, size_t a_len, const char *b, size_t b_len,
+bool cwist_h3_priv_authority_matches(const char *a, size_t a_len, const char *b, size_t b_len,
                                  uint16_t default_port) {
     size_t ah, bh, ap_len, bp_len;
     const char *ap, *bp;
@@ -2281,7 +1384,7 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
     if (strcmp(name, ":authority") == 0 || strcmp(name, "host") == 0) {
         if (!cwist_http_host_is_valid(value, value_len)) return -1;
         const char *existing = cwist_http_header_get(req->headers, "host");
-        if (existing && !h3_authority_matches(existing, strlen(existing), value, value_len, 443))
+        if (existing && !cwist_h3_priv_authority_matches(existing, strlen(existing), value, value_len, 443))
             return -1;
         if (!existing) {
             cwist_error_t err = cwist_http_header_add(&req->headers, "host", value);
@@ -2362,7 +1465,7 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
             cap *= 2;
         }
         if (cap < need || cap > CWIST_SEQ_HEADER_SIZE + UINT16_MAX) return -1;
-        if (!h3_body_charge(st, cap - st->seq_cap)) return -2;
+        if (!cwist_h3_priv_body_charge(st, cap - st->seq_cap)) return -2;
         unsigned char *tmp = realloc(st->seq_buf, cap);
         if (!tmp) return -1;
         st->seq_buf = tmp;
@@ -2384,7 +1487,7 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
             size_t reserve = (size_t)chunk.total * chunk.chunk_size;
             if (reserve > CWIST_HTTP_MAX_BODY_SIZE) reserve = CWIST_HTTP_MAX_BODY_SIZE;
             reserve += (size_t)chunk.total * (sizeof(bool) + sizeof(uint16_t));
-            if (!h3_body_charge(st, reserve)) return -2;
+            if (!cwist_h3_priv_body_charge(st, reserve)) return -2;
             st->body_assembler = cwist_seq_assembler_create_limited(CWIST_HTTP_MAX_BODY_SIZE);
             if (!st->body_assembler) return -1;
         }
@@ -2436,14 +1539,14 @@ static void h3_reject_incomplete_request(lsquic_stream_t *stream, h3_stream_ctx_
  * WebSocket client never sends. The request never reaches the handler.
  */
 static void h3_reject_connect(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
-    h3_body_release(st);
+    cwist_h3_priv_body_release(st);
     st->malformed = 1;
     if (!st->res) st->res = cwist_http_response_create();
     if (!st->res) {
         lsquic_stream_close(stream);
         return;
     }
-    h3_json_error(st->res, CWIST_HTTP_NOT_IMPLEMENTED, "{\"error\":\"CONNECT not supported\"}");
+    cwist_h3_priv_json_error(st->res, CWIST_HTTP_NOT_IMPLEMENTED, "{\"error\":\"CONNECT not supported\"}");
     st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
     lsquic_stream_shutdown(stream, 0);
@@ -2456,13 +1559,13 @@ static void h3_reject_connect(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
  *        reaches the handler.
  */
 static void h3_reject_too_large(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
-    h3_body_release(st);
+    cwist_h3_priv_body_release(st);
     if (!st->res) st->res = cwist_http_response_create();
     if (!st->res) {
         lsquic_stream_close(stream);
         return;
     }
-    h3_json_error(st->res, 413 /* Payload Too Large */, "{\"error\":\"payload too large\"}");
+    cwist_h3_priv_json_error(st->res, 413 /* Payload Too Large */, "{\"error\":\"payload too large\"}");
     st->malformed = 1;
     st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
@@ -2478,13 +1581,13 @@ static void h3_reject_body_budget(lsquic_stream_t *stream, h3_stream_ctx_t *st) 
     CWIST_LOG_WARN("[HTTP/3] request body budget of %zu bytes exceeded on a "
                    "connection; answering 503",
                    H3_CONN_BODY_BUDGET);
-    h3_body_release(st);
+    cwist_h3_priv_body_release(st);
     if (!st->res) st->res = cwist_http_response_create();
     if (!st->res) {
         lsquic_stream_close(stream);
         return;
     }
-    h3_json_error(st->res, CWIST_HTTP_SERVICE_UNAVAILABLE,
+    cwist_h3_priv_json_error(st->res, CWIST_HTTP_SERVICE_UNAVAILABLE,
                   "{\"error\":\"too much buffered request data\"}");
     st->malformed = 1;
     st->response_ready = 1;
@@ -2502,7 +1605,7 @@ static void h3_reject_internal_error(lsquic_stream_t *stream, h3_stream_ctx_t *s
     st->headers_done = 1;
     if (!st->res) st->res = cwist_http_response_create();
     if (st->res)
-        h3_json_error(st->res, CWIST_HTTP_INTERNAL_ERROR, "{\"error\":\"internal error\"}");
+        cwist_h3_priv_json_error(st->res, CWIST_HTTP_INTERNAL_ERROR, "{\"error\":\"internal error\"}");
     st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
     lsquic_stream_shutdown(stream, 0);
@@ -2514,7 +1617,7 @@ static void h3_reject_expectation(lsquic_stream_t *stream, h3_stream_ctx_t *st) 
     st->headers_done = 1;
     if (!st->res) st->res = cwist_http_response_create();
     if (st->res)
-        h3_json_error(st->res, CWIST_HTTP_EXPECTATION_FAILED,
+        cwist_h3_priv_json_error(st->res, CWIST_HTTP_EXPECTATION_FAILED,
                       "{\"error\":\"expectation failed\"}");
     st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
@@ -2532,7 +1635,7 @@ static void h3_reject_header_too_large(lsquic_stream_t *stream, h3_stream_ctx_t 
     st->headers_done = 1;
     if (!st->res) st->res = cwist_http_response_create();
     if (st->res)
-        h3_json_error(st->res, 431 /* Request Header Fields Too Large */,
+        cwist_h3_priv_json_error(st->res, 431 /* Request Header Fields Too Large */,
                       "{\"error\":\"request header fields too large\"}");
     st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
@@ -2742,7 +1845,7 @@ static bool h3_trailer_is_prohibited(const char *name) {
 static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
                               const cwist_h3_hset_t *hs) {
     if (hs->overflow) {
-        h3_body_release(st);
+        cwist_h3_priv_body_release(st);
         h3_reject_header_too_large(stream, st);
         return false;
     }
@@ -2755,7 +1858,7 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
         size_t name_len = xhdr->name_len;
         size_t value_len = xhdr->val_len;
         if (name_len > H3_MAX_HEADER_NAME_LEN) {
-            h3_body_release(st);
+            cwist_h3_priv_body_release(st);
             h3_reject_header_too_large(stream, st);
             return false;
         }
@@ -2763,7 +1866,7 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
             name[0] == ':' || !h3_field_name_is_valid(name, name_len) ||
             !h3_field_value_is_valid(value, value_len) ||
             h3_field_is_connection_specific(name, name_len, value, value_len)) {
-            h3_body_release(st);
+            cwist_h3_priv_body_release(st);
             h3_reject_malformed_request(stream, st);
             return false;
         }
@@ -2779,7 +1882,7 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
                 cwist_http_header_add(&st->req->trailers, name_scratch, value_scratch);
             if (!cwist_error_is_ok(&terr)) {
                 cwist_error_dispose(&terr);
-                h3_body_release(st);
+                cwist_h3_priv_body_release(st);
                 h3_reject_internal_error(stream, st);
                 return false;
             }
@@ -2845,55 +1948,16 @@ static bool h3_stream_is_early_data(const cwist_http3_context *h3_ctx, const h3_
            (st->early_seen || !ecc || ecc->tls_early);
 }
 
-#ifdef CWIST_WEBTRANSPORT_SERVER
-static size_t h3_wt_header_count(const cwist_http_header_node *head, const char *key) {
-    size_t n = 0;
-    for (const cwist_http_header_node *curr = head; curr; curr = curr->next) {
-        if (curr->key && curr->key->data && strcasecmp(curr->key->data, key) == 0) n++;
-    }
-    return n;
-}
-
-/* Default same-origin check for WebTransport extended CONNECT (over HTTPS).
- * Rejects duplicate Origin/Host headers and any Origin whose scheme is not
- * https or whose authority does not match Host (default port 443 omitted).
- * Requests with no Origin header are allowed so non-browser clients (and
- * existing WebTransport tests that omit Origin) continue to connect;
- * browsers always send Origin on WebTransport handshakes. */
-static bool h3_wt_origin_allowed(cwist_http_header_node *headers) {
-    size_t origin_count = h3_wt_header_count(headers, "origin");
-    if (h3_wt_header_count(headers, "host") > 1 || origin_count > 1) return false;
-    if (origin_count == 0) return true;
-    const char *origin = cwist_http_header_get(headers, "origin");
-    const char *host = cwist_http_header_get(headers, "host");
-    if (!origin || !host) return false;
-    if (strncasecmp(origin, "https://", 8) != 0) return false;
-    const char *auth = origin + 8;
-    size_t alen = strlen(auth);
-    if (alen == 0 || memchr(auth, '/', alen) || memchr(auth, '@', alen) ||
-        memchr(auth, '?', alen) || memchr(auth, '#', alen))
-        return false;
-    size_t hlen = strlen(host);
-    while (hlen > 0 && (host[hlen - 1] == ' ' || host[hlen - 1] == '\t')) hlen--;
-    while (hlen > 0 && (*host == ' ' || *host == '\t')) {
-        host++;
-        hlen--;
-    }
-    if (hlen == 0) return false;
-    return h3_authority_matches(auth, alen, host, hlen, 443);
-}
-#endif
-
 #if defined(CWIST_WT_SESSION_API) || defined(CWIST_WT_STOCK_LSQUIC)
 static void h3_reject_too_early(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
-    h3_body_release(st);
+    cwist_h3_priv_body_release(st);
     st->malformed = 1;
     if (!st->res) st->res = cwist_http_response_create();
     if (!st->res) {
         lsquic_stream_close(stream);
         return;
     }
-    h3_json_error(st->res, 425 /* Too Early */,
+    cwist_h3_priv_json_error(st->res, 425 /* Too Early */,
                   "{\"error\":\"too early, retry after handshake\"}");
     st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
@@ -2912,242 +1976,6 @@ static bool h3_early_request_allowed(h3_conn_ctx_t *cc, const cwist_http_request
     cc->early_requests++;
     return true;
 }
-
-/**
- * @brief Whether a method is idempotent (RFC 9110 section 9.2.2); backs the
- *        public cwist_http3_method_is_idempotent().
- */
-static bool h3_method_is_idempotent(cwist_http_method_t method) {
-    switch (method) {
-        case CWIST_HTTP_GET:
-        case CWIST_HTTP_HEAD:
-        case CWIST_HTTP_PUT:
-        case CWIST_HTTP_DELETE:
-        case CWIST_HTTP_OPTIONS: return true;
-        default: return false;
-    }
-}
-
-#ifdef CWIST_WT_STOCK_LSQUIC
-/* ------------------------------------------------------------------ */
-/* WebTransport on stock lsquic                                       */
-/* ------------------------------------------------------------------ */
-
-/* Stock lsquic (LSQUIC_WEBTRANSPORT_SERVER_SUPPORT) advertises the draft-02
- * SETTINGS and turns a peer bidi stream that opens with the 0x41 signal into
- * a raw byte stream tagged with its session id; the rest lives here. The
- * session is the extended-CONNECT stream, kept open after a 2xx response.
- * Datagrams carry the session's quarter stream id (RFC 9297 Section 2.1).
- * Closing writes a CLOSE_WEBTRANSPORT_SESSION capsule and FIN on the CONNECT
- * stream. Everything runs on the engine thread, so the per-connection
- * session list needs no lock. */
-
-#define H3_WT_CLOSE_SESSION_CAPSULE UINT64_C(0x2843)
-#define H3_WT_MAX_CLOSE_REASON 1024
-/* lsquic (this baseline) has no "largest DATAGRAM payload" query: assume the
- * 1200-byte QUIC minimum minus short-header, AEAD and frame overhead. */
-#define H3_WT_DATAGRAM_BUDGET (1200 - 64)
-
-/** @brief QUIC variable-length integer size of @p v (RFC 9000 Section 16). */
-static size_t h3_wt_varint_len(uint64_t v) {
-    return v < 64 ? 1 : v < 16384 ? 2 : v < 1073741824 ? 4 : 8;
-}
-
-/**
- * @brief Encode @p v as a QUIC varint into @p p.
- * @return Bytes written (1, 2, 4 or 8).  @p v must be below 2^62.
- */
-static size_t h3_wt_varint_write(unsigned char *p, uint64_t v) {
-    size_t n = h3_wt_varint_len(v);
-    for (size_t i = 0; i < n; i++) p[n - 1 - i] = (unsigned char)(v >> (8 * i));
-    p[0] |= (unsigned char)((n == 1 ? 0 : n == 2 ? 1 : n == 4 ? 2 : 3) << 6);
-    return n;
-}
-
-/**
- * @brief Decode a QUIC varint from @p p.
- * @return Bytes consumed, or 0 when @p len is too short.
- */
-static size_t h3_wt_varint_read(const unsigned char *p, size_t len, uint64_t *out) {
-    if (len == 0) return 0;
-    size_t n = (size_t)1 << (p[0] >> 6);
-    if (len < n) return 0;
-    uint64_t v = p[0] & 0x3f;
-    for (size_t i = 1; i < n; i++) v = (v << 8) | p[i];
-    *out = v;
-    return n;
-}
-
-/** @brief Accepted session on @p conn whose CONNECT stream id is @p id. */
-static cwist_wt_handle_t *h3_wt_find_session(lsquic_conn_t *conn, uint64_t id) {
-    h3_conn_ctx_t *cc = conn ? (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn) : NULL;
-    for (cwist_wt_handle_t *h = cc ? cc->wt_sessions : NULL; h; h = h->next_session) {
-        if (h->session_id == id) return h;
-    }
-    return NULL;
-}
-
-/** @brief Remove @p session from its connection's session list. */
-static void h3_wt_unlink_session(cwist_wt_handle_t *session) {
-    h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(session->conn);
-    if (!cc) return;
-    for (cwist_wt_handle_t **link = &cc->wt_sessions; *link; link = &(*link)->next_session) {
-        if (*link == session) {
-            *link = session->next_session;
-            break;
-        }
-    }
-    session->next_session = NULL;
-}
-
-/**
- * @brief Run the app's session handler for an extended CONNECT.
- *
- * A 2xx keeps the CONNECT stream open as the session: the response goes out
- * as HEADERS without FIN.  Any other status is sent as an ordinary response
- * and the session handle is freed when the handler returns.
- */
-static void h3_wt_open_session(lsquic_stream_t *stream, h3_stream_ctx_t *st,
-                               cwist_http3_context *h3_ctx) {
-    st->wt_dispatched = 1;
-    lsquic_conn_t *conn = lsquic_stream_conn(stream);
-    h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
-    if (!st->res) st->res = cwist_http_response_create();
-    if (!st->res) {
-        lsquic_stream_close(stream);
-        return;
-    }
-    if (!h3_wt_origin_allowed(st->req ? st->req->headers : NULL)) {
-        h3_json_error(st->res, CWIST_HTTP_FORBIDDEN,
-                      "{\"error\":\"webtransport origin forbidden\"}");
-        st->malformed = 1;
-        st->response_ready = 1;
-        lsquic_stream_wantread(stream, 0);
-        lsquic_stream_shutdown(stream, 0);
-        lsquic_stream_wantwrite(stream, 1);
-        return;
-    }
-    cwist_wt_handle_t *session =
-        cc ? cwist_wt_handle_new(CWIST_WT_HANDLE_SESSION, stream) : NULL;
-    if (!session) {
-        lsquic_stream_close(stream);
-        return;
-    }
-    session->conn = conn;
-    session->session_id = lsquic_stream_id(stream);
-    session->next_session = cc->wt_sessions;
-    cc->wt_sessions = session;
-
-    const cwist_http_request *outer_req = t_h3_handler_req;
-    lsquic_stream_t *outer_stream = t_h3_handler_stream;
-    t_h3_handler_req = st->req;
-    t_h3_handler_stream = stream;
-    h3_ctx->wt_handler(st->req, st->res, session);
-    t_h3_handler_req = outer_req;
-    t_h3_handler_stream = outer_stream;
-
-    if (st->res->status_code >= 200 && st->res->status_code < 300) {
-        st->wt_session = session;
-        if (st->res->body && st->res->body->size > 0) {
-            CWIST_LOG_WARN("[HTTP/3] WebTransport session response body dropped");
-            cwist_sstring_assign(st->res->body, "");
-        }
-        cwist_http_header_add(&st->res->headers, "sec-webtransport-http3-draft", "draft02");
-        st->response_ready = 1;
-        lsquic_stream_wantwrite(stream, 1);
-        return;
-    }
-    h3_wt_unlink_session(session);
-    cwist_wt_handle_free(session);
-    st->response_ready = 1;
-    lsquic_stream_wantread(stream, 0);
-    lsquic_stream_shutdown(stream, 0);
-    lsquic_stream_wantwrite(stream, 1);
-}
-
-/**
- * @brief Read side of an accepted session's CONNECT stream.
- *
- * Capsules carry nothing the server acts on, so they are drained.  FIN or a
- * reset ends the session; the stream is closed and on_close frees the
- * handle.
- */
-static void h3_wt_session_on_read(lsquic_stream_t *stream) {
-    unsigned char buf[1024];
-    ssize_t n;
-    while ((n = lsquic_stream_read(stream, buf, sizeof(buf))) > 0) {
-    }
-    if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
-        lsquic_stream_close(stream);
-    }
-}
-
-/**
- * @brief Bind a peer-opened WebTransport bidi stream to its session.
- * @retval true lsquic tagged @p stream as a WebTransport stream; it is now
- *         st->wt_stream, or closed when its session is unknown.  It must
- *         not be treated as a request.
- * @retval false An ordinary request stream.
- *
- * lsquic tags the stream while its filter reads the first frame header,
- * which happens before on_read or inside the first lsquic_stream_read();
- * that read then fails without consuming payload, so nothing is lost.
- */
-static bool h3_wt_adopt_stream(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
-    if (st->wt_stream) return true;
-    if (!lsquic_stream_is_webtransport_client_bidi_stream(stream)) return false;
-    int sid = lsquic_stream_get_webtransport_session_stream_id(stream);
-    cwist_wt_handle_t *session =
-        sid >= 0 ? h3_wt_find_session(lsquic_stream_conn(stream), (uint64_t)sid) : NULL;
-    cwist_wt_handle_t *handle =
-        session ? cwist_wt_handle_new(CWIST_WT_HANDLE_STREAM, stream) : NULL;
-    if (!handle) {
-        lsquic_stream_close(stream);
-        return true;
-    }
-    st->wt_stream = handle;
-    return true;
-}
-
-/**
- * @brief on_read for a WebTransport stream: hand it to the app's new-stream
- *        handler, which reads with cwist_webtransport_read().  Without a
- *        handler the data is discarded.
- */
-static void h3_wt_stream_on_read(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
-    cwist_http3_context *ctx = h3_shared_ctx(lsquic_stream_conn(stream));
-    if (ctx && ctx->wt_new_stream_handler) {
-        ctx->wt_new_stream_handler(st->wt_stream, ctx->wt_new_stream_ctx);
-        return;
-    }
-    unsigned char buf[4096];
-    ssize_t n;
-    while ((n = lsquic_stream_read(stream, buf, sizeof(buf))) > 0) {
-    }
-    if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
-        lsquic_stream_close(stream);
-    }
-}
-
-/**
- * @brief Strip a WebTransport datagram's quarter stream id.
- * @return true when @p buf belongs to an accepted session on @p conn;
- *         @p payload / @p payload_len then describe the application bytes.
- */
-static bool h3_wt_datagram_payload(lsquic_conn_t *conn, const void *buf, size_t len,
-                                   const void **payload, size_t *payload_len) {
-    h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
-    if (!cc || !cc->wt_sessions) return false;
-    uint64_t quarter = 0;
-    size_t n = h3_wt_varint_read((const unsigned char *)buf, len, &quarter);
-    if (n == 0 || quarter > (UINT64_MAX >> 2) || !h3_wt_find_session(conn, quarter << 2)) {
-        return false;
-    }
-    *payload = (const unsigned char *)buf + n;
-    *payload_len = len - n;
-    return true;
-}
-#endif /* CWIST_WT_STOCK_LSQUIC */
 
 /**
  * @brief on_read callback: consume the request and dispatch it.
@@ -3171,7 +1999,7 @@ static bool h3_wt_datagram_payload(lsquic_conn_t *conn, const void *buf, size_t 
  * bound to their own session stream, so the two never mix. */
 
 static void h3_dgc_free_queue(h3_dgram_node_t *n) {
-    h3_dgram_free_list(n);
+    cwist_h3_priv_dgram_free_list(n);
 }
 
 /** @brief HTTP Datagram on the channel: hand the payload to datagram_cb. */
@@ -3199,7 +2027,7 @@ static int h3_dgc_on_dg_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h, s
     if (n) {
         cc->dgc_head = n->next;
         if (!cc->dgc_head) cc->dgc_tail = NULL;
-        h3_dgram_unaccount_locked(cc, n);
+        cwist_h3_priv_dgram_unaccount_locked(cc, n);
     }
     if (!cc->dgc_head) lsquic_stream_want_http_dg_write(stream, 0);
     pthread_mutex_unlock(&cc->dgram_lock);
@@ -3296,7 +2124,7 @@ static void h3_dgc_detach(lsquic_stream_t *stream) {
         cc->dgc_stream = NULL;
         q = cc->dgc_head;
         cc->dgc_head = cc->dgc_tail = NULL;
-        for (h3_dgram_node_t *n = q; n; n = n->next) h3_dgram_unaccount_locked(cc, n);
+        for (h3_dgram_node_t *n = q; n; n = n->next) cwist_h3_priv_dgram_unaccount_locked(cc, n);
     }
     pthread_mutex_unlock(&cc->dgram_lock);
     h3_dgc_free_queue(q);
@@ -3312,91 +2140,21 @@ static void h3_dgc_detach(lsquic_stream_t *stream) {
  *         queue full or out of memory), 1 no channel: use the raw DATAGRAM
  *         path.
  */
-static int h3_dgc_send_locked(h3_conn_ctx_t *cc, const void *prefix, size_t prefix_len,
+int cwist_h3_priv_dgc_send_locked(h3_conn_ctx_t *cc, const void *prefix, size_t prefix_len,
                               const void *data, size_t len, bool local) {
     lsquic_stream_t *stream = cc->dgc_stream;
     if (!stream) return 1;
     if (len > SIZE_MAX - prefix_len) return -1;
     size_t total = prefix_len + len;
     if (local && total > lsquic_stream_get_max_http_dg_size(stream)) return -1;
-    if (!h3_dgram_room_locked(cc, total)) return -1;
-    h3_dgram_node_t *node = h3_dgram_node_new_prefixed(prefix, prefix_len, data, len);
+    if (!cwist_h3_priv_dgram_room_locked(cc, total)) return -1;
+    h3_dgram_node_t *node = cwist_h3_priv_dgram_node_new_prefixed(prefix, prefix_len, data, len);
     if (!node) return -1;
-    h3_dgram_append_locked(cc, &cc->dgc_head, &cc->dgc_tail, node);
+    cwist_h3_priv_dgram_append_locked(cc, &cc->dgc_head, &cc->dgc_tail, node);
     if (local) lsquic_stream_want_http_dg_write(stream, 1);
     return 0;
 }
 #endif /* CWIST_WT_SESSION_API */
-
-#ifdef CWIST_WT_SESSION_API
-/**
- * @brief Accept a WebTransport extended CONNECT as soon as its header block
- *        is in (session API backend).
- *
- * The client keeps the CONNECT stream open for the whole session, and FIN
- * on it ends the session, so waiting for end of stream (as this backend
- * used to) meant browsers never got a response. On success lsquic's
- * WebTransport layer owns the stream: its read side stays open for
- * capsules such as CLOSE_WEBTRANSPORT_SESSION. On failure the handler's
- * non-2xx status, or 500, is sent as an ordinary response.
- */
-static void h3_wt_session_accept(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
-    if (!st->res) st->res = cwist_http_response_create();
-    if (!st->res) {
-        lsquic_stream_close(stream);
-        return;
-    }
-    if (!h3_wt_origin_allowed(st->req ? st->req->headers : NULL)) {
-        h3_json_error(st->res, CWIST_HTTP_FORBIDDEN,
-                      "{\"error\":\"webtransport origin forbidden\"}");
-        st->malformed = 1;
-        st->response_ready = 1;
-        lsquic_stream_wantread(stream, 0);
-        lsquic_stream_shutdown(stream, 0);
-        lsquic_stream_wantwrite(stream, 1);
-        return;
-    }
-    char *host = cwist_http_header_get(st->req->headers, "host");
-    char *origin = cwist_http_header_get(st->req->headers, "origin");
-    struct lsquic_wt_connect_info info = {
-        .wtci_authority = host,
-        .wtci_path = st->req->path ? st->req->path->data : NULL,
-        .wtci_origin = origin,
-        .wtci_protocol = NULL,
-        .wtci_draft = lsquic_wt_peer_draft(lsquic_stream_conn(stream)),
-    };
-    struct lsquic_wt_accept_params params = {
-        .wtap_status = LSQUIC_WTAP_STATUS_DEFAULT,
-        .wtap_wt_if = &cwist_h3_wt_if,
-        .wtap_wt_if_ctx = st,
-        .wtap_connect_info = &info,
-        .wtap_datagram_send_mode = LSQUIC_HTTP_DG_SEND_DEFAULT,
-    };
-    st->wt_taken = 1;
-    if (lsquic_wt_accept(stream, &params) == 0) {
-        lsquic_stream_flush(stream);
-        return;
-    }
-    st->wt_taken = 0;
-    /* Accept failed or app rejected: preserve a non-2xx status set by
-     * wt_handler; otherwise answer 500. */
-    if (st->res->status_code >= 200 && st->res->status_code < 300) {
-        CWIST_LOG_WARN("[HTTP/3] WebTransport accept failed; answering 500");
-        st->res->status_code = CWIST_HTTP_INTERNAL_ERROR;
-        if (st->res->body && st->res->body->size == 0) {
-            cwist_sstring_assign(st->res->body, "{\"error\":\"webtransport accept failed\"}");
-        }
-        if (st->res->headers) {
-            cwist_http_header_add(&st->res->headers, "Content-Type", "application/json");
-        }
-    }
-    st->malformed = 1; /* never dispatched to the request handler */
-    st->response_ready = 1;
-    lsquic_stream_wantread(stream, 0);
-    lsquic_stream_shutdown(stream, 0);
-    lsquic_stream_wantwrite(stream, 1);
-}
-#endif
 
 static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     h3_stream_ctx_t *st = (h3_stream_ctx_t *)st_h;
@@ -3411,12 +2169,12 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
     ssize_t nread;
 
 #ifdef CWIST_WT_STOCK_LSQUIC
-    if (h3_wt_adopt_stream(stream, st)) {
-        if (st->wt_stream) h3_wt_stream_on_read(stream, st);
+    if (cwist_h3_priv_wt_adopt_stream(stream, st)) {
+        if (st->wt_stream) cwist_h3_priv_wt_stream_on_read(stream, st);
         return;
     }
     if (st->wt_session) {
-        h3_wt_session_on_read(stream);
+        cwist_h3_priv_wt_session_on_read(stream);
         return;
     }
 #endif
@@ -3450,7 +2208,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                 h3_reject_too_early(stream, st);
                 return;
             }
-            h3_wt_session_accept(stream, st);
+            cwist_h3_priv_wt_session_accept(stream, st);
             return;
         }
     }
@@ -3465,7 +2223,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                 h3_reject_too_early(stream, st);
                 return;
             }
-            h3_wt_open_session(stream, st, h3_ctx);
+            cwist_h3_priv_wt_open_session(stream, st, h3_ctx);
             return;
         }
     }
@@ -3513,7 +2271,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
              * overshoot it (a 10 MiB body used to take 16 MiB). */
             if (new_cap > CWIST_HTTP_MAX_BODY_SIZE) new_cap = CWIST_HTTP_MAX_BODY_SIZE;
             size_t grow = new_cap - st->body_cap;
-            if (!h3_body_charge(st, grow)) {
+            if (!cwist_h3_priv_body_charge(st, grow)) {
                 /* The connection already buffers as much request body as
                  * it may: refuse this request (503) and stop reading it. */
                 h3_reject_body_budget(stream, st);
@@ -3556,7 +2314,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                 st->res = cwist_http_response_create();
                 if (st->res) {
                     cwist_http_header_add(&st->res->headers, "x-cwist-retry", "1");
-                    h3_json_error(st->res, CWIST_HTTP_BAD_REQUEST,
+                    cwist_h3_priv_json_error(st->res, CWIST_HTTP_BAD_REQUEST,
                                   "{\"error\":\"incomplete sequenced body, retry\"}");
                 }
                 st->response_ready = 1;
@@ -3567,7 +2325,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             }
             /* Read the body straight from the assembler (charged to the
              * budget) instead of copying it into another, uncharged buffer
-             * first; h3_body_release() below frees it. */
+             * first; cwist_h3_priv_body_release() below frees it. */
             body_data = (const char *)assembled;
             body_len = assembled_len;
         }
@@ -3590,7 +2348,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                 if (st->res) cwist_http_response_destroy(st->res);
                 st->res = cwist_http_response_create();
                 if (st->res)
-                    h3_json_error(st->res, CWIST_HTTP_INTERNAL_ERROR,
+                    cwist_h3_priv_json_error(st->res, CWIST_HTTP_INTERNAL_ERROR,
                                   "{\"error\":\"request body allocation failed\"}");
                 st->response_ready = 1;
                 lsquic_stream_wantread(stream, 0);
@@ -3602,7 +2360,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         }
         /* The request owns a copy now; drop the receive buffer and its
          * share of the connection's body budget. */
-        h3_body_release(st);
+        cwist_h3_priv_body_release(st);
 
         st->res = cwist_http_response_create();
         if (st->res && st->req) {
@@ -3610,7 +2368,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             if (h3_ctx && h3_ctx->handler) {
                 /* 0-RTT replay guard: a request that completes before the
                  * TLS handshake does arrived (at least partly) as early data
-                 * (cc->tls_early, see h3_early_note()). lsquic_conn_status()
+                 * (cc->tls_early, see cwist_h3_priv_early_note()). lsquic_conn_status()
                  * cannot tell: it reads CONNECTED once early data is
                  * accepted. A connection without a context is treated as
                  * early. */
@@ -3624,7 +2382,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                      * body: without one the response goes out as HEADERS+FIN
                      * with no content-length, which some clients surface as
                      * an empty (0-byte) reply instead of status 425. */
-                    h3_json_error(st->res, 425 /* Too Early */,
+                    cwist_h3_priv_json_error(st->res, 425 /* Too Early */,
                                   "{\"error\":\"too early, retry after handshake\"}");
                 } else {
                     struct cwist_h3_async_queue *aq =
@@ -3633,13 +2391,13 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                     h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
                     cwist_tls_info_h3_set(st->req, cc ? cc->tls_group : 0);
                     cwist_async_h3_begin(st->req, aq, pending);
-                    const cwist_http_request *outer_req = t_h3_handler_req;
-                    lsquic_stream_t *outer_stream = t_h3_handler_stream;
-                    t_h3_handler_req = st->req;
-                    t_h3_handler_stream = stream;
+                    const cwist_http_request *outer_req = cwist_h3_priv_handler_req;
+                    lsquic_stream_t *outer_stream = cwist_h3_priv_handler_stream;
+                    cwist_h3_priv_handler_req = st->req;
+                    cwist_h3_priv_handler_stream = stream;
                     h3_ctx->handler(h3_ctx->user_ctx, st->req, st->res);
-                    t_h3_handler_req = outer_req;
-                    t_h3_handler_stream = outer_stream;
+                    cwist_h3_priv_handler_req = outer_req;
+                    cwist_h3_priv_handler_stream = outer_stream;
                     bool deferred = cwist_async_h3_end();
                     cwist_tls_info_h3_clear();
                     if (st->sse_handle) {
@@ -3687,8 +2445,8 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
 #ifdef CWIST_WT_STOCK_LSQUIC
         /* The read that runs lsquic's frame filter over a WebTransport
          * stream's signal fails; the stream is tagged by then. */
-        if (h3_wt_adopt_stream(stream, st)) {
-            if (st->wt_stream) h3_wt_stream_on_read(stream, st);
+        if (cwist_h3_priv_wt_adopt_stream(stream, st)) {
+            if (st->wt_stream) cwist_h3_priv_wt_stream_on_read(stream, st);
             return;
         }
 #endif
@@ -4356,10 +3114,10 @@ static void cwist_h3_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
 #endif
 #ifdef CWIST_WT_STOCK_LSQUIC
         if (st->wt_session) {
-            h3_wt_unlink_session(st->wt_session);
-            cwist_wt_handle_free(st->wt_session);
+            cwist_h3_priv_wt_unlink_session(st->wt_session);
+            cwist_h3_priv_wt_handle_free(st->wt_session);
         }
-        cwist_wt_handle_free(st->wt_stream);
+        cwist_h3_priv_wt_handle_free(st->wt_stream);
 #endif
         if (st->sse_handle) {
             atomic_store_explicit(&st->sse_handle->dead, 1, memory_order_release);
@@ -4375,7 +3133,7 @@ static void cwist_h3_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
         }
         cwist_http_request_destroy(st->req);
         cwist_http_response_destroy(st->res);
-        h3_body_release(st); /* also the sequenced-body buffers */
+        cwist_h3_priv_body_release(st); /* also the sequenced-body buffers */
         free(st);
     }
     (void)stream;
@@ -4406,7 +3164,7 @@ static ssize_t cwist_h3_on_dg_write(lsquic_conn_t *conn, void *buf, size_t len) 
         written = (ssize_t)n->len;
     }
     cc->dgram_head = n->next;
-    h3_dgram_unaccount_locked(cc, n);
+    cwist_h3_priv_dgram_unaccount_locked(cc, n);
     if (!cc->dgram_head) {
         cc->dgram_tail = NULL;
         lsquic_conn_set_min_datagram_size(conn, 0);
@@ -4432,7 +3190,7 @@ static void cwist_h3_on_datagram(lsquic_conn_t *conn, const void *buf, size_t le
      * quarter stream id, as with the session API backend. */
     const void *payload = NULL;
     size_t payload_len = 0;
-    if (h3_wt_datagram_payload(conn, buf, len, &payload, &payload_len)) {
+    if (cwist_h3_priv_wt_datagram_payload(conn, buf, len, &payload, &payload_len)) {
         deliver_buf = payload;
         deliver_len = payload_len;
     }
@@ -4466,230 +3224,12 @@ static void cwist_h3_on_http_dg_read(lsquic_stream_t *stream, lsquic_stream_ctx_
     /* Before the header section the method is not known yet: drop (RFC
      * 9297 section 2.1 allows dropping instead of buffering). */
     if (!st || !st->headers_done || st->malformed || st->response_ready || st->pending) return;
-    h3_body_release(st);
+    cwist_h3_priv_body_release(st);
     st->malformed = 1;
     st->headers_done = 1;
     lsquic_stream_reset(stream, H3_DATAGRAM_ERROR);
 }
 #endif
-
-#ifdef CWIST_WT_SESSION_API
-
-/**
- * @brief wti_on_session_open callback: accept an extended-CONNECT request as
- *        a WebTransport session.
- * @return Session ctx (a new session-kind cwist_wt_handle_t), or NULL if the
- *         stream ctx is unusable or the handle cannot be allocated.
- *
- * Invokes the application's wt_handler with the request/response pair so it
- * can respond and take over the session.
- */
-static lsquic_wt_session_ctx_t *
-cwist_h3_wt_on_session_open(void *ctx, lsquic_wt_session_t *sess,
-                            const struct lsquic_wt_connect_info *info) {
-    (void)info;
-    h3_stream_ctx_t *st = (h3_stream_ctx_t *)ctx;
-    if (st && st->req && st->res) {
-        if (!h3_wt_origin_allowed(st->req->headers)) {
-            h3_json_error(st->res, CWIST_HTTP_FORBIDDEN,
-                          "{\"error\":\"webtransport origin forbidden\"}");
-            return NULL;
-        }
-        lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
-        cwist_http3_context *h3_ctx = h3_shared_ctx(conn);
-        cwist_wt_handle_t *session_handle = cwist_wt_handle_new(CWIST_WT_HANDLE_SESSION, sess);
-        if (!session_handle) return NULL;
-        if (h3_ctx && h3_ctx->wt_handler) {
-            const cwist_http_request *outer_req = t_h3_handler_req;
-            lsquic_stream_t *outer_stream = t_h3_handler_stream;
-            t_h3_handler_req = st->req;
-            t_h3_handler_stream = st->stream;
-            h3_ctx->wt_handler(st->req, st->res, session_handle);
-            t_h3_handler_req = outer_req;
-            t_h3_handler_stream = outer_stream;
-            if (st->res->status_code < 200 || st->res->status_code >= 300) {
-                cwist_wt_handle_free(session_handle);
-                return NULL;
-            }
-        }
-        return (lsquic_wt_session_ctx_t *)session_handle;
-    }
-    return NULL;
-}
-
-/**
- * @brief wti_on_session_rejected callback: the peer rejected the session.
- * Intentionally a no-op; rejection details are not surfaced to the app.
- */
-static void cwist_h3_wt_on_session_rejected(void *ctx, const struct lsquic_wt_connect_info *info,
-                                            unsigned status, const char *reason,
-                                            size_t reason_len) {
-    (void)ctx;
-    (void)info;
-    (void)status;
-    (void)reason;
-    (void)reason_len;
-}
-
-/**
- * @brief wti_on_session_close callback: free the session handle (and its
- *        child handles).
- *
- * WebTransport application error codes are 32-bit on the wire. The lsquic
- * WebTransport branch declared these two callbacks with uint64_t when this
- * code was written; the branch head (litespeedtech/lsquic#629) narrows both
- * to uint32_t.
- */
-static void cwist_h3_wt_on_session_close(lsquic_wt_session_t *sess,
-                                         lsquic_wt_session_ctx_t *sess_ctx, uint32_t code,
-                                         const char *reason, size_t reason_len) {
-    (void)sess;
-    (void)code;
-    (void)reason;
-    (void)reason_len;
-    cwist_wt_handle_free((cwist_wt_handle_t *)sess_ctx);
-}
-
-/**
- * @brief Open-callback helper shared by the uni- and bidi-stream callbacks:
- *        wrap the stream in a stream-kind handle and notify the app.
- * @return Stream ctx (a stream-kind handle), or NULL only if handle
- *         allocation fails while a new-stream handler is registered.
- *
- * When no new-stream handler is registered the stream is still wrapped so it
- * stays readable; the app can take it over later.
- */
-static lsquic_stream_ctx_t *cwist_h3_wt_on_stream(lsquic_wt_session_t *sess,
-                                                  lsquic_stream_t *stream) {
-    cwist_http3_context *ctx = NULL;
-    if (sess) {
-        lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
-        if (conn) {
-            ctx = h3_shared_ctx(conn);
-        }
-    }
-    cwist_wt_handle_t *stream_handle = cwist_wt_handle_new(CWIST_WT_HANDLE_STREAM, stream);
-    if (!stream_handle) return NULL;
-    bool is_peer = (lsquic_wt_stream_initiator(stream) == LSQWT_CLIENT);
-    bool readable = (lsquic_wt_stream_dir(stream) == LSQWT_BIDI || is_peer);
-    if (readable && stream_handle->ptr) {
-        lsquic_stream_wantread(stream, 1);
-    }
-    /* Notify peer-initiated streams immediately. Server-initiated streams
-     * (opened via lsquic_wt_open_bidi/uni) are notified in
-     * h3_wt_finish_opened_stream() once lsquic_stream_call_on_new() has
-     * installed stream->st_ctx. Arm wantread before invoking user code so
-     * stream_handle is never dereferenced after the handler may close or
-     * free it. */
-    if (is_peer && ctx && ctx->wt_new_stream_handler) {
-        stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
-        ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
-    }
-    return (lsquic_stream_ctx_t *)stream_handle;
-}
-
-/**
- * @brief wti_on_uni_stream callback: peer opened a unidirectional stream.
- * Delegates to cwist_h3_wt_on_stream().
- */
-static lsquic_stream_ctx_t *cwist_h3_wt_on_uni_stream(lsquic_wt_session_t *sess,
-                                                      lsquic_stream_t *stream) {
-    return cwist_h3_wt_on_stream(sess, stream);
-}
-
-/**
- * @brief wti_on_bidi_stream callback: peer opened a bidirectional stream.
- * Delegates to cwist_h3_wt_on_stream().
- */
-static lsquic_stream_ctx_t *cwist_h3_wt_on_bidi_stream(lsquic_wt_session_t *sess,
-                                                       lsquic_stream_t *stream) {
-    return cwist_h3_wt_on_stream(sess, stream);
-}
-
-/**
- * @brief wti_on_stream_read callback: first data on a WT stream; notifies
- *        the app's new-stream handler once with the stream handle.
- */
-static void cwist_h3_wt_on_stream_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
-    cwist_wt_handle_t *stream_handle = (cwist_wt_handle_t *)st_h;
-    if (!stream_handle || (stream_handle->flags & CWIST_WT_HANDLE_FLAG_NOTIFIED)) return;
-    lsquic_wt_session_t *sess = lsquic_wt_session_from_stream(stream);
-    if (!sess) return;
-    lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
-    cwist_http3_context *ctx = h3_shared_ctx(conn);
-    if (ctx && ctx->wt_new_stream_handler) {
-        stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
-        ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
-    }
-}
-
-/**
- * @brief wti_on_stream_write callback: nothing to write from the server
- *        side for WT streams; no-op.
- */
-static void cwist_h3_wt_on_stream_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
-    (void)stream;
-    (void)st_h;
-}
-
-/**
- * @brief wti_on_stream_close callback: free the stream handle.
- */
-static void cwist_h3_wt_on_stream_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
-    /* lsquic's wt_on_close() frees wctx right after returning from this
-     * callback without clearing stream->st_ctx; wt_on_stream_committed() may
-     * still fire when our FIN is ACKed and dereference the freed wctx. */
-    lsquic_stream_set_ctx(stream, NULL);
-    cwist_wt_handle_free((cwist_wt_handle_t *)st_h);
-}
-
-/**
- * @brief wti_on_stream_ss_code callback: application error code to send when
- *        this stream is reset.  Returns 0 (no specific code).
- */
-static uint32_t cwist_h3_wt_on_stream_ss_code(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
-    (void)stream;
-    (void)st_h;
-    return 0;
-}
-
-/**
- * @brief WT datagram-read callback: deliver the payload to the app's
- *        registered datagram callback, if any.
- */
-static void cwist_h3_wt_on_datagram_read(lsquic_wt_session_t *sess, const void *buf, size_t len) {
-    lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
-    cwist_http3_context *ctx = h3_shared_ctx(conn);
-    if (ctx && ctx->datagram_cb) {
-        ctx->datagram_cb(buf, len, ctx->datagram_user_ctx);
-    }
-}
-
-/**
- * @brief WT datagram-write callback: nothing queued from the server side;
- *        returns 0 (no datagram to send).
- */
-static int cwist_h3_wt_on_datagram_write(lsquic_wt_session_t *sess, size_t max_datagram_size) {
-    (void)sess;
-    (void)max_datagram_size;
-    return 0;
-}
-
-static const struct lsquic_webtransport_if cwist_h3_wt_if = {
-    .wti_on_session_open = cwist_h3_wt_on_session_open,
-    .wti_on_session_rejected = cwist_h3_wt_on_session_rejected,
-    .wti_on_session_close = cwist_h3_wt_on_session_close,
-    .wti_on_uni_stream = cwist_h3_wt_on_uni_stream,
-    .wti_on_bidi_stream = cwist_h3_wt_on_bidi_stream,
-    .wti_on_stream_read = cwist_h3_wt_on_stream_read,
-    .wti_on_stream_write = cwist_h3_wt_on_stream_write,
-    .wti_on_stream_close = cwist_h3_wt_on_stream_close,
-    .wti_on_stream_ss_code = cwist_h3_wt_on_stream_ss_code,
-    .wti_on_datagram_read = cwist_h3_wt_on_datagram_read,
-    .wti_on_datagram_write = cwist_h3_wt_on_datagram_write,
-};
-
-#endif /* CWIST_WT_SESSION_API */
 
 static const struct lsquic_stream_if cwist_h3_stream_if = {
     .on_new_conn = cwist_h3_on_new_conn,
@@ -4705,583 +3245,6 @@ static const struct lsquic_stream_if cwist_h3_stream_if = {
     .on_http_dg_read = cwist_h3_on_http_dg_read,
 #endif
 };
-
-/* ------------------------------------------------------------------ */
-/* Context management                                                 */
-/* ------------------------------------------------------------------ */
-
-/* --- Shared session ticket key -------------------------------------------
- * Session resumption (and therefore 0-RTT early data) requires the server to
- * issue resumable tickets.  Mirrors the prefork-safe pattern used by the
- * HTTPS stack (src/net/http/https.c): one random key generated at context
- * creation and installed via an explicit ticket-key callback, so tickets
- * issued by one worker resume on any other (SO_REUSEPORT scatters
- * connections across workers).  The key lives for the process lifetime.
- * ------------------------------------------------------------------------- */
-typedef struct cwist_h3_ticket_key {
-    unsigned char name[16]; /* key_name sent in the ticket */
-    unsigned char aes_key[32]; /* AES-256-CBC encryption key  */
-    unsigned char hmac_key[32]; /* HMAC-SHA-256 MAC key        */
-} cwist_h3_ticket_key;
-
-static int g_h3_ticket_key_ex_data_idx = -1;
-static pthread_once_t g_h3_ticket_key_ex_data_once = PTHREAD_ONCE_INIT;
-
-/**
- * @brief pthread_once body: reserve the SSL_CTX ex-data slot that carries
- *        the per-context ticket key.
- */
-static void cwist_h3_ticket_key_ex_data_init(void) {
-    g_h3_ticket_key_ex_data_idx = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, NULL);
-}
-
-/**
- * @brief BoringSSL session-ticket key callback (shared ticket-key scheme).
- * @param encrypt Non-zero when producing a new ticket, zero when resuming.
- * @retval 1 Key applied; proceed with the ticket.
- * @retval 0 Decline the ticket (unknown key name, missing key, or crypto
- *         setup failure); a full handshake results.
- *
- * One random key is generated per cwist_http3_context and installed here, so
- * tickets issued by one SO_REUSEPORT worker resume on any other.
- */
-static int cwist_h3_ticket_key_cb(SSL *ssl, uint8_t *key_name, uint8_t *iv, EVP_CIPHER_CTX *ectx,
-                                  HMAC_CTX *hctx, int encrypt) {
-    SSL_CTX *ssl_ctx = ssl ? SSL_get_SSL_CTX(ssl) : NULL;
-    const cwist_h3_ticket_key *key = NULL;
-    if (ssl_ctx && g_h3_ticket_key_ex_data_idx >= 0) {
-        key =
-            (const cwist_h3_ticket_key *)SSL_CTX_get_ex_data(ssl_ctx, g_h3_ticket_key_ex_data_idx);
-    }
-    if (!key) return 0;
-
-    if (encrypt) {
-        memcpy(key_name, key->name, sizeof(key->name));
-        if (RAND_bytes(iv, 16) != 1) return 0;
-        if (EVP_EncryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, key->aes_key, iv) != 1) return 0;
-        if (HMAC_Init_ex(hctx, key->hmac_key, sizeof(key->hmac_key), EVP_sha256(), NULL) != 1)
-            return 0;
-        return 1;
-    }
-
-    if (memcmp(key_name, key->name, sizeof(key->name)) != 0) {
-        return 0; /* Unknown key: decline the ticket, do a full handshake. */
-    }
-    if (EVP_DecryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, key->aes_key, iv) != 1) return 0;
-    if (HMAC_Init_ex(hctx, key->hmac_key, sizeof(key->hmac_key), EVP_sha256(), NULL) != 1) return 0;
-    return 1;
-}
-
-/**
- * @brief Arm the server session cache and the shared ticket key so the
- *        context issues resumable tickets (prerequisite for 0-RTT).
- * @param ssl_ctx Context being configured.
- * @param key_io Ticket-key slot owned by the cwist_http3_context wrapper:
- *        when *key_io is NULL a fresh key is generated into it, otherwise the
- *        existing key is installed (a reloaded SSL_CTX keeps issuing and
- *        resuming tickets under the same key). The wrapper frees it.
- */
-static void cwist_h3_setup_session_tickets(SSL_CTX *ssl_ctx, cwist_h3_ticket_key **key_io) {
-    SSL_CTX_set_session_cache_mode(ssl_ctx, SSL_SESS_CACHE_SERVER);
-    SSL_CTX_sess_set_cache_size(ssl_ctx, cwist_tls_sess_cache_size());
-
-    pthread_once(&g_h3_ticket_key_ex_data_once, cwist_h3_ticket_key_ex_data_init);
-    if (g_h3_ticket_key_ex_data_idx < 0) return;
-
-    if (!*key_io) {
-        cwist_h3_ticket_key *key = (cwist_h3_ticket_key *)cwist_alloc(sizeof(*key));
-        if (!key) return;
-        if (RAND_bytes((uint8_t *)key, sizeof(*key)) != 1) {
-            cwist_free(key);
-            return; /* Fall back to the library-internal (per-worker) keys. */
-        }
-        cwist_gc_scope_disown(key);
-        *key_io = key;
-    }
-    SSL_CTX_set_ex_data(ssl_ctx, g_h3_ticket_key_ex_data_idx, *key_io);
-    SSL_CTX_set_tlsext_ticket_key_cb(ssl_ctx, cwist_h3_ticket_key_cb);
-}
-
-/**
- * @brief Apply the common server-side SSL_CTX configuration.
- * @param early_data Non-zero to enable TLS 1.3 early data (0-RTT).
- * @param key_io Shared session-ticket key slot (see
- *        cwist_h3_setup_session_tickets()).
- * @return Always 0.  QUIC transport parameters are supplied by lsquic, not
- *         here.
- *
- * Pins TLS 1.3, installs default verify paths, the ALPN selection callback,
- * and the shared session-ticket key machinery.
- */
-/* Record the negotiated key-exchange group on the connection's context once
- * the handshake completes (lsquic exposes no SSL accessor for its conns). */
-/* Also tracks early data for the 0-RTT replay guard (see h3_early_note()):
- * a connection is early from the moment its SSL accepts early data until
- * SSL_CB_HANDSHAKE_DONE, which BoringSSL raises once the client Finished has
- * been processed. */
-static void cwist_h3_tls_info_cb(const SSL *ssl, int where, int ret) {
-    (void)ret;
-    lsquic_conn_t *conn = lsquic_ssl_to_conn(ssl);
-    if (!conn) return;
-    if (where & SSL_CB_HANDSHAKE_DONE) {
-        h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
-        if (cc) {
-            h3_early_forget((SSL *)ssl, false);
-            cc->tls_group = SSL_get_group_id(ssl);
-            cc->tls_early = 0;
-            cc->tls_done = 1;
-        } else {
-            /* Keep any already-parked early-data entry until
-             * h3_early_claim() transfers it to the new conn ctx; record that
-             * the handshake finished so post-handshake streams do not stay
-             * stuck in early state. Only mark H3_EARLY_DONE when no entry is
-             * parked and SSL_in_early_data() is still set. */
-            pthread_once(&g_h3_early_once, h3_early_ex_init);
-            if (g_h3_early_ex_idx >= 0) {
-                void *v = SSL_get_ex_data(ssl, g_h3_early_ex_idx);
-                if (v && v != H3_EARLY_DONE) {
-                    h3_early_ssl_t *e = (h3_early_ssl_t *)v;
-                    int group = SSL_get_group_id(ssl);
-                    pthread_mutex_lock(&g_h3_early_lock);
-                    e->done = 1;
-                    e->tls_group = group;
-                    pthread_mutex_unlock(&g_h3_early_lock);
-                } else if (!v && SSL_in_early_data(ssl)) {
-                    if (SSL_set_ex_data((SSL *)ssl, g_h3_early_ex_idx, H3_EARLY_DONE) != 1) {
-                        h3_early_note_fail(conn);
-                    }
-                }
-            }
-        }
-        return;
-    }
-    if (SSL_in_early_data(ssl)) h3_early_note((SSL *)ssl, conn);
-}
-
-static int cwist_h3_ssl_ctx_init(SSL_CTX *ssl_ctx, int early_data, cwist_h3_ticket_key **key_io) {
-    SSL_CTX_set_info_callback(ssl_ctx, cwist_h3_tls_info_cb);
-    SSL_CTX_set_min_proto_version(ssl_ctx, TLS1_3_VERSION);
-    SSL_CTX_set_max_proto_version(ssl_ctx, TLS1_3_VERSION);
-    SSL_CTX_set_default_verify_paths(ssl_ctx);
-    SSL_CTX_set_alpn_select_cb(ssl_ctx, cwist_h3_alpn_select_cb, NULL);
-    cwist_h3_setup_session_tickets(ssl_ctx, key_io);
-
-    if (early_data) {
-        SSL_CTX_set_early_data_enabled(ssl_ctx, 1);
-    }
-
-    /* Server-side QUIC transport parameters will be supplied by lsquic */
-    return 0;
-}
-
-/**
- * @brief Scrub and free a session-ticket key allocated by
- *        cwist_h3_setup_session_tickets().
- */
-static void cwist_h3_free_ticket_key(cwist_h3_ticket_key *key) {
-    if (key) {
-        OPENSSL_cleanse(key, sizeof(*key));
-        cwist_free(key);
-    }
-}
-
-/**
- * @brief Build a fully configured HTTP/3 server SSL_CTX from PEM files.
- * @param out Receives the new SSL_CTX (caller owns the reference).
- * @param cert_path PEM file with the certificate chain.
- * @param key_path PEM file with the private key.
- * @param early_data Non-zero to enable TLS 1.3 early data.
- * @param key_io Shared session-ticket key slot (generated when NULL).
- * @return err.error.err_i16 == 0 on success.
- *
- * Shared by cwist_http3_init_context() and cwist_http3_reload_context().
- */
-static cwist_error_t cwist_h3_build_ssl_ctx(SSL_CTX **out, const char *cert_path,
-                                            const char *key_path, int early_data,
-                                            cwist_h3_ticket_key **key_io) {
-    cwist_error_t err = make_error(CWIST_ERR_INT16);
-
-    const SSL_METHOD *method = TLS_method();
-    SSL_CTX *ssl_ctx = SSL_CTX_new(method);
-    if (!ssl_ctx) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    cwist_h3_ssl_ctx_init(ssl_ctx, early_data, key_io);
-
-    if (SSL_CTX_use_certificate_chain_file(ssl_ctx, cert_path) <= 0 ||
-        SSL_CTX_use_PrivateKey_file(ssl_ctx, key_path, SSL_FILETYPE_PEM) <= 0) {
-        SSL_CTX_free(ssl_ctx);
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    if (cwist_tls_autoload_intermediates(ssl_ctx) < 0) {
-        SSL_CTX_free(ssl_ctx);
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    if (SSL_CTX_check_private_key(ssl_ctx) != 1) {
-        SSL_CTX_free(ssl_ctx);
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    *out = ssl_ctx;
-    err.error.err_i16 = 0;
-    return err;
-}
-
-/**
- * @brief Create an HTTP/3 server context from a certificate/key pair.
- * @param ctx Receives the new context.
- * @param cert_path PEM file with the certificate chain.
- * @param key_path PEM file with the private key.
- * @return err.error.err_i16 == 0 on success; -1 on bad arguments, TLS setup
- *         failure, or OOM.  On failure all partial state is unwound and
- *         *ctx is untouched.
- *
- * Takes a process-wide lsquic reference (released by
- * cwist_http3_destroy_context()).
- */
-cwist_error_t cwist_http3_init_context(cwist_http3_context **ctx, const char *cert_path,
-                                       const char *key_path) {
-    cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!ctx || !cert_path || !key_path) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    cwist_h3_global_acquire();
-
-    cwist_h3_ticket_key *tkey = NULL;
-    SSL_CTX *ssl_ctx = NULL;
-    err = cwist_h3_build_ssl_ctx(&ssl_ctx, cert_path, key_path, 0, &tkey);
-    if (!cwist_error_is_ok(&err)) {
-        cwist_h3_free_ticket_key(tkey);
-        cwist_h3_global_release();
-        return err;
-    }
-
-    *ctx = (cwist_http3_context *)cwist_alloc(sizeof(cwist_http3_context));
-    if (!*ctx) {
-        SSL_CTX_free(ssl_ctx);
-        cwist_h3_free_ticket_key(tkey);
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    cwist_gc_scope_disown(*ctx);
-    memset(*ctx, 0, sizeof(cwist_http3_context));
-    (*ctx)->ssl_ctx = ssl_ctx;
-    (*ctx)->udp_fd = -1;
-    (*ctx)->allow_migration = 1; /* on unless the application turns it off */
-    (*ctx)->ticket_key = tkey;
-    pthread_rwlock_init(&(*ctx)->ssl_ctx_lock, NULL);
-    err.error.err_i16 = 0;
-    return err;
-}
-
-/**
- * @brief Create an HTTP/3 server context with an ephemeral self-signed
- *        certificate ("localhost", RSA-2048, 1-year validity).
- * @param ctx Receives the new context.
- * @return err.error.err_i16 == 0 on success; -1 on TLS setup failure or OOM.
- *         On failure all partial state is unwound.
- *
- * Intended for tests and local deployments where provisioning a real
- * certificate is impractical.  Takes a process-wide lsquic reference
- * (released by cwist_http3_destroy_context()).
- */
-cwist_error_t cwist_http3_init_context_ephemeral(cwist_http3_context **ctx) {
-    cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!ctx) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    cwist_h3_global_acquire();
-
-    cwist_h3_ticket_key *tkey = NULL;
-    const SSL_METHOD *method = TLS_method();
-    SSL_CTX *ssl_ctx = SSL_CTX_new(method);
-    if (!ssl_ctx) {
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    cwist_h3_ssl_ctx_init(ssl_ctx, 0, &tkey);
-
-    EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
-    if (!pctx) {
-        cwist_h3_free_ticket_key(tkey);
-        SSL_CTX_free(ssl_ctx);
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-    if (EVP_PKEY_keygen_init(pctx) <= 0 || EVP_PKEY_CTX_set_rsa_keygen_bits(pctx, 2048) <= 0) {
-        EVP_PKEY_CTX_free(pctx);
-        cwist_h3_free_ticket_key(tkey);
-        SSL_CTX_free(ssl_ctx);
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-    EVP_PKEY *pkey = NULL;
-    if (EVP_PKEY_keygen(pctx, &pkey) <= 0 || !pkey) {
-        EVP_PKEY_CTX_free(pctx);
-        cwist_h3_free_ticket_key(tkey);
-        SSL_CTX_free(ssl_ctx);
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-    EVP_PKEY_CTX_free(pctx);
-
-    X509 *x509 = X509_new();
-    if (!x509) {
-        EVP_PKEY_free(pkey);
-        cwist_h3_free_ticket_key(tkey);
-        SSL_CTX_free(ssl_ctx);
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-    ASN1_INTEGER_set(X509_get_serialNumber(x509), 1);
-    X509_gmtime_adj(X509_get_notBefore(x509), 0);
-    X509_gmtime_adj(X509_get_notAfter(x509), 31536000L);
-    X509_set_pubkey(x509, pkey);
-
-    /* Self-signed subject */
-    X509_NAME *subj = X509_get_subject_name(x509);
-    X509_NAME_add_entry_by_txt(subj, "CN", MBSTRING_ASC, (const unsigned char *)"localhost", -1, -1,
-                               0);
-    X509_set_issuer_name(x509, subj);
-    X509_sign(x509, pkey, EVP_sha256());
-
-    if (SSL_CTX_use_certificate(ssl_ctx, x509) != 1 || SSL_CTX_use_PrivateKey(ssl_ctx, pkey) != 1) {
-        X509_free(x509);
-        EVP_PKEY_free(pkey);
-        cwist_h3_free_ticket_key(tkey);
-        SSL_CTX_free(ssl_ctx);
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    X509_free(x509);
-    EVP_PKEY_free(pkey);
-
-    *ctx = (cwist_http3_context *)cwist_alloc(sizeof(cwist_http3_context));
-    if (!*ctx) {
-        cwist_h3_free_ticket_key(tkey);
-        SSL_CTX_free(ssl_ctx);
-        cwist_h3_global_release();
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    cwist_gc_scope_disown(*ctx);
-    memset(*ctx, 0, sizeof(cwist_http3_context));
-    (*ctx)->ssl_ctx = ssl_ctx;
-    (*ctx)->udp_fd = -1;
-    (*ctx)->allow_migration = 1; /* on unless the application turns it off */
-    (*ctx)->ticket_key = tkey;
-    pthread_rwlock_init(&(*ctx)->ssl_ctx_lock, NULL);
-    err.error.err_i16 = 0;
-    return err;
-}
-
-/**
- * @brief Graceful shutdown: send GOAWAY on every live connection (and stop
- *        accepting new ones), then give the engine one chance to flush the
- *        queued packets before teardown.
- *
- * lsquic_engine_cooldown() marks full connections going away (GOAWAY per
- * RFC 9114 Section 5.2); the ensuing lsquic_engine_destroy() closes them with
- * CONNECTION_CLOSE/H3_NO_ERROR instead of leaving clients hanging on
- * silence.  No-op when the engine was never created.
- */
-static void cwist_h3_engine_graceful_stop(cwist_http3_context *ctx) {
-    lsquic_engine_t *engine = (lsquic_engine_t *)ctx->engine;
-    if (!engine) return;
-    lsquic_engine_cooldown(engine);
-    lsquic_engine_process_conns(engine);
-    if (ctx->udp_fd >= 0 && lsquic_engine_has_unsent_packets(engine)) {
-        lsquic_engine_send_unsent_packets(engine);
-    }
-}
-
-/**
- * @brief Destroy a context: graceful engine stop, engine destroy, hset
- *        sweep, SSL_CTX and ticket-key teardown, context free.
- * @param ctx Context from cwist_http3_init_context*(); may be NULL (no-op).
- *
- * Releases the process-wide lsquic reference taken at init.  Must not be
- * called concurrently with cwist_http3_server_loop() on the same context.
- */
-void cwist_http3_destroy_context(cwist_http3_context *ctx) {
-    if (ctx) {
-        if (ctx->engine) {
-            cwist_h3_engine_graceful_stop(ctx);
-            lsquic_engine_destroy((lsquic_engine_t *)ctx->engine);
-            ctx->engine = NULL;
-        }
-        cwist_h3_hset_sweep(ctx);
-        if (ctx->ssl_ctx) {
-            SSL_CTX_free(ctx->ssl_ctx);
-            ctx->ssl_ctx = NULL;
-        }
-        if (ctx->ssl_ctx_handout) {
-            SSL_CTX_free(ctx->ssl_ctx_handout);
-            ctx->ssl_ctx_handout = NULL;
-        }
-        pthread_rwlock_destroy(&ctx->ssl_ctx_lock);
-        /* The shared ticket key outlives every SSL_CTX it was installed on:
-         * retired reload predecessors die with their last connection, all
-         * closed by the engine destroy above. */
-        cwist_h3_free_ticket_key((cwist_h3_ticket_key *)ctx->ticket_key);
-        ctx->ticket_key = NULL;
-        cwist_free(ctx->tls_groups);
-        cwist_free(ctx);
-        cwist_h3_global_release();
-    }
-}
-
-int cwist_http3_internal_set_tls_groups(cwist_http3_context *ctx, const char *groups) {
-    if (!ctx || !groups) return -1;
-    char *copy = cwist_strdup(groups);
-    if (!copy) return -1;
-    pthread_rwlock_wrlock(&ctx->ssl_ctx_lock);
-    int ok = ctx->ssl_ctx && SSL_CTX_set1_groups_list(ctx->ssl_ctx, groups) == 1;
-    if (ok) {
-        cwist_free(ctx->tls_groups);
-        ctx->tls_groups = copy;
-    }
-    pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
-    if (!ok) cwist_free(copy);
-    return ok ? 0 : -1;
-}
-
-/**
- * @brief Swap in a new certificate chain and key without dropping QUIC
- *        connections. See the public contract in http3.h.
- */
-cwist_error_t cwist_http3_reload_context(cwist_http3_context *ctx, const char *cert_path,
-                                         const char *key_path) {
-    cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!ctx || !cert_path || !key_path) {
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    int early_data = 0;
-    char *tls_groups = NULL;
-    cwist_h3_ticket_key *existing_tkey = NULL;
-    pthread_rwlock_rdlock(&ctx->ssl_ctx_lock);
-    early_data = __atomic_load_n(&ctx->early_data_enabled, __ATOMIC_ACQUIRE);
-    existing_tkey = (cwist_h3_ticket_key *)ctx->ticket_key;
-    if (ctx->tls_groups) {
-        tls_groups = cwist_strdup(ctx->tls_groups);
-        if (!tls_groups) {
-            pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
-            err.error.err_i16 = -1;
-            return err;
-        }
-    }
-    pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
-
-    /* The wrapper owns the shared ticket key; the new SSL_CTX reuses it, so
-     * tickets issued before the reload still resume afterwards. */
-    SSL_CTX *new_ctx = NULL;
-    cwist_h3_ticket_key *tkey = existing_tkey;
-    err = cwist_h3_build_ssl_ctx(&new_ctx, cert_path, key_path, early_data, &tkey);
-    if (!cwist_error_is_ok(&err)) {
-        if (tkey != existing_tkey) cwist_h3_free_ticket_key(tkey);
-        cwist_free(tls_groups);
-        return err;
-    }
-    /* Key-exchange policy (PQC layer) survives the certificate swap. */
-    if (tls_groups && SSL_CTX_set1_groups_list(new_ctx, tls_groups) != 1) {
-        SSL_CTX_free(new_ctx);
-        if (tkey != existing_tkey) cwist_h3_free_ticket_key(tkey);
-        cwist_free(tls_groups);
-        err.error.err_i16 = -1;
-        return err;
-    }
-
-    pthread_rwlock_wrlock(&ctx->ssl_ctx_lock);
-    if (tkey != existing_tkey) {
-        if (!ctx->ticket_key) {
-            ctx->ticket_key = tkey;
-        } else {
-            /* Another concurrent reload initialized ctx->ticket_key first. */
-            if (g_h3_ticket_key_ex_data_idx >= 0) {
-                SSL_CTX_set_ex_data(new_ctx, g_h3_ticket_key_ex_data_idx, ctx->ticket_key);
-            }
-            cwist_h3_free_ticket_key(tkey);
-        }
-    }
-    int cur_early_data = __atomic_load_n(&ctx->early_data_enabled, __ATOMIC_ACQUIRE);
-    if (cur_early_data != early_data) {
-        SSL_CTX_set_early_data_enabled(new_ctx, cur_early_data ? 1 : 0);
-    }
-    if (ctx->tls_groups && (!tls_groups || strcmp(ctx->tls_groups, tls_groups) != 0)) {
-        if (SSL_CTX_set1_groups_list(new_ctx, ctx->tls_groups) != 1) {
-            pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
-            SSL_CTX_free(new_ctx);
-            cwist_free(tls_groups);
-            err.error.err_i16 = -1;
-            return err;
-        }
-    }
-    SSL_CTX *old_ctx = ctx->ssl_ctx;
-    ctx->ssl_ctx = new_ctx;
-    pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
-
-    cwist_free(tls_groups);
-
-    /* Drops only the listener's reference; the handout pin and live
-     * connections hold their own. */
-    if (old_ctx) SSL_CTX_free(old_ctx);
-
-    err.error.err_i16 = 0;
-    return err;
-}
-
-/**
- * @brief Return the last CONNECTION_CLOSE received from a peer.
- * @param app_error_out Receives whether the close carried an application
- *                      error (may be NULL).
- * @param code_out Receives the error code (may be NULL).
- * @param reason_buf Receives the NUL-terminated reason text, truncated to
- *                   fit (may be NULL).
- * @param buf_len Capacity of @p reason_buf.
- * @retval 0 A close frame has been recorded and the outputs were filled.
- * @retval -1 No CONNECTION_CLOSE has been received (or @p ctx is NULL).
- *
- * The engine thread publishes the fields with a release store of
- * last_close_received, which this reads with acquire. A later close frame
- * rewrites them, so read them once the serve loop has stopped.
- */
-int cwist_http3_last_close_error(const cwist_http3_context *ctx, bool *app_error_out,
-                                 uint64_t *code_out, char *reason_buf, size_t buf_len) {
-    if (!ctx || !__atomic_load_n(&ctx->last_close_received, __ATOMIC_ACQUIRE)) return -1;
-    if (app_error_out) *app_error_out = ctx->last_close_app_error == 1;
-    if (code_out) *code_out = ctx->last_close_code;
-    if (reason_buf && buf_len > 0) {
-        size_t n = strlen(ctx->last_close_reason);
-        if (n >= buf_len) n = buf_len - 1;
-        memcpy(reason_buf, ctx->last_close_reason, n);
-        reason_buf[n] = '\0';
-    }
-    return 0;
-}
 
 /* ------------------------------------------------------------------ */
 /* Server loop                                                        */
@@ -5464,7 +3427,7 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
         .ea_stream_if_ctx = ctx,
         .ea_packets_out = cwist_h3_packets_out,
         .ea_packets_out_ctx = &ctx->udp_fd,
-        .ea_get_ssl_ctx = cwist_h3_get_ssl_ctx,
+        .ea_get_ssl_ctx = cwist_h3_priv_get_ssl_ctx,
         .ea_hsi_if = &cwist_h3_hset_if,
         .ea_hsi_ctx = ctx,
         .ea_settings = &settings,
@@ -5917,11 +3880,11 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
 
     free(pkt_buf);
     if (ctx && ctx->engine) {
-        cwist_h3_engine_graceful_stop(ctx);
-        h3_early_clear_engine((lsquic_engine_t *)ctx->engine);
+        cwist_h3_priv_engine_graceful_stop(ctx);
+        cwist_h3_priv_early_clear_engine((lsquic_engine_t *)ctx->engine);
         lsquic_engine_destroy((lsquic_engine_t *)ctx->engine);
         ctx->engine = NULL;
-        cwist_h3_hset_sweep(ctx);
+        cwist_h3_priv_hset_sweep(ctx);
     }
     if (async_q) {
         /* Streams are gone with the engine: later completions are dropped. */
@@ -5931,64 +3894,6 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     }
     err.error.err_i16 = 0;
     return err;
-}
-
-/* ------------------------------------------------------------------ */
-/* Push, Priority, and 0-RTT APIs                                     */
-/* ------------------------------------------------------------------ */
-
-/**
- * @brief Enable or disable HTTP/3 server push for this context.
- * Takes effect at cwist_http3_server_loop() time (lsquic engine setting).
- */
-void cwist_http3_set_push_enabled(cwist_http3_context *ctx, int enabled) {
-    if (ctx) ctx->push_enabled = enabled;
-}
-
-/**
- * @brief Enable or disable TLS 1.3 early data (0-RTT) on the context.
- *
- * Enabling also arms the replay guard (only bodiless GET, HEAD and OPTIONS
- * are served from early data) unless the application overrides it with
- * cwist_http3_set_early_data_guard().
- */
-void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled) {
-    if (!ctx) return;
-    pthread_rwlock_wrlock(&ctx->ssl_ctx_lock);
-    if (ctx->ssl_ctx) {
-        SSL_CTX_set_early_data_enabled(ctx->ssl_ctx, enabled ? 1 : 0);
-        if (enabled) {
-            /* Replay protection is opt-out: restrict 0-RTT requests to safe
-             * methods unless the application overrides the guard. */
-            __atomic_store_n(&ctx->early_data_guard, 1, __ATOMIC_RELEASE);
-        }
-        __atomic_store_n(&ctx->early_data_enabled, enabled ? 1 : 0, __ATOMIC_RELEASE);
-    }
-    pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
-}
-
-/**
- * @brief Enable or disable the 0-RTT replay guard.
- *
- * While armed, requests received before the TLS handshake completes are
- * refused with 425 (RFC 8470 section 5.2) unless they are GET, HEAD or
- * OPTIONS without a body, and at most H3_EARLY_MAX_REQUESTS per connection.
- */
-void cwist_http3_set_early_data_guard(cwist_http3_context *ctx, int enabled) {
-    if (ctx) __atomic_store_n(&ctx->early_data_guard, enabled ? 1 : 0, __ATOMIC_RELEASE);
-}
-
-/**
- * @brief String-based idempotency check (RFC 9110), used by tests and
- *        external checks.
- * @retval 1 The method is idempotent (GET/HEAD/PUT/DELETE/OPTIONS/TRACE).
- * @retval 0 NULL input or a non-idempotent/unknown method.
- */
-int cwist_http3_method_is_idempotent(const char *method_str) {
-    if (!method_str) return 0;
-    /* TRACE is absent from cwist_http_method_t; match it by name. */
-    if (strcasecmp(method_str, "TRACE") == 0) return 1;
-    return h3_method_is_idempotent(cwist_http_string_to_method(method_str)) ? 1 : 0;
 }
 
 /**
@@ -6059,597 +3964,10 @@ int cwist_http3_set_stream_priority(cwist_http_request *req, unsigned priority) 
     return -1;
 }
 
-/* ------------------------------------------------------------------ */
-/* WebTransport API                                                   */
-/* ------------------------------------------------------------------ */
-
-/**
- * @brief Register the WebTransport session handler (extended CONNECT).
- *
- * When set, the server loop enables the lsquic WebTransport settings and
- * extended-CONNECT requests with :protocol "webtransport" are handed to this
- * handler via cwist_h3_wt_on_session_open().
- */
-void cwist_http3_set_webtransport_handler(cwist_http3_context *ctx,
-                                          cwist_webtransport_handler_func handler) {
-    if (ctx) ctx->wt_handler = handler;
-}
-
-/**
- * @brief Register the callback invoked for every new WebTransport stream.
- * @param user_ctx Passed through as the second argument of @p handler.
- */
-void cwist_webtransport_set_new_stream_handler(cwist_http3_context *ctx,
-                                               void (*handler)(void *stream, void *user_ctx),
-                                               void *user_ctx) {
-    if (ctx) {
-        ctx->wt_new_stream_handler = handler;
-        ctx->wt_new_stream_ctx = user_ctx;
-    }
-}
-
-#ifdef CWIST_WEBTRANSPORT_SERVER
-
-/**
- * @brief Read from a WebTransport stream (WebTransport server build).
- * @param stream Stream handle (opaque cwist_wt_handle_t).
- * @return Bytes read, or -1 on bad arguments/invalid handle.
- */
-ssize_t cwist_webtransport_read(void *stream, void *buf, size_t len) {
-    if (!stream || !buf) return -1;
-    lsquic_stream_t *s = cwist_wt_handle_stream(stream);
-    if (!s) return -1;
-    ssize_t n = lsquic_stream_read(s, buf, len);
-#ifdef CWIST_WT_STOCK_LSQUIC
-    /* FIN consumed: stop on_read, which would otherwise keep firing on a
-     * stream the app has finished reading but not closed. */
-    if (n == 0) lsquic_stream_wantread(s, 0);
-#endif
-    return n;
-}
-
-/**
- * @brief Write to a WebTransport stream (WebTransport server build).
- * @param stream Stream handle (opaque cwist_wt_handle_t).
- * @return Bytes written, or -1 on bad arguments/invalid handle.
- */
-ssize_t cwist_webtransport_write(void *stream, const void *data, size_t len) {
-    if (!stream || !data) return -1;
-    lsquic_stream_t *s = cwist_wt_handle_stream(stream);
-    if (!s) return -1;
-    return lsquic_stream_write(s, data, len);
-}
-
-/**
- * @brief Flush a WebTransport stream (WebTransport server build).
- * @retval 0 Flushed.
- * @retval -1 Bad arguments or invalid handle.
- */
-int cwist_webtransport_flush(void *stream) {
-    if (!stream) return -1;
-    lsquic_stream_t *s = cwist_wt_handle_stream(stream);
-    if (!s) return -1;
-    return lsquic_stream_flush(s);
-}
-
-/**
- * @brief Close a WebTransport stream (WebTransport server build).
- * @retval 0 Closed.
- * @retval -1 Bad arguments or invalid handle.
- */
-int cwist_webtransport_close_stream(void *stream) {
-    if (!stream) return -1;
-    cwist_wt_handle_t *h = cwist_wt_handle_cast(stream, CWIST_WT_HANDLE_STREAM);
-    if (!h) return -1;
-    lsquic_stream_t *s = (lsquic_stream_t *)h->ptr;
-    h->ptr = NULL;
-    return lsquic_stream_close(s);
-}
-
-#ifdef CWIST_WT_STOCK_LSQUIC
-
-/**
- * @brief Open a bidirectional WebTransport stream: unsupported on stock
- *        lsquic, which cannot open server-initiated WebTransport streams.
- * @retval -1 Always.
- */
-int cwist_webtransport_open_bidi_stream(void *session) {
-    (void)session;
-    return -1;
-}
-
-/**
- * @brief Open a unidirectional WebTransport stream: unsupported on stock
- *        lsquic, which cannot open server-initiated WebTransport streams.
- * @retval -1 Always.
- */
-int cwist_webtransport_open_uni_stream(void *session) {
-    (void)session;
-    return -1;
-}
-
-#else /* CWIST_WT_SESSION_API */
-
-static int h3_wt_finish_opened_stream(lsquic_stream_t *stream) {
-    if (!stream) return -1;
-    /* lsquic_wt_open_bidi()/uni() invokes wt_on_new_stream() ->
-     * cwist_h3_wt_on_stream() synchronously, which allocates the single
-     * cwist_wt_handle_t owned by wctx->app_ctx (freed by
-     * cwist_h3_wt_on_stream_close()) and notifies wt_new_stream_handler. */
-    cwist_wt_handle_t *stream_handle = (cwist_wt_handle_t *)lsquic_wt_stream_get_ctx(stream);
-    if (!stream_handle) {
-        lsquic_stream_close(stream);
-        return -1;
-    }
-    if (!(stream_handle->flags & CWIST_WT_HANDLE_FLAG_NOTIFIED)) {
-        lsquic_wt_session_t *sess = lsquic_wt_session_from_stream(stream);
-        if (sess) {
-            lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
-            cwist_http3_context *ctx = h3_shared_ctx(conn);
-            if (ctx && ctx->wt_new_stream_handler) {
-                stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
-                ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
-            }
-        }
-    }
-    return 0;
-}
-
-/**
- * @brief Open a bidirectional WebTransport stream (WebTransport server
- *        build).
- * @param session Session handle (opaque cwist_wt_handle_t).
- * @retval 0 Stream opened (and reported to the new-stream handler when one
- *         is registered).
- * @retval -1 Bad arguments, invalid session, stream open failure, or handle
- *         allocation failure.
- */
-int cwist_webtransport_open_bidi_stream(void *session) {
-    if (!session) return -1;
-    cwist_wt_handle_t *session_handle = cwist_wt_handle_cast(session, CWIST_WT_HANDLE_SESSION);
-    lsquic_wt_session_t *raw_session =
-        session_handle ? (lsquic_wt_session_t *)session_handle->ptr : NULL;
-    if (!raw_session) return -1;
-    return h3_wt_finish_opened_stream(lsquic_wt_open_bidi(raw_session));
-}
-
-/**
- * @brief Open a unidirectional WebTransport stream (WebTransport server
- *        build).
- * @param session Session handle (opaque cwist_wt_handle_t).
- * @retval 0 Stream opened (and reported to the new-stream handler when one
- *         is registered).
- * @retval -1 Bad arguments, invalid session, stream open failure, or handle
- *         allocation failure.
- */
-int cwist_webtransport_open_uni_stream(void *session) {
-    if (!session) return -1;
-    cwist_wt_handle_t *session_handle = cwist_wt_handle_cast(session, CWIST_WT_HANDLE_SESSION);
-    lsquic_wt_session_t *raw_session =
-        session_handle ? (lsquic_wt_session_t *)session_handle->ptr : NULL;
-    if (!raw_session) return -1;
-    return h3_wt_finish_opened_stream(lsquic_wt_open_uni(raw_session));
-}
-
-#endif /* CWIST_WT_STOCK_LSQUIC */
-
-#else /* CWIST_WEBTRANSPORT_SERVER */
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-ssize_t cwist_webtransport_read(void *stream, void *buf, size_t len) {
-    (void)stream;
-    (void)buf;
-    (void)len;
-    return -1;
-}
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-ssize_t cwist_webtransport_write(void *stream, const void *data, size_t len) {
-    (void)stream;
-    (void)data;
-    (void)len;
-    return -1;
-}
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-int cwist_webtransport_flush(void *stream) {
-    (void)stream;
-    return -1;
-}
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-int cwist_webtransport_close_stream(void *stream) {
-    (void)stream;
-    return -1;
-}
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-int cwist_webtransport_open_bidi_stream(void *session) {
-    (void)session;
-    return -1;
-}
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-int cwist_webtransport_open_uni_stream(void *session) {
-    (void)session;
-    return -1;
-}
-
-#endif /* CWIST_WEBTRANSPORT_SERVER */
-
-/* ------------------------------------------------------------------ */
-/* Resilience knobs                                                   */
-/* ------------------------------------------------------------------ */
-
-/**
- * @brief Set the connection idle timeout (milliseconds; <= 0 keeps lsquic's
- * default of 30 s). lsquic counts whole seconds: values round up, and
- * anything above 600 s is capped at 600 s. Takes effect at
- * cwist_http3_server_loop() time.
- */
-void cwist_http3_set_idle_timeout(cwist_http3_context *ctx, int ms) {
-    if (ctx) ctx->idle_timeout_ms = ms > 0 ? ms : 0;
-}
-
-/**
- * @brief Set the handshake timeout (milliseconds, <= 0 keeps lsquic's
- * default).
- * Takes effect at cwist_http3_server_loop() time.
- */
-void cwist_http3_set_handshake_timeout(cwist_http3_context *ctx, int ms) {
-    if (ctx) ctx->handshake_timeout_ms = ms > 0 ? ms : 0;
-}
-
-/**
- * @brief Set the keep-alive ping period (milliseconds, <= 0 keeps lsquic's
- * default). Rounded up to whole seconds. Takes effect at
- * cwist_http3_server_loop() time.
- */
-void cwist_http3_set_ping_period(cwist_http3_context *ctx, int ms) {
-    if (ctx) ctx->ping_period_ms = ms > 0 ? ms : 0;
-}
-
-/**
- * @brief Set the no-progress timeout (milliseconds, <= 0 keeps lsquic's
- * default). Rounded up to whole seconds. Takes effect at
- * cwist_http3_server_loop() time.
- */
-void cwist_http3_set_noprogress_timeout(cwist_http3_context *ctx, int ms) {
-    if (ctx) ctx->noprogress_timeout_ms = ms > 0 ? ms : 0;
-}
-
-/* ------------------------------------------------------------------ */
-/* Datagram API                                                       */
-/* ------------------------------------------------------------------ */
-
-/**
- * @brief Enable or disable H3 datagrams for this context.
- *
- * Note: enabling WebTransport forces the datagram engine settings on
- * regardless of this knob.
- */
-void cwist_http3_set_datagram_enabled(cwist_http3_context *ctx, int enabled) {
-    if (ctx) ctx->datagram_enabled = enabled;
-}
-
-/**
- * @brief Register the callback for incoming H3/WebTransport datagrams.
- * @param user_ctx Passed through as the last argument of @p cb.
- */
-void cwist_http3_set_datagram_callback(cwist_http3_context *ctx,
-                                       void (*cb)(const void *data, size_t len, void *user_ctx),
-                                       void *user_ctx) {
-    if (ctx) {
-        ctx->datagram_cb = cb;
-        ctx->datagram_user_ctx = user_ctx;
-    }
-}
-
-void cwist_http3_set_datagram_conn_callback(cwist_http3_context *ctx,
-                                            void (*cb)(void *conn, const void *data, size_t len,
-                                                       void *user_ctx),
-                                            void *user_ctx) {
-    if (ctx) {
-        ctx->datagram_conn_cb = cb;
-        ctx->datagram_conn_user_ctx = user_ctx;
-    }
-}
-
-/**
- * @brief Queue an outgoing H3 datagram on a connection, on its engine thread
- *        (the caller holds no lock; only this thread frees @p cc).
- */
-static int h3_dgram_send_local(h3_conn_ctx_t *cc, const void *prefix, size_t prefix_len,
-                               const void *data, size_t len) {
-    if (len > SIZE_MAX - prefix_len) return -1;
-    size_t total = prefix_len + len;
-    lsquic_conn_t *c = cc->conn;
-    pthread_mutex_lock(&cc->dgram_lock);
-#ifdef CWIST_WT_SESSION_API
-    int routed = h3_dgc_send_locked(cc, prefix, prefix_len, data, len, true);
-    if (routed != 1) {
-        pthread_mutex_unlock(&cc->dgram_lock);
-        return routed; /* 0 queued on the channel, -1 refused */
-    }
-#endif
-    if (!h3_dgram_room_locked(cc, total)) {
-        pthread_mutex_unlock(&cc->dgram_lock);
-        return -1;
-    }
-    size_t previous_min = lsquic_conn_get_min_datagram_size(c);
-    bool raise_min = total > previous_min;
-    if (raise_min && lsquic_conn_set_min_datagram_size(c, total) != 0) {
-        pthread_mutex_unlock(&cc->dgram_lock);
-        return -1;
-    }
-    h3_dgram_node_t *node = h3_dgram_node_new_prefixed(prefix, prefix_len, data, len);
-    if (!node) {
-        if (raise_min) lsquic_conn_set_min_datagram_size(c, previous_min);
-        pthread_mutex_unlock(&cc->dgram_lock);
-        return -1;
-    }
-    h3_dgram_append_locked(cc, &cc->dgram_head, &cc->dgram_tail, node);
-    pthread_mutex_unlock(&cc->dgram_lock);
-    lsquic_conn_want_datagram_write(c, 1);
-    return 0;
-}
-
-/**
- * @brief Queue an outgoing H3 datagram from a thread other than the
- *        connection's engine thread. The caller holds the registry stripe
- *        lock, which keeps @p cc alive. No lsquic call is made here: the
- *        engine thread is woken through its async queue and arms lsquic in
- *        h3_dgram_kick().
- */
-static int h3_dgram_send_remote(h3_conn_ctx_t *cc, const void *prefix, size_t prefix_len,
-                                const void *data, size_t len) {
-    if (len > SIZE_MAX - prefix_len) return -1;
-    size_t total = prefix_len + len;
-    struct cwist_h3_async_queue *aq = (struct cwist_h3_async_queue *)__atomic_load_n(
-        &cc->h3_ctx->async_queue, __ATOMIC_ACQUIRE);
-    if (!aq) return -1; /* no way to wake the engine thread */
-    h3_async_node *kick = NULL;
-    pthread_mutex_lock(&cc->dgram_lock);
-    int rc = 1;
-#ifdef CWIST_WT_SESSION_API
-    rc = h3_dgc_send_locked(cc, prefix, prefix_len, data, len, false);
-#endif
-    if (rc == 1) {
-        rc = -1;
-        if (h3_dgram_room_locked(cc, total)) {
-            h3_dgram_node_t *node = h3_dgram_node_new_prefixed(prefix, prefix_len, data, len);
-            if (node) {
-                node->unchecked = 1;
-                h3_dgram_append_locked(cc, &cc->dgram_head, &cc->dgram_tail, node);
-                rc = 0;
-            }
-        }
-    }
-    if (rc == 0 && !cc->dgram_kick) {
-        kick = h3_async_node_new();
-        if (kick) {
-            kick->dgram_conn = cc->conn;
-            cc->dgram_kick = 1;
-        }
-        /* Without a kick node the datagram waits for the next one, or for
-         * the engine's own next datagram write. */
-    }
-    pthread_mutex_unlock(&cc->dgram_lock);
-    /* The queue lives until the loop exits, after the engine (and with it
-     * every registered connection) is gone. */
-    if (kick) h3_async_queue_push(aq, kick);
-    return rc;
-}
-
-static int h3_send_datagram_prefixed(lsquic_conn_t *c, const void *prefix, size_t prefix_len,
-                                     const void *data, size_t len) {
-    if (!c || !data || len == 0 || len > SIZE_MAX - prefix_len) return -1;
-
-    size_t b = h3_reg_bucket(c);
-    pthread_mutex_t *lk = h3_reg_lock_for(b);
-    pthread_mutex_lock(lk);
-    h3_conn_ctx_t *cc = h3_reg_find_locked(c, b);
-    if (!cc) {
-        pthread_mutex_unlock(lk);
-        return -1;
-    }
-    if (pthread_equal(cc->owner, pthread_self())) {
-        /* Only this thread frees cc, so it outlives the lock. */
-        pthread_mutex_unlock(lk);
-        return h3_dgram_send_local(cc, prefix, prefix_len, data, len);
-    }
-    int rc = h3_dgram_send_remote(cc, prefix, prefix_len, data, len);
-    pthread_mutex_unlock(lk);
-    return rc;
-}
-
-/**
- * @brief Queue an outgoing H3 datagram on a connection.
- * @param conn lsquic connection (as seen in cwist_http_request::private_data
- *             chains); used to find the per-connection queue.
- * @param data Payload to copy.
- * @param len Payload length.
- * @retval 0 Datagram queued; lsquic is signaled to drain it via the
- *         on_dg_write callback.
- * @retval -1 Bad arguments, a connection that is not (or no longer) open,
- *         a full queue (H3_DGRAM_QUEUE_MAX datagrams or H3_DGRAM_QUEUE_BYTES
- *         bytes), a payload above the peer's advertised limit, or OOM
- *         (nothing queued).
- *
- * Thread-safe. On the connection's engine thread the payload is checked
- * against the peer's limit and lsquic is armed directly. From any other
- * thread the payload is queued and the engine thread is woken to arm lsquic;
- * a payload over the peer's limit is then dropped there instead of being
- * refused here. A connection that has closed is refused, not touched.
- */
-int cwist_http3_send_datagram(void *conn, const void *data, size_t len) {
-    return h3_send_datagram_prefixed((lsquic_conn_t *)conn, NULL, 0, data, len);
-}
-
 void *cwist_http3_request_conn(const cwist_http_request *req) {
     lsquic_stream_t *stream = h3_handler_stream(req);
     return stream ? (void *)lsquic_stream_conn(stream) : NULL;
 }
-
-#ifdef CWIST_WEBTRANSPORT_SERVER
-
-#ifdef CWIST_WT_STOCK_LSQUIC
-
-/**
- * @brief Send a datagram on a WebTransport session (stock lsquic backend).
- * @param session Session handle (opaque cwist_wt_handle_t).
- * @return @p len once queued, or -1 on bad arguments, an invalid handle, a
- *         payload over cwist_webtransport_max_datagram_size(), or OOM.
- *         cwist_http3_send_datagram() copies the payload, so it is staged
- *         on the stack.
- *
- * Prefixes the session's quarter stream id (RFC 9297 Section 2.1) and
- * queues the datagram on the connection like cwist_http3_send_datagram().
- */
-ssize_t cwist_webtransport_send_datagram(void *session, const void *data, size_t len) {
-    if (!session || !data || len == 0) return -1;
-    cwist_wt_handle_t *h = cwist_wt_handle_cast(session, CWIST_WT_HANDLE_SESSION);
-    if (!h || len > cwist_webtransport_max_datagram_size(session)) return -1;
-    unsigned char pbuf[8];
-    size_t prefix = h3_wt_varint_write(pbuf, h->session_id >> 2);
-    return h3_send_datagram_prefixed((lsquic_conn_t *)h->conn, pbuf, prefix, data, len) == 0
-               ? (ssize_t)len
-               : -1;
-}
-
-/**
- * @brief Largest payload cwist_webtransport_send_datagram() accepts (stock
- *        lsquic backend).
- * @return A conservative bound derived from the 1200-byte QUIC minimum
- *         packet size, or 0 on bad arguments/invalid handle.
- */
-size_t cwist_webtransport_max_datagram_size(void *session) {
-    cwist_wt_handle_t *h = cwist_wt_handle_cast(session, CWIST_WT_HANDLE_SESSION);
-    if (!h) return 0;
-    return H3_WT_DATAGRAM_BUDGET - h3_wt_varint_len(h->session_id >> 2);
-}
-
-/**
- * @brief Close a WebTransport session (stock lsquic backend).
- * @param session Session handle (opaque cwist_wt_handle_t).
- * @param code 32-bit WebTransport application error code.
- * @param reason Human-readable reason; may be NULL.  At most 1024 bytes.
- * @retval 0 CLOSE_WEBTRANSPORT_SESSION capsule written and FIN queued.
- * @retval -1 Bad arguments, invalid handle, @p code above UINT32_MAX, an
- *         over-long reason, or a failed stream write.
- *
- * The handle stays valid until lsquic closes the CONNECT stream.
- */
-int cwist_webtransport_close_session(void *session, uint64_t code, const char *reason) {
-    cwist_wt_handle_t *h = cwist_wt_handle_cast(session, CWIST_WT_HANDLE_SESSION);
-    if (!h || code > UINT32_MAX) return -1;
-    size_t reason_len = reason ? strlen(reason) : 0;
-    if (reason_len > H3_WT_MAX_CLOSE_REASON) return -1;
-    unsigned char capsule[8 + 8 + 4 + H3_WT_MAX_CLOSE_REASON];
-    size_t off = h3_wt_varint_write(capsule, H3_WT_CLOSE_SESSION_CAPSULE);
-    off += h3_wt_varint_write(capsule + off, 4 + reason_len);
-    capsule[off++] = (unsigned char)(code >> 24);
-    capsule[off++] = (unsigned char)(code >> 16);
-    capsule[off++] = (unsigned char)(code >> 8);
-    capsule[off++] = (unsigned char)code;
-    if (reason_len) memcpy(capsule + off, reason, reason_len);
-    off += reason_len;
-    lsquic_stream_t *s = (lsquic_stream_t *)h->ptr;
-    if (lsquic_stream_write(s, capsule, off) != (ssize_t)off) return -1;
-    lsquic_stream_flush(s);
-    return lsquic_stream_shutdown(s, 1);
-}
-
-#else /* CWIST_WT_SESSION_API */
-
-/**
- * @brief Send a datagram on a WebTransport session (WebTransport server
- *        build).
- * @param session Session handle (opaque cwist_wt_handle_t).
- * @return lsquic_wt_send_datagram() result, or -1 on bad arguments/invalid
- *         handle.
- */
-ssize_t cwist_webtransport_send_datagram(void *session, const void *data, size_t len) {
-    if (!session || !data || len == 0) return -1;
-    lsquic_wt_session_t *sess = cwist_wt_handle_session(session);
-    if (!sess) return -1;
-    return lsquic_wt_send_datagram(sess, data, len);
-}
-
-/**
- * @brief Maximum datagram size on a WebTransport session
- *        (WebTransport server build).
- * @param session Session handle (opaque cwist_wt_handle_t).
- * @return Maximum payload size, or 0 on bad arguments/invalid handle.
- */
-size_t cwist_webtransport_max_datagram_size(void *session) {
-    if (!session) return 0;
-    lsquic_wt_session_t *sess = cwist_wt_handle_session(session);
-    if (!sess) return 0;
-    return lsquic_wt_max_datagram_size(sess);
-}
-
-/**
- * @brief Close a WebTransport session with an application error code
- *        (WebTransport server build).
- * @param session Session handle (opaque cwist_wt_handle_t).
- * @param code 32-bit WebTransport application error code.
- * @param reason Human-readable reason; may be NULL.
- * @retval 0 Close frame sent.
- * @retval -1 Bad arguments or invalid handle.
- */
-int cwist_webtransport_close_session(void *session, uint64_t code, const char *reason) {
-    if (!session) return -1;
-    lsquic_wt_session_t *sess = cwist_wt_handle_session(session);
-    if (!sess) return -1;
-    return lsquic_wt_close(sess, code, reason, reason ? strlen(reason) : 0);
-}
-
-#endif /* CWIST_WT_STOCK_LSQUIC */
-
-#else /* CWIST_WEBTRANSPORT_SERVER */
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-ssize_t cwist_webtransport_send_datagram(void *session, const void *data, size_t len) {
-    (void)session;
-    (void)data;
-    (void)len;
-    return -1;
-}
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always 0.
- */
-size_t cwist_webtransport_max_datagram_size(void *session) {
-    (void)session;
-    return 0;
-}
-
-/**
- * @brief Stub used when the WebTransport server is not compiled in: always -1.
- */
-int cwist_webtransport_close_session(void *session, uint64_t code, const char *reason) {
-    (void)session;
-    (void)code;
-    (void)reason;
-    return -1;
-}
-
-#endif /* CWIST_WEBTRANSPORT_SERVER */
 
 /* --- Live SSE over HTTP/3 (internal; called by src/net/http/sse.c) ------- */
 
@@ -6667,7 +3985,7 @@ static int h3_sse_kick_push(struct cwist_h3_sse_handle *h) {
     n->sse_kick = cwist_h3_sse_handle_acquire(h);
     n->sse_node = true;
     cwist_gc_scope_disown(n);
-    int rc = h3_async_queue_push(h->q, n);
+    int rc = cwist_h3_priv_async_queue_push(h->q, n);
     if (rc != 0) {
         atomic_store_explicit(&h->kick_pending, 0, memory_order_release);
     }

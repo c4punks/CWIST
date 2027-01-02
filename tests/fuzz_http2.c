@@ -1,5 +1,8 @@
 /* libFuzzer entry point for HTTP/2 HPACK decoding and frame state machine. */
 #include "../src/net/http/http2.c"
+#include "../src/net/http/http2_hpack.c"
+#include "../src/net/http/http2_async.c"
+#include "../src/net/http/http2_frames.c"
 
 #include <fcntl.h>
 #include <stddef.h>
@@ -56,17 +59,17 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     for (int mode = 0; mode < 2; mode++) {
         h2_conn hc;
         h2_conn_init(&hc, NULL);
-        h2_stream *s = h2_stream_create(&hc, 1);
+        h2_stream *s = cwist_h2_priv_stream_create(&hc, 1);
         if (s) {
             s->req = cwist_http_request_create();
             if (s->req) {
-                (void)h2_decode_header_block(&hc, s, data, size, mode == 0);
+                (void)cwist_h2_priv_decode_header_block(&hc, s, data, size, mode == 0);
             }
         }
-        (void)h2_handle_settings(&hc, data, size, false);
+        (void)cwist_h2_priv_handle_settings(&hc, data, size, false);
         if (size >= 4) {
             uint32_t sid = ((uint32_t)data[0] & 1u);
-            (void)h2_handle_window_update(&hc, sid, data, 4);
+            (void)cwist_h2_priv_handle_window_update(&hc, sid, data, 4);
         }
         h2_conn_destroy(&hc);
     }

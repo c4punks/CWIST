@@ -408,10 +408,16 @@ SRCS = src/core/sstring/sstring.c \
        src/core/seq/seq_auth.c \
        src/sys/err/error.c \
        src/net/http/http.c \
+       src/net/http/http_pool.c \
+       src/net/http/http_async.c \
+       src/net/http/http_parse.c \
        src/net/http/sse.c \
        src/net/graphql/graphql.c \
        src/net/livemsg/livemsg.c \
        src/net/http/http2.c \
+       src/net/http/http2_hpack.c \
+       src/net/http/http2_async.c \
+       src/net/http/http2_frames.c \
        src/net/http/http2_flow_control.c \
        src/net/quic_flow_control.c \
        src/net/http/curl_global.c \
@@ -446,6 +452,9 @@ SRCS = src/core/sstring/sstring.c \
        src/core/siphash/siphash.c \
        src/core/design/latin_square.c \
        src/sys/app/app.c \
+       src/sys/app/app_static_mem.c \
+       src/sys/app/app_routes.c \
+       src/sys/app/app_multiport.c \
        src/core/utils/json_builder.c \
        src/core/utils/json_heal.c \
        src/core/utils/zod.c \
@@ -496,12 +505,18 @@ WASM_SRCS = src/core/sstring/sstring.c \
        src/core/seq/seq_auth.c \
        src/sys/err/error.c \
        src/net/http/http.c \
+       src/net/http/http_pool.c \
+       src/net/http/http_async.c \
+       src/net/http/http_parse.c \
        src/net/http/async_tls.c \
        src/net/http/mux.c \
        src/net/http/query.c \
        src/net/http/cookie.c \
        src/net/http/session.c \
        src/sys/app/app.c \
+       src/sys/app/app_static_mem.c \
+       src/sys/app/app_routes.c \
+       src/sys/app/app_multiport.c \
        src/sys/app/middleware.c \
        src/sys/app/config.c \
        src/sys/app/logger.c \
@@ -1105,6 +1120,9 @@ ifeq ($(CWIST_TLS),mbedtls)
 endif
 ifeq ($(CWIST_HTTP3),1)
     SRCS += src/net/http/http3.c \
+            src/net/http/http3_early_dgram.c \
+            src/net/http/http3_wt.c \
+            src/net/http/http3_tls.c \
             src/net/http/http3_client.c
     EXTERNAL_LIBS += $(LSQUIC_LIB)
 endif
@@ -1741,24 +1759,24 @@ fuzz_seq: $(LIB_NAME) tests/fuzz_seq.c src/core/seq/seq.c src/core/seq/seq_auth.
 		$(LIB_NAME) $(LIBS)
 	./$@ -runs=$(FUZZ_RUNS)
 
-fuzz_http1: $(LIB_NAME) tests/fuzz_http1.c src/net/http/http.c src/net/http/query.c src/net/http/cookie.c src/net/http/multipart.c src/core/sstring/sstring.c src/core/mem/alloc.c
+fuzz_http1: $(LIB_NAME) tests/fuzz_http1.c src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/net/http/query.c src/net/http/cookie.c src/net/http/multipart.c src/core/sstring/sstring.c src/core/mem/alloc.c
 	$(FUZZ_CC) $(FUZZ_CFLAGS) -o $@ tests/fuzz_http1.c \
-		src/net/http/http.c src/net/http/query.c src/net/http/cookie.c \
+		src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/net/http/query.c src/net/http/cookie.c \
 		src/net/http/multipart.c lib/multipart-parser-c/multipart_parser.c \
 		src/core/sstring/sstring.c src/core/mem/alloc.c \
 		$(LIB_NAME) $(LIBS)
 	./$@ -runs=$(FUZZ_RUNS)
 
-fuzz_http2: $(LIB_NAME) tests/fuzz_http2.c src/net/http/http2.c src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c
+fuzz_http2: $(LIB_NAME) tests/fuzz_http2.c src/net/http/http2.c src/net/http/http2_internal.h src/net/http/http2_hpack.c src/net/http/http2_async.c src/net/http/http2_frames.c src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c
 	$(FUZZ_CC) $(FUZZ_CFLAGS) -o $@ tests/fuzz_http2.c \
-		src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c \
+		src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c \
 		$(LIB_NAME) $(LIBS)
 	./$@ -runs=$(FUZZ_RUNS)
 
 ifeq ($(CWIST_HTTP3),1)
-fuzz_http3: $(LIB_NAME) tests/fuzz_http3.c src/net/http/http3.c src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c
+fuzz_http3: $(LIB_NAME) tests/fuzz_http3.c src/net/http/http3.c src/net/http/http3_internal.h src/net/http/http3_early_dgram.c src/net/http/http3_wt.c src/net/http/http3_tls.c src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c
 	$(FUZZ_CC) $(FUZZ_CFLAGS) -o $@ tests/fuzz_http3.c \
-		src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c \
+		src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c \
 		$(LIB_NAME) $(LIBS)
 	./$@ -runs=$(FUZZ_RUNS)
 else
@@ -1767,10 +1785,10 @@ fuzz_http3:
 endif
 
 ifeq ($(CWIST_WS),1)
-fuzz_websocket: $(LIB_NAME) tests/fuzz_websocket.c src/net/websocket/websocket_async.c src/net/websocket/websocket.c src/net/websocket/ws_utils.c src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c
+fuzz_websocket: $(LIB_NAME) tests/fuzz_websocket.c src/net/websocket/websocket_async.c src/net/websocket/websocket.c src/net/websocket/ws_utils.c src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c
 	$(FUZZ_CC) $(FUZZ_CFLAGS) -o $@ tests/fuzz_websocket.c \
 		src/net/websocket/websocket.c src/net/websocket/ws_utils.c \
-		src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c \
+		src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c \
 		$(LIB_NAME) $(LIBS)
 	./$@ -runs=$(FUZZ_RUNS)
 else
@@ -1778,9 +1796,9 @@ fuzz_websocket:
 	@echo "CWIST_WS=0: skipping $@"
 endif
 
-fuzz_proxy: $(LIB_NAME) tests/fuzz_proxy.c src/net/proxy/proxy.c src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c
+fuzz_proxy: $(LIB_NAME) tests/fuzz_proxy.c src/net/proxy/proxy.c src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c
 	$(FUZZ_CC) $(FUZZ_CFLAGS) -o $@ tests/fuzz_proxy.c \
-		src/net/http/http.c src/core/sstring/sstring.c src/core/mem/alloc.c \
+		src/net/http/http.c src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c src/core/sstring/sstring.c src/core/mem/alloc.c \
 		$(LIB_NAME) $(LIBS)
 	./$@ -runs=$(FUZZ_RUNS)
 
@@ -1835,7 +1853,7 @@ test_worker_affinity: tests/test_worker_affinity.c src/sys/app/worker_affinity.h
 	$(CC) $(CFLAGS) -Isrc/sys/app -o $@ tests/test_worker_affinity.c
 	./$@
 
-test_app_resource_limits: $(LIB_NAME) tests/test_app_resource_limits.c src/sys/app/worker_affinity.h
+test_app_resource_limits: $(LIB_NAME) tests/test_app_resource_limits.c src/sys/app/app.c src/sys/app/app_internal.h src/sys/app/app_static_mem.c src/sys/app/app_routes.c src/sys/app/app_multiport.c src/sys/app/worker_affinity.h
 	$(CC) $(CFLAGS) -o $@ tests/test_app_resource_limits.c $(LIB_NAME) $(LIBS)
 	./$@
 
@@ -1867,7 +1885,7 @@ test_multipart_overflow: $(LIB_NAME) tests/test_multipart_overflow.c
 	$(CC) $(CFLAGS) -o $@ tests/test_multipart_overflow.c $(LIB_NAME) $(LIBS)
 	./$@
 
-test_classic_pool_scaling: $(LIB_NAME) tests/test_classic_pool_scaling.c
+test_classic_pool_scaling: $(LIB_NAME) tests/test_classic_pool_scaling.c src/net/http/http.c src/net/http/http_internal.h src/net/http/http_pool.c src/net/http/http_async.c src/net/http/http_parse.c
 	$(CC) $(CFLAGS) -o $@ tests/test_classic_pool_scaling.c $(LIB_NAME) $(LIBS)
 	./$@ burst
 	./$@ multi
@@ -2264,7 +2282,7 @@ test_http2_dispatch: $(LIB_NAME) tests/test_http2_dispatch.c
 	$(CC) $(CFLAGS) -o test_http2_dispatch tests/test_http2_dispatch.c $(LIB_NAME) $(LIBS)
 	./test_http2_dispatch
 
-test_http2_holds: $(LIB_NAME) tests/test_http2_holds.c src/net/http/http2.c
+test_http2_holds: $(LIB_NAME) tests/test_http2_holds.c src/net/http/http2.c src/net/http/http2_internal.h src/net/http/http2_hpack.c src/net/http/http2_async.c src/net/http/http2_frames.c
 	$(CC) $(CFLAGS) -o $@ tests/test_http2_holds.c $(LIB_NAME) $(LIBS)
 	./$@
 
@@ -2298,7 +2316,7 @@ test_http3: $(LIB_NAME) tests/test_http3.c
 
 # Includes src/net/http/http3.c with the lsquic stream calls replaced by a
 # scripted stream, like fuzz_http3.
-test_http3_request_stream: $(LIB_NAME) tests/test_http3_request_stream.c src/net/http/http3.c
+test_http3_request_stream: $(LIB_NAME) tests/test_http3_request_stream.c src/net/http/http3.c src/net/http/http3_internal.h src/net/http/http3_early_dgram.c src/net/http/http3_wt.c src/net/http/http3_tls.c
 	$(CC) $(CFLAGS) -o $@ tests/test_http3_request_stream.c $(LIB_NAME) $(LIBS)
 	./$@
 

@@ -79,6 +79,9 @@ static int fake_ssl_read(SSL *ssl, void *buf, int len);
 #endif
 
 #include "../src/net/http/http2.c"
+#include "../src/net/http/http2_hpack.c"
+#include "../src/net/http/http2_async.c"
+#include "../src/net/http/http2_frames.c"
 
 #undef clock_gettime
 #undef poll
@@ -190,7 +193,7 @@ static void client_sends(uint64_t at_ms, const void *data, size_t len) {
 
 static size_t frame_put(unsigned char *out, uint8_t type, uint8_t flags, uint32_t stream_id,
                         const void *payload, size_t len) {
-    h2_make_frame_header(out, (uint32_t)len, type, flags, stream_id);
+    cwist_h2_priv_make_frame_header(out, (uint32_t)len, type, flags, stream_id);
     if (len > 0) memcpy(out + CWIST_HTTP2_FRAME_HEADER_SIZE, payload, len);
     return CWIST_HTTP2_FRAME_HEADER_SIZE + len;
 }
@@ -751,7 +754,7 @@ static void test_unfinished_tls_record_holds_no_thread(void) {
  * after one idle timeout. */
 static void test_unfinished_frame_has_a_deadline(void) {
     unsigned char head[CWIST_HTTP2_FRAME_HEADER_SIZE];
-    h2_make_frame_header(head, CWIST_HTTP2_MAX_FRAME_SIZE, CWIST_HTTP2_FRAME_DATA, 0, 1);
+    cwist_h2_priv_make_frame_header(head, CWIST_HTTP2_MAX_FRAME_SIZE, CWIST_HTTP2_FRAME_DATA, 0, 1);
     for (int drip = 0; drip < 2; drip++) {
         uint64_t start = net_start();
         client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
@@ -784,7 +787,7 @@ static void test_slow_uploads_complete(void) {
     uint64_t start = net_start();
     client_frame(start, CWIST_HTTP2_FRAME_HEADERS, CWIST_HTTP2_FLAG_END_HEADERS, 1, post_block,
                  sizeof(post_block));
-    h2_make_frame_header(wire, CWIST_HTTP2_MAX_FRAME_SIZE, CWIST_HTTP2_FRAME_DATA,
+    cwist_h2_priv_make_frame_header(wire, CWIST_HTTP2_MAX_FRAME_SIZE, CWIST_HTTP2_FRAME_DATA,
                          CWIST_HTTP2_FLAG_END_STREAM, 1);
     uint64_t at = start;
     for (size_t off = 0; off < sizeof(wire); off += 128) {
@@ -910,7 +913,7 @@ static void test_unfinished_frame_does_not_hold_back_responses(void) {
     client_frame(start, CWIST_HTTP2_FRAME_HEADERS,
                  CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 1, get_block,
                  sizeof(get_block));
-    h2_make_frame_header(head, sizeof(get_block), CWIST_HTTP2_FRAME_HEADERS,
+    cwist_h2_priv_make_frame_header(head, sizeof(get_block), CWIST_HTTP2_FRAME_HEADERS,
                          CWIST_HTTP2_FLAG_END_HEADERS | CWIST_HTTP2_FLAG_END_STREAM, 3);
     client_sends(start, head, sizeof(head));
     net.handler_after = 4;
@@ -1000,7 +1003,7 @@ static void test_shutdown_during_a_frame(void) {
     static const unsigned char body[CWIST_HTTP2_MAX_FRAME_SIZE];
     unsigned char head[CWIST_HTTP2_FRAME_HEADER_SIZE];
     int drain = g_cwist_drain_timeout_sec;
-    h2_make_frame_header(head, sizeof(body), CWIST_HTTP2_FRAME_DATA, CWIST_HTTP2_FLAG_END_STREAM,
+    cwist_h2_priv_make_frame_header(head, sizeof(body), CWIST_HTTP2_FRAME_DATA, CWIST_HTTP2_FLAG_END_STREAM,
                          1);
     for (int long_drain = 0; long_drain < 2; long_drain++) {
         g_cwist_drain_timeout_sec = long_drain ? 60 : 20;
@@ -1255,19 +1258,19 @@ static void record_handler(void *ctx, cwist_http_request *req, cwist_http_respon
 
 static void conn_open(h2_conn *hc) {
     h2_conn_init(hc, NULL);
-    hc->async_q = cwist_h2_async_queue_create();
+    hc->async_q = cwist_h2_priv_async_queue_create();
     CHECK(hc->async_q != NULL);
 }
 
 /* Hand a complete request to the handler pool as the frame loop does. */
 static void conn_request(h2_conn *hc, uint32_t stream_id, cwist_http2_request_handler_func handler,
                          void *ctx) {
-    h2_stream *s = h2_stream_create(hc, stream_id);
+    h2_stream *s = cwist_h2_priv_stream_create(hc, stream_id);
     CHECK(s != NULL);
     s->req = cwist_http_request_create();
     CHECK(s->req != NULL);
     s->remote_closed = true;
-    CHECK(h2_dispatch(hc, s, handler, ctx) == 0);
+    CHECK(cwist_h2_priv_dispatch(hc, s, handler, ctx) == 0);
 }
 
 static uint32_t conn_jobs(h2_conn *hc) {
