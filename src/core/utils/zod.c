@@ -76,40 +76,74 @@ static int zod_key_compare(const void *a, const void *b) {
     return strcmp(*left, *right);
 }
 
-static void check_duplicate_keys(const cJSON *json, cwist_zod_result_t *r) {
+#ifndef CWIST_ZOD_MAX_JSON_DEPTH
+#define CWIST_ZOD_MAX_JSON_DEPTH 64
+#endif
+
+static void check_duplicate_keys_depth(const cJSON *node, cwist_zod_result_t *r, size_t depth) {
+    if (!node || r->error_count >= CWIST_ZOD_MAX_ERRORS) return;
+    if (depth > CWIST_ZOD_MAX_JSON_DEPTH) {
+        add_error(r, "(root)", "JSON nesting depth exceeded");
+        return;
+    }
+    if (cJSON_IsArray(node)) {
+        for (const cJSON *item = node->child; item != NULL; item = item->next) {
+            if (cJSON_IsObject(item) || cJSON_IsArray(item)) {
+                check_duplicate_keys_depth(item, r, depth + 1);
+                if (r->error_count >= CWIST_ZOD_MAX_ERRORS) return;
+            }
+        }
+        return;
+    }
+    if (!cJSON_IsObject(node)) return;
+
     size_t count = 0;
-    for (const cJSON *item = json->child; item != NULL; item = item->next) {
+    for (const cJSON *item = node->child; item != NULL; item = item->next) {
         if (!item->string) {
             add_error(r, "(root)", "object member has null key");
+            if (r->error_count >= CWIST_ZOD_MAX_ERRORS) return;
             continue;
         }
         count++;
     }
-    if (count < 2) return;
-    if (count > SIZE_MAX / sizeof(const char *)) {
-        add_error(r, "(root)", "too many object members");
-        return;
+    if (count >= 2) {
+        if (count > SIZE_MAX / sizeof(const char *)) {
+            add_error(r, "(root)", "too many object members");
+            return;
+        }
+        const char **keys = (const char **)cwist_alloc(count * sizeof(*keys));
+        if (!keys) {
+            add_error(r, "(root)", "out of memory while checking duplicate keys");
+            return;
+        }
+        size_t index = 0;
+        for (const cJSON *item = node->child; item != NULL; item = item->next) {
+            if (item->string) keys[index++] = item->string;
+        }
+        qsort(keys, count, sizeof(*keys), zod_key_compare);
+        for (size_t i = 1; i < count; i++) {
+            if (strcmp(keys[i - 1], keys[i]) == 0 &&
+                (i == 1 || strcmp(keys[i - 2], keys[i]) != 0)) {
+                char msg[CWIST_ZOD_MSG_MAX];
+                snprintf(msg, sizeof(msg), "duplicate field '%s'", keys[i]);
+                add_error(r, keys[i], msg);
+                if (r->error_count >= CWIST_ZOD_MAX_ERRORS) break;
+            }
+        }
+        cwist_free(keys);
     }
-    const char **keys = (const char **)cwist_alloc(count * sizeof(*keys));
-    if (!keys) {
-        add_error(r, "(root)", "out of memory while checking duplicate keys");
-        return;
-    }
-    size_t index = 0;
-    for (const cJSON *item = json->child; item != NULL; item = item->next) {
-        if (item->string) keys[index++] = item->string;
-    }
-    qsort(keys, count, sizeof(*keys), zod_key_compare);
-    for (size_t i = 1; i < count; i++) {
-        if (strcmp(keys[i - 1], keys[i]) == 0 &&
-            (i == 1 || strcmp(keys[i - 2], keys[i]) != 0)) {
-            char msg[CWIST_ZOD_MSG_MAX];
-            snprintf(msg, sizeof(msg), "duplicate field '%s'", keys[i]);
-            add_error(r, keys[i], msg);
-            if (r->error_count >= CWIST_ZOD_MAX_ERRORS) break;
+    if (r->error_count < CWIST_ZOD_MAX_ERRORS) {
+        for (const cJSON *item = node->child; item != NULL; item = item->next) {
+            if (cJSON_IsObject(item) || cJSON_IsArray(item)) {
+                check_duplicate_keys_depth(item, r, depth + 1);
+                if (r->error_count >= CWIST_ZOD_MAX_ERRORS) return;
+            }
         }
     }
-    cwist_free(keys);
+}
+
+static void check_duplicate_keys(const cJSON *json, cwist_zod_result_t *r) {
+    check_duplicate_keys_depth(json, r, 0);
 }
 
 /**

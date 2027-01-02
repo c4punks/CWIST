@@ -218,8 +218,13 @@ static bool pg_check_tls_policy(const char *conninfo) {
     char *errmsg = NULL;
     PQconninfoOption *opts = PQconninfoParse(conninfo, &errmsg);
     if (!opts) {
-        if (errmsg) PQfreemem(errmsg);
-        return true;
+        if (errmsg) {
+            fprintf(stderr, "[cwist][pg] error: failed to parse conninfo: %s\n", errmsg);
+            PQfreemem(errmsg);
+        } else {
+            fprintf(stderr, "[cwist][pg] error: failed to parse conninfo\n");
+        }
+        return false;
     }
 
     const char *host = NULL;
@@ -235,8 +240,10 @@ static bool pg_check_tls_policy(const char *conninfo) {
         }
     }
 
-    if (!host && !hostaddr) {
+    if (!host) {
         host = getenv("PGHOST");
+    }
+    if (!hostaddr) {
         hostaddr = getenv("PGHOSTADDR");
     }
     if (!sslmode || sslmode[0] == '\0') {
@@ -259,7 +266,8 @@ static bool pg_check_tls_policy(const char *conninfo) {
             allowed = false;
         }
     } else if (!is_local && (strcasecmp(sslmode, "disable") == 0 ||
-                             strcasecmp(sslmode, "allow") == 0)) {
+                             strcasecmp(sslmode, "allow") == 0 ||
+                             strcasecmp(sslmode, "prefer") == 0)) {
         fprintf(stderr, "[cwist][pg] warning: non-local connection configured with sslmode=%s\n",
                 sslmode);
     }

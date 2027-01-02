@@ -561,6 +561,7 @@ static bool css_match_url_function(const char *p, const char **out_lparen) {
  */
 static bool css_declarations_are_safe(const char *d) {
     if (strpbrk(d, "{}<")) return false;
+    bool has_backslash = (strchr(d, '\\') != NULL);
     char quote = 0;
     char stack[128];
     size_t depth = 0;
@@ -618,7 +619,7 @@ static bool css_declarations_are_safe(const char *d) {
             p = end + 1;
         } else if ((p == d || !css_is_word(p[-1])) &&
                    (css_starts_url(p) ||
-                    ((*p == 'u' || *p == 'U') && strchr(p, '\\') != NULL))) {
+                    ((*p == 'u' || *p == 'U') && has_backslash))) {
             const char *lparen = NULL;
             if (css_match_url_function(p, &lparen)) {
                 const char *q = lparen + 1;

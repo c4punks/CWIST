@@ -46,9 +46,35 @@ typedef struct {
 } cwist_reg_entry_t;
 
 static pthread_mutex_t g_reg_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t g_reg_atfork_once = PTHREAD_ONCE_INIT;
 static cwist_reg_entry_t *g_reg_slots = NULL; /* open addressing, power-of-two cap */
 static size_t g_reg_cap = 0;
 static size_t g_reg_count = 0;
+
+/* Keep g_reg_lock consistent across fork() so a child calling cwist_free()
+ * (which calls cwist_gc_reg_untrack()) cannot deadlock on a mutex held by
+ * another thread in the parent at fork time. */
+static void cwist_reg_atfork_prepare(void) {
+    pthread_mutex_lock(&g_reg_lock);
+}
+
+static void cwist_reg_atfork_parent(void) {
+    pthread_mutex_unlock(&g_reg_lock);
+}
+
+static void cwist_reg_atfork_child(void) {
+    pthread_mutex_unlock(&g_reg_lock);
+}
+
+static void cwist_reg_atfork_init(void) {
+    (void)pthread_atfork(cwist_reg_atfork_prepare, cwist_reg_atfork_parent,
+                         cwist_reg_atfork_child);
+}
+
+static void cwist_reg_lock(void) {
+    pthread_once(&g_reg_atfork_once, cwist_reg_atfork_init);
+    pthread_mutex_lock(&g_reg_lock);
+}
 
 static size_t cwist_reg_slot(const void *ptr, size_t mask) {
     uint64_t h = (uint64_t)((uintptr_t)ptr >> 4) * UINT64_C(0x9E3779B97F4A7C15);
@@ -115,7 +141,7 @@ bool cwist_gc_reg_take(void *ptr, cwist_gc_t **out_owner, size_t *out_size) {
     if (out_owner) *out_owner = NULL;
     if (out_size) *out_size = 0;
     if (!ptr) return false;
-    pthread_mutex_lock(&g_reg_lock);
+    cwist_reg_lock();
     cwist_reg_entry_t *e = cwist_reg_find_locked(ptr);
     if (!e) {
         pthread_mutex_unlock(&g_reg_lock);
@@ -152,7 +178,7 @@ bool cwist_gc_reg_untrack(void *ptr) {
  */
 static bool cwist_reg_drain(cwist_gc_t *gc) {
     for (;;) {
-        pthread_mutex_lock(&g_reg_lock);
+        cwist_reg_lock();
         if (!gc->initialized) {
             pthread_mutex_unlock(&g_reg_lock);
             return false;
@@ -188,7 +214,7 @@ static bool cwist_reg_drain(cwist_gc_t *gc) {
  */
 void cwist_gc(cwist_gc_t *gc, bool manual_rotation) {
     if (!gc) return;
-    pthread_mutex_lock(&g_reg_lock);
+    cwist_reg_lock();
     if (!gc->initialized) {
         ttak_epoch_gc_init(&gc->impl);
         gc->initialized = true;
@@ -281,7 +307,7 @@ void cwist_reg_ptr(cwist_gc_t *gc, void *ptr) {
 void cwist_reg_ptr_sized(cwist_gc_t *gc, void *ptr, size_t size) {
     if (!gc || !ptr) return;
 
-    pthread_mutex_lock(&g_reg_lock);
+    cwist_reg_lock();
     if (!gc->initialized) {
         pthread_mutex_unlock(&g_reg_lock);
         return;
