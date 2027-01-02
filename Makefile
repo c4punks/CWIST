@@ -2353,7 +2353,7 @@ test_websocket: $(LIB_NAME) tests/test_websocket.c
 	./test_websocket
 
 test_websocket_async: $(LIB_NAME) tests/test_websocket_async.c
-	$(CC) $(CFLAGS) -o test_websocket_async tests/test_websocket_async.c $(LIB_NAME) $(LIBS)
+	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_alloc) -o test_websocket_async tests/test_websocket_async.c $(LIB_NAME) $(LIBS)
 	./test_websocket_async
 
 test_websocket_app_modes: $(LIB_NAME) tests/test_websocket_app_modes.c
