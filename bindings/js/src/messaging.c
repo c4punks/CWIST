@@ -4,6 +4,12 @@
  */
 #include "util.h"
 
+static const napi_type_tag TAG_REDIS = {0x3912cb0841e4c19fULL, 0xb91d1036b18f8302ULL};
+static const napi_type_tag TAG_REDIS_POOL = {0x4dbe0309c0bb7855ULL, 0x1b3b286c4e5d5156ULL};
+static const napi_type_tag TAG_NATS = {0xd34170b1c360fe53ULL, 0xacce6dc3f342e99dULL};
+static const napi_type_tag TAG_JOB_QUEUE = {0x213eb124320c9f75ULL, 0x5ac2ac4d5e092bfbULL};
+static const napi_type_tag TAG_JOB = {0xc44a9969daa2c795ULL, 0xb8dc1c30b557ce67ULL};
+
 #include <limits.h>
 #include <stdint.h>
 
@@ -113,8 +119,14 @@ static bool read_argv_list(napi_env env, napi_value value, argv_list *out) {
     return true;
 }
 
-static napi_value redis_reply_to_js(napi_env env, const cwist_redis_reply_t *reply) {
+#define REDIS_REPLY_MAX_DEPTH 64
+
+static napi_value redis_reply_to_js_depth(napi_env env, const cwist_redis_reply_t *reply,
+                                          int depth) {
     napi_value out = NULL;
+    if (depth > REDIS_REPLY_MAX_DEPTH) {
+        return throw_error(env, "cwist: Redis reply nesting exceeds maximum depth");
+    }
     if (!reply) {
         NAPI_OK(env, napi_get_null(env, &out));
         return out;
@@ -142,7 +154,7 @@ static napi_value redis_reply_to_js(napi_env env, const cwist_redis_reply_t *rep
             }
             NAPI_OK(env, napi_create_array_with_length(env, reply->elements, &out));
             for (size_t i = 0; i < reply->elements; i++) {
-                napi_value child = redis_reply_to_js(env, reply->element[i]);
+                napi_value child = redis_reply_to_js_depth(env, reply->element[i], depth + 1);
                 if (!child) return NULL;
                 NAPI_OK(env, napi_set_element(env, out, (uint32_t)i, child));
             }
@@ -151,6 +163,10 @@ static napi_value redis_reply_to_js(napi_env env, const cwist_redis_reply_t *rep
             NAPI_OK(env, napi_get_null(env, &out));
             return out;
     }
+}
+
+static napi_value redis_reply_to_js(napi_env env, const cwist_redis_reply_t *reply) {
+    return redis_reply_to_js_depth(env, reply, 0);
 }
 
 /* --- Handle wrappers with safe deferred teardown -------------------------- */
@@ -309,7 +325,7 @@ static void job_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_redis *require_open_redis(napi_env env, napi_value value) {
-    js_redis *r = get_external(env, value);
+    js_redis *r = get_handle(env, value, &TAG_REDIS);
     if (!r) return NULL;
     if (r->closed || !r->conn) {
         throw_error(env, "cwist: Redis connection is closed");
@@ -319,7 +335,7 @@ static js_redis *require_open_redis(napi_env env, napi_value value) {
 }
 
 static js_redis_pool *require_open_redis_pool(napi_env env, napi_value value) {
-    js_redis_pool *p = get_external(env, value);
+    js_redis_pool *p = get_handle(env, value, &TAG_REDIS_POOL);
     if (!p) return NULL;
     if (p->closed || !p->pool) {
         throw_error(env, "cwist: Redis pool is closed");
@@ -329,7 +345,7 @@ static js_redis_pool *require_open_redis_pool(napi_env env, napi_value value) {
 }
 
 static js_nats *require_open_nats(napi_env env, napi_value value) {
-    js_nats *n = get_external(env, value);
+    js_nats *n = get_handle(env, value, &TAG_NATS);
     if (!n) return NULL;
     if (n->closed || !n->conn) {
         throw_error(env, "cwist: NATS connection is closed");
@@ -339,7 +355,7 @@ static js_nats *require_open_nats(napi_env env, napi_value value) {
 }
 
 static js_job_queue *require_open_job_queue(napi_env env, napi_value value) {
-    js_job_queue *q = get_external(env, value);
+    js_job_queue *q = get_handle(env, value, &TAG_JOB_QUEUE);
     if (!q) return NULL;
     if (q->closed || !q->queue) {
         throw_error(env, "cwist: job queue is closed");
@@ -373,7 +389,7 @@ static napi_value redis_connect(napi_env env, napi_callback_info info) {
     }
     r->conn = raw;
     r->refs = 1;
-    if (napi_create_external(env, r, redis_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, r, redis_finalize, &TAG_REDIS, &handle) != napi_ok) {
         cwist_redis_close(raw);
         free(r);
         return throw_error(env, "cwist: cannot create Redis handle");
@@ -385,7 +401,7 @@ static napi_value redis_connect(napi_env env, napi_callback_info info) {
 static napi_value redis_close(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_redis *r = get_external(env, argv[0]);
+    js_redis *r = get_handle(env, argv[0], &TAG_REDIS);
     if (!r) return NULL;
     r->closed = true;
     redis_maybe_close(r);
@@ -627,7 +643,7 @@ static napi_value redis_pool_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist: out of memory");
     }
     p->pool = raw;
-    if (napi_create_external(env, p, redis_pool_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, p, redis_pool_finalize, &TAG_REDIS_POOL, &handle) != napi_ok) {
         cwist_redis_pool_destroy(raw);
         free(p);
         return throw_error(env, "cwist: cannot create Redis pool handle");
@@ -639,7 +655,7 @@ static napi_value redis_pool_create(napi_env env, napi_callback_info info) {
 static napi_value redis_pool_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_redis_pool *p = get_external(env, argv[0]);
+    js_redis_pool *p = get_handle(env, argv[0], &TAG_REDIS_POOL);
     if (!p) return NULL;
     redis_pool_release_native(p);
     return NULL;
@@ -818,7 +834,7 @@ static napi_value nats_connect(napi_env env, napi_callback_info info) {
     }
     n->conn = raw;
     n->refs = 1;
-    if (napi_create_external(env, n, nats_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, n, nats_finalize, &TAG_NATS, &handle) != napi_ok) {
         cwist_nats_destroy(raw);
         free(n);
         return throw_error(env, "cwist: cannot create NATS handle");
@@ -866,7 +882,7 @@ static napi_value nats_flush(napi_env env, napi_callback_info info) {
 static napi_value nats_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_nats *n = get_external(env, argv[0]);
+    js_nats *n = get_handle(env, argv[0], &TAG_NATS);
     if (!n) return NULL;
     n->closed = true;
     nats_maybe_close(n);
@@ -947,7 +963,7 @@ static napi_value job_queue_create_redis(napi_env env, napi_callback_info info) 
     q->refs = 1;
     r->refs++;
     r->active_queues++;
-    if (napi_create_external(env, q, job_queue_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, q, job_queue_finalize, &TAG_JOB_QUEUE, &handle) != napi_ok) {
         job_queue_release_native(q);
         free(q);
         return throw_error(env, "cwist: cannot create job queue handle");
@@ -978,7 +994,7 @@ static napi_value job_queue_create_nats(napi_env env, napi_callback_info info) {
     q->refs = 1;
     n->refs++;
     n->active_queues++;
-    if (napi_create_external(env, q, job_queue_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, q, job_queue_finalize, &TAG_JOB_QUEUE, &handle) != napi_ok) {
         job_queue_release_native(q);
         free(q);
         return throw_error(env, "cwist: cannot create job queue handle");
@@ -990,7 +1006,7 @@ static napi_value job_queue_create_nats(napi_env env, napi_callback_info info) {
 static napi_value job_queue_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_job_queue *q = get_external(env, argv[0]);
+    js_job_queue *q = get_handle(env, argv[0], &TAG_JOB_QUEUE);
     if (!q) return NULL;
     job_queue_release_native(q);
     return NULL;
@@ -1101,7 +1117,7 @@ static napi_value job_queue_claim(napi_env env, napi_callback_info info) {
     q->refs++;
 
     napi_value jhandle, id_val, type_val, payload_val, attempts_val;
-    if (napi_create_external(env, j, job_finalize, NULL, &jhandle) != napi_ok) {
+    if (make_handle(env, j, job_finalize, &TAG_JOB, &jhandle) != napi_ok) {
         job_release_native(j);
         free(j);
         return throw_error(env, "cwist: cannot create job handle");
@@ -1135,14 +1151,15 @@ static napi_value job_queue_ack(napi_env env, napi_callback_info info) {
     napi_value argv[2];
     if (!get_args(env, info, 2, argv)) return NULL;
     js_job_queue *q = require_open_job_queue(env, argv[0]);
-    js_job *j = q ? get_external(env, argv[1]) : NULL;
+    js_job *j = q ? get_handle(env, argv[1], &TAG_JOB) : NULL;
     if (!j) return NULL;
+    if (j->queue != q) return throw_error(env, "cwist: job does not belong to this queue");
     if (j->done || !j->job) return throw_error(env, "cwist: job is already completed");
     cwist_error_t err = cwist_job_queue_ack(q->queue, j->job);
-    j->job = NULL;
-    job_release_native(j);
     if (!cwist_error_is_ok(&err)) return throw_cwist_error(env, err, "cwist_job_queue_ack failed");
     (void)take_error(err);
+    j->job = NULL;
+    job_release_native(j);
     return NULL;
 }
 
@@ -1151,14 +1168,15 @@ static napi_value job_queue_nack(napi_env env, napi_callback_info info) {
     napi_value argv[2];
     if (!get_args(env, info, 2, argv)) return NULL;
     js_job_queue *q = require_open_job_queue(env, argv[0]);
-    js_job *j = q ? get_external(env, argv[1]) : NULL;
+    js_job *j = q ? get_handle(env, argv[1], &TAG_JOB) : NULL;
     if (!j) return NULL;
+    if (j->queue != q) return throw_error(env, "cwist: job does not belong to this queue");
     if (j->done || !j->job) return throw_error(env, "cwist: job is already completed");
     cwist_error_t err = cwist_job_queue_nack(q->queue, j->job);
-    j->job = NULL;
-    job_release_native(j);
     if (!cwist_error_is_ok(&err)) return throw_cwist_error(env, err, "cwist_job_queue_nack failed");
     (void)take_error(err);
+    j->job = NULL;
+    job_release_native(j);
     return NULL;
 }
 
@@ -1168,8 +1186,9 @@ static napi_value job_queue_extend_lease(napi_env env, napi_callback_info info) 
     double extra_ms = 0;
     if (!get_args(env, info, 3, argv)) return NULL;
     js_job_queue *q = require_open_job_queue(env, argv[0]);
-    js_job *j = q ? get_external(env, argv[1]) : NULL;
+    js_job *j = q ? get_handle(env, argv[1], &TAG_JOB) : NULL;
     if (!j) return NULL;
+    if (j->queue != q) return throw_error(env, "cwist: job does not belong to this queue");
     if (j->done || !j->job) return throw_error(env, "cwist: job is already completed");
     NAPI_OK(env, napi_get_value_double(env, argv[2], &extra_ms));
     if (extra_ms < 0) return throw_error(env, "cwist: extraMs must be non-negative");
@@ -1185,7 +1204,7 @@ static napi_value job_queue_extend_lease(napi_env env, napi_callback_info info) 
 static napi_value job_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_job *j = get_external(env, argv[0]);
+    js_job *j = get_handle(env, argv[0], &TAG_JOB);
     if (!j) return NULL;
     job_release_native(j);
     return NULL;

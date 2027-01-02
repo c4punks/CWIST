@@ -48,13 +48,45 @@ static napi_value throw_cwist_err(napi_env env, cwist_error_t err, const char *w
     return throw_error(env, message);
 }
 
+static const napi_type_tag TAG_H3_CLIENT = {0xccba0e2dfbdd427aULL, 0x7b5596c98f4ce277ULL};
+static const napi_type_tag TAG_WT_SESSION = {0x01f04e27002d141aULL, 0xa315eaca4bf99fc8ULL};
+static const napi_type_tag TAG_WT_STREAM = {0xb0e7eda4b5d65fbfULL, 0x9643e5c1ff511a5fULL};
+static const napi_type_tag TAG_PG_POOL = {0xd926d92526a6fb0bULL, 0x41b61705369640c8ULL};
+static const napi_type_tag TAG_PG_POOLED = {0xc1a3563511f5925dULL, 0x294f07e3d4606e7eULL};
+static const napi_type_tag TAG_MYSQL_POOL = {0x7c98f163e2dfb3f7ULL, 0x44a1bdffb7247f2bULL};
+static const napi_type_tag TAG_MYSQL_POOLED = {0x48c284c8c3d860ddULL, 0xfac306c2039f22ccULL};
+static const napi_type_tag TAG_REDIS_CLIENT = {0x599cf9eeea5ac746ULL, 0x26cecd589e60907bULL};
+static const napi_type_tag TAG_REDIS_SUB = {0x59d8e38333b6526dULL, 0x93103a32819055b9ULL};
+static const napi_type_tag TAG_REDIS_PUB_POOL = {0x4e75a4eb49bd0ec3ULL, 0x6eb3368142d013cdULL};
+static const napi_type_tag TAG_NATS_SUB = {0x783954e36eb1d191ULL, 0x4e31c811a5af8c0dULL};
+static const napi_type_tag TAG_MP_STREAM = {0xdf27c57f613f6cfcULL, 0xb30782edd83e422bULL};
+static const napi_type_tag TAG_MEM_DB = {0x3690aa4fbecd80e5ULL, 0x0a9aa8ec90e31007ULL};
+
+static const napi_type_tag *tag_for_magic(uint32_t magic) {
+    switch (magic) {
+        case MAGIC_H3_CLIENT: return &TAG_H3_CLIENT;
+        case MAGIC_WT_SESSION: return &TAG_WT_SESSION;
+        case MAGIC_WT_STREAM: return &TAG_WT_STREAM;
+        case MAGIC_PG_POOL: return &TAG_PG_POOL;
+        case MAGIC_PG_POOLED: return &TAG_PG_POOLED;
+        case MAGIC_MYSQL_POOL: return &TAG_MYSQL_POOL;
+        case MAGIC_MYSQL_POOLED: return &TAG_MYSQL_POOLED;
+        case MAGIC_REDIS_CLIENT: return &TAG_REDIS_CLIENT;
+        case MAGIC_REDIS_SUB: return &TAG_REDIS_SUB;
+        case MAGIC_REDIS_PUB_POOL: return &TAG_REDIS_PUB_POOL;
+        case MAGIC_NATS_SUB: return &TAG_NATS_SUB;
+        case MAGIC_MP_STREAM: return &TAG_MP_STREAM;
+        case MAGIC_MEM_DB: return &TAG_MEM_DB;
+        default: return NULL;
+    }
+}
+
 static bool get_tagged_external(napi_env env, napi_value value, uint32_t expected_magic,
                                 void **out, const char *what) {
-    void *ptr = get_external(env, value);
-    if (!ptr) return false;
-    uint32_t magic = *(const uint32_t *)ptr;
-    if (magic != expected_magic) {
-        throw_error(env, what);
+    const napi_type_tag *tag = tag_for_magic(expected_magic);
+    void *ptr = tag ? get_handle_ex(env, value, tag, what, false) : NULL;
+    if (!ptr) {
+        if (!tag) throw_error(env, what);
         return false;
     }
     *out = ptr;
@@ -498,7 +530,7 @@ static napi_value h3_client_create(napi_env env, napi_callback_info info) {
     c->client = raw;
     c->refs = 1;
     napi_value handle = NULL;
-    if (napi_create_external(env, c, h3_client_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, c, h3_client_finalize, &TAG_H3_CLIENT, &handle) != napi_ok) {
         h3_client_release_native(c);
         h3_client_unref(c);
         return throw_error(env, "cwist: cannot create Http3Client handle");
@@ -824,7 +856,7 @@ static napi_value h3_client_wt_connect(napi_env env, napi_callback_info info) {
     s->next = c->sessions;
     if (c->sessions) c->sessions->prev = s;
     c->sessions = s;
-    if (napi_create_external(env, s, wt_session_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, wt_session_finalize, &TAG_WT_SESSION, &handle) != napi_ok) {
         wt_session_unref(s);
         return throw_error(env, "cwist: cannot create WebTransport session handle");
     }
@@ -873,7 +905,7 @@ static napi_value wrap_wt_stream(napi_env env, js_wt_client_session *s, void *ra
     if (s->streams) s->streams->prev = st;
     s->streams = st;
     napi_value handle = NULL;
-    if (napi_create_external(env, st, wt_stream_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, st, wt_stream_finalize, &TAG_WT_STREAM, &handle) != napi_ok) {
         if (st->prev) st->prev->next = st->next;
         else if (s->streams == st) s->streams = st->next;
         if (st->next) st->next->prev = st->prev;
@@ -1106,7 +1138,7 @@ static napi_value pg_pool_create(napi_env env, napi_callback_info info) {
     p->magic = MAGIC_PG_POOL;
     p->pool = raw;
     p->refs = 1;
-    if (napi_create_external(env, p, pg_pool_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, p, pg_pool_finalize, &TAG_PG_POOL, &handle) != napi_ok) {
         cwist_pg_pool_destroy(raw);
         free(p);
         return throw_error(env, "cwist: cannot create PgPool handle");
@@ -1147,7 +1179,7 @@ static napi_value pg_pool_acquire(napi_env env, napi_callback_info info) {
     h->conn = raw;
     p->refs++;
     p->leased++;
-    if (napi_create_external(env, h, pg_pooled_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, h, pg_pooled_finalize, &TAG_PG_POOLED, &handle) != napi_ok) {
         pg_pooled_release_native(h);
         free(h);
         return throw_error(env, "cwist: cannot create pooled PostgreSQL handle");
@@ -1349,7 +1381,7 @@ static napi_value mysql_pool_create(napi_env env, napi_callback_info info) {
     p->magic = MAGIC_MYSQL_POOL;
     p->pool = raw;
     p->refs = 1;
-    if (napi_create_external(env, p, mysql_pool_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, p, mysql_pool_finalize, &TAG_MYSQL_POOL, &handle) != napi_ok) {
         cwist_mysql_pool_destroy(raw);
         free(p);
         return throw_error(env, "cwist: cannot create MySqlPool handle");
@@ -1391,7 +1423,7 @@ static napi_value mysql_pool_acquire(napi_env env, napi_callback_info info) {
     h->conn = raw;
     p->refs++;
     p->leased++;
-    if (napi_create_external(env, h, mysql_pooled_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, h, mysql_pooled_finalize, &TAG_MYSQL_POOLED, &handle) != napi_ok) {
         mysql_pooled_release_native(h);
         free(h);
         return throw_error(env, "cwist: cannot create pooled MySQL handle");
@@ -1556,7 +1588,7 @@ static napi_value redis_client_open(napi_env env, napi_callback_info info) {
     }
     r->magic = MAGIC_REDIS_CLIENT;
     r->conn = raw;
-    if (napi_create_external(env, r, redis_client_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, r, redis_client_finalize, &TAG_REDIS_CLIENT, &handle) != napi_ok) {
         redis_client_release(r);
         free(r);
         return throw_error(env, "cwist: cannot create RedisClient handle");
@@ -1662,7 +1694,7 @@ static napi_value redis_pub_pool_create(napi_env env, napi_callback_info info) {
     }
     p->magic = MAGIC_REDIS_PUB_POOL;
     p->pool = raw;
-    if (napi_create_external(env, p, redis_pub_pool_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, p, redis_pub_pool_finalize, &TAG_REDIS_PUB_POOL, &handle) != napi_ok) {
         redis_pub_pool_release(p);
         free(p);
         return throw_error(env, "cwist: cannot create RedisPubPool handle");
@@ -1766,16 +1798,32 @@ static void sub_js_cb(napi_env env, napi_value js_cb, void *context, void *data)
 
 typedef struct js_redis_sub {
     uint32_t magic;
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
     cwist_redis_t *conn;
     napi_threadsafe_function tsfn;
     pthread_t thread;
     bool thread_started;
+    bool start_go;
+    bool stop_requested;
+    bool entered_subscribe;
+    bool worker_done;
     bool is_pattern;
     bool stopped;
     bool cleanup_registered;
     char **names;
     size_t count;
 } js_redis_sub;
+
+static void redis_sub_post(js_redis_sub *s, sub_msg *m) {
+    if (!m) return;
+    pthread_mutex_lock(&s->lock);
+    napi_threadsafe_function tsfn = s->tsfn;
+    bool ok = tsfn && !s->stopped &&
+              napi_call_threadsafe_function(tsfn, m, napi_tsfn_nonblocking) == napi_ok;
+    pthread_mutex_unlock(&s->lock);
+    if (!ok) sub_msg_free(m);
+}
 
 static void redis_sub_on_msg(const char *channel, const char *message, void *ctx) {
     js_redis_sub *s = (js_redis_sub *)ctx;
@@ -1785,10 +1833,11 @@ static void redis_sub_on_msg(const char *channel, const char *message, void *ctx
     size_t mlen = message ? strlen(message) : 0;
     m->payload = dup_bytes(message ? message : "", mlen);
     m->payload_len = mlen;
-    if (!m->channel || !m->payload ||
-        napi_call_threadsafe_function(s->tsfn, m, napi_tsfn_nonblocking) != napi_ok) {
+    if (!m->channel || !m->payload) {
         sub_msg_free(m);
+        return;
     }
+    redis_sub_post(s, m);
 }
 
 static void redis_sub_on_bin_msg(const char *channel, const char *payload, size_t payload_len,
@@ -1800,19 +1849,36 @@ static void redis_sub_on_bin_msg(const char *channel, const char *payload, size_
     m->channel = dup_bytes(channel ? channel : "", channel ? strlen(channel) : 0);
     m->payload = dup_bytes(payload ? payload : "", payload_len);
     m->payload_len = payload_len;
-    if (!m->channel || !m->payload ||
-        napi_call_threadsafe_function(s->tsfn, m, napi_tsfn_nonblocking) != napi_ok) {
+    if (!m->channel || !m->payload) {
         sub_msg_free(m);
+        return;
     }
+    redis_sub_post(s, m);
 }
 
 static void *redis_sub_worker(void *arg) {
     js_redis_sub *s = (js_redis_sub *)arg;
-    cwist_error_t err = s->is_pattern
-                            ? cwist_redis_psubscribe(s->conn, (const char **)s->names, s->count,
-                                                     redis_sub_on_bin_msg, s)
-                            : cwist_redis_subscribe(s->conn, (const char **)s->names,
-                                                    redis_sub_on_msg, s);
+    pthread_mutex_lock(&s->lock);
+    while (!s->start_go && !s->stop_requested) {
+        pthread_cond_wait(&s->cv, &s->lock);
+    }
+    if (s->stop_requested) {
+        s->worker_done = true;
+        pthread_cond_broadcast(&s->cv);
+        pthread_mutex_unlock(&s->lock);
+        return NULL;
+    }
+    s->entered_subscribe = true;
+    cwist_redis_t *conn = s->conn;
+    bool is_pattern = s->is_pattern;
+    const char **names = (const char **)s->names;
+    size_t count = s->count;
+    pthread_cond_broadcast(&s->cv);
+    pthread_mutex_unlock(&s->lock);
+
+    cwist_error_t err = is_pattern
+                            ? cwist_redis_psubscribe(conn, names, count, redis_sub_on_bin_msg, s)
+                            : cwist_redis_subscribe(conn, names, redis_sub_on_msg, s);
     int code = 0;
     if (!cwist_error_is_ok(&err)) {
         if (err.errtype == CWIST_ERR_INT16) code = (int)err.error.err_i16;
@@ -1824,30 +1890,56 @@ static void *redis_sub_worker(void *arg) {
     if (m) {
         m->is_close = true;
         m->close_code = code;
-        if (napi_call_threadsafe_function(s->tsfn, m, napi_tsfn_nonblocking) != napi_ok) {
-            sub_msg_free(m);
-        }
+        redis_sub_post(s, m);
     }
+    pthread_mutex_lock(&s->lock);
+    s->worker_done = true;
+    pthread_cond_broadcast(&s->cv);
+    pthread_mutex_unlock(&s->lock);
     return NULL;
 }
 
 static void redis_sub_stop_native(js_redis_sub *s) {
-    if (s->stopped) return;
+    pthread_mutex_lock(&s->lock);
+    if (s->stopped) {
+        pthread_mutex_unlock(&s->lock);
+        return;
+    }
     s->stopped = true;
-    if (s->conn) {
-        cwist_redis_close(s->conn);
-        s->conn = NULL;
+    s->stop_requested = true;
+    s->start_go = true;
+    bool thread_started = s->thread_started;
+    bool entered = s->entered_subscribe;
+    cwist_redis_t *conn = s->conn;
+    pthread_cond_broadcast(&s->cv);
+    pthread_mutex_unlock(&s->lock);
+
+    if (thread_started && entered && conn) {
+        cwist_redis_close(conn);
+        conn = NULL;
     }
-    if (s->thread_started) {
+    if (thread_started) {
         pthread_join(s->thread, NULL);
+        pthread_mutex_lock(&s->lock);
         s->thread_started = false;
+        pthread_mutex_unlock(&s->lock);
     }
-    free_string_array(s->names, s->count);
+    pthread_mutex_lock(&s->lock);
+    if (conn) {
+        cwist_redis_close(conn);
+    }
+    s->conn = NULL;
+    napi_threadsafe_function tsfn = s->tsfn;
+    s->tsfn = NULL;
+    char **names = s->names;
+    size_t count = s->count;
     s->names = NULL;
     s->count = 0;
-    if (s->tsfn) {
-        napi_release_threadsafe_function(s->tsfn, napi_tsfn_release);
-        s->tsfn = NULL;
+    pthread_mutex_unlock(&s->lock);
+
+    free_string_array(names, count);
+    if (tsfn) {
+        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
     }
 }
 
@@ -1865,6 +1957,8 @@ static void redis_sub_finalize(napi_env env, void *data, void *hint) {
         s->cleanup_registered = false;
     }
     redis_sub_stop_native(s);
+    pthread_cond_destroy(&s->cv);
+    pthread_mutex_destroy(&s->lock);
     free(s);
 }
 
@@ -1904,6 +1998,19 @@ static napi_value redis_sub_start(napi_env env, napi_callback_info info, bool is
         return throw_error(env, "cwist: out of memory");
     }
     s->magic = MAGIC_REDIS_SUB;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        cwist_redis_close(raw);
+        free_string_array(names, count);
+        free(s);
+        return throw_error(env, "cwist: cannot initialize Redis subscriber lock");
+    }
+    if (pthread_cond_init(&s->cv, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        cwist_redis_close(raw);
+        free_string_array(names, count);
+        free(s);
+        return throw_error(env, "cwist: cannot initialize Redis subscriber condvar");
+    }
     s->conn = raw;
     s->is_pattern = is_pattern;
     s->names = names;
@@ -1912,6 +2019,8 @@ static napi_value redis_sub_start(napi_env env, napi_callback_info info, bool is
                                   NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_threadsafe_function(env, argv[3], NULL, name, 0, 1, NULL, NULL, s, sub_js_cb,
                                         &s->tsfn) != napi_ok) {
+        pthread_cond_destroy(&s->cv);
+        pthread_mutex_destroy(&s->lock);
         cwist_redis_close(s->conn);
         s->conn = NULL;
         free_string_array(s->names, s->count);
@@ -1920,6 +2029,8 @@ static napi_value redis_sub_start(napi_env env, napi_callback_info info, bool is
     }
     if (napi_add_env_cleanup_hook(env, redis_sub_cleanup, s) != napi_ok) {
         redis_sub_stop_native(s);
+        pthread_cond_destroy(&s->cv);
+        pthread_mutex_destroy(&s->lock);
         free(s);
         return throw_error(env, "cwist: cannot register Redis subscriber cleanup hook");
     }
@@ -1928,17 +2039,25 @@ static napi_value redis_sub_start(napi_env env, napi_callback_info info, bool is
         napi_remove_env_cleanup_hook(env, redis_sub_cleanup, s);
         s->cleanup_registered = false;
         redis_sub_stop_native(s);
+        pthread_cond_destroy(&s->cv);
+        pthread_mutex_destroy(&s->lock);
         free(s);
         return throw_error(env, "cwist: cannot start Redis subscriber thread");
     }
     s->thread_started = true;
-    if (napi_create_external(env, s, redis_sub_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, redis_sub_finalize, &TAG_REDIS_SUB, &handle) != napi_ok) {
         napi_remove_env_cleanup_hook(env, redis_sub_cleanup, s);
         s->cleanup_registered = false;
         redis_sub_stop_native(s);
+        pthread_cond_destroy(&s->cv);
+        pthread_mutex_destroy(&s->lock);
         free(s);
         return throw_error(env, "cwist: cannot create Redis subscriber handle");
     }
+    pthread_mutex_lock(&s->lock);
+    s->start_go = true;
+    pthread_cond_broadcast(&s->cv);
+    pthread_mutex_unlock(&s->lock);
     return handle;
 }
 
@@ -1971,18 +2090,29 @@ static napi_value redis_sub_stop(napi_env env, napi_callback_info info) {
 
 typedef struct js_nats_sub {
     uint32_t magic;
+    pthread_mutex_t lock;
     cwist_nats_t *conn;
     napi_threadsafe_function tsfn;
     bool subscribed;
+    bool stopping;
     bool closed;
+    bool tainted;
     bool cleanup_registered;
 } js_nats_sub;
 
 static void nats_sub_on_msg(const char *subject, const char *data, size_t len, void *ctx) {
     js_nats_sub *s = (js_nats_sub *)ctx;
-    if (!s || !s->tsfn) return;
+    if (!s) return;
+    pthread_mutex_lock(&s->lock);
+    if (s->stopping || s->closed || !s->tsfn) {
+        pthread_mutex_unlock(&s->lock);
+        return;
+    }
     sub_msg *m = calloc(1, sizeof(*m));
-    if (!m) return;
+    if (!m) {
+        pthread_mutex_unlock(&s->lock);
+        return;
+    }
     m->is_binary = true;
     m->channel = dup_bytes(subject ? subject : "", subject ? strlen(subject) : 0);
     m->payload = dup_bytes(data ? data : "", len);
@@ -1991,26 +2121,54 @@ static void nats_sub_on_msg(const char *subject, const char *data, size_t len, v
         napi_call_threadsafe_function(s->tsfn, m, napi_tsfn_nonblocking) != napi_ok) {
         sub_msg_free(m);
     }
+    pthread_mutex_unlock(&s->lock);
 }
 
-static void nats_sub_unsub_native(js_nats_sub *s) {
-    if (s->conn && s->subscribed) {
-        (void)take_error(cwist_nats_unsubscribe(s->conn));
-        s->subscribed = false;
+static bool nats_sub_unsub_native(js_nats_sub *s, cwist_error_t *out_err) {
+    pthread_mutex_lock(&s->lock);
+    s->stopping = true;
+    cwist_nats_t *conn = s->subscribed ? s->conn : NULL;
+    s->subscribed = false;
+    napi_threadsafe_function tsfn = s->tsfn;
+    s->tsfn = NULL;
+    pthread_mutex_unlock(&s->lock);
+
+    bool ok = true;
+    if (conn) {
+        cwist_error_t err = cwist_nats_unsubscribe(conn);
+        if (!cwist_error_is_ok(&err)) {
+            ok = false;
+            pthread_mutex_lock(&s->lock);
+            s->tainted = true;
+            pthread_mutex_unlock(&s->lock);
+        }
+        if (out_err) *out_err = err;
+        else (void)take_error(err);
     }
-    if (s->tsfn) {
-        napi_release_threadsafe_function(s->tsfn, napi_tsfn_release);
-        s->tsfn = NULL;
+    if (tsfn) {
+        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
     }
+    return ok;
 }
 
 static void nats_sub_close_native(js_nats_sub *s) {
-    if (s->closed) return;
-    nats_sub_unsub_native(s);
+    pthread_mutex_lock(&s->lock);
+    if (s->closed) {
+        pthread_mutex_unlock(&s->lock);
+        return;
+    }
+    pthread_mutex_unlock(&s->lock);
+
+    (void)nats_sub_unsub_native(s, NULL);
+
+    pthread_mutex_lock(&s->lock);
     s->closed = true;
-    if (s->conn) {
-        cwist_nats_destroy(s->conn);
-        s->conn = NULL;
+    cwist_nats_t *conn = s->conn;
+    s->conn = NULL;
+    pthread_mutex_unlock(&s->lock);
+
+    if (conn) {
+        cwist_nats_destroy(conn);
     }
 }
 
@@ -2028,7 +2186,15 @@ static void nats_sub_finalize(napi_env env, void *data, void *hint) {
         s->cleanup_registered = false;
     }
     nats_sub_close_native(s);
-    free(s);
+    pthread_mutex_lock(&s->lock);
+    bool tainted = s->tainted;
+    pthread_mutex_unlock(&s->lock);
+    /* If unsubscribe timed out with an active callback, retain s safely
+     * instead of destroying the mutex or freeing s under the callback. */
+    if (!tainted) {
+        pthread_mutex_destroy(&s->lock);
+        free(s);
+    }
 }
 
 static js_nats_sub *require_nats_sub(napi_env env, napi_value value) {
@@ -2064,17 +2230,24 @@ static napi_value nats_sub_connect(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist: out of memory");
     }
     s->magic = MAGIC_NATS_SUB;
+    if (pthread_mutex_init(&s->lock, NULL) != 0) {
+        cwist_nats_destroy(raw);
+        free(s);
+        return throw_error(env, "cwist: cannot initialize NATS lock");
+    }
     s->conn = raw;
     if (napi_add_env_cleanup_hook(env, nats_sub_cleanup, s) != napi_ok) {
+        pthread_mutex_destroy(&s->lock);
         cwist_nats_destroy(raw);
         free(s);
         return throw_error(env, "cwist: cannot register NATS cleanup hook");
     }
     s->cleanup_registered = true;
-    if (napi_create_external(env, s, nats_sub_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, nats_sub_finalize, &TAG_NATS_SUB, &handle) != napi_ok) {
         napi_remove_env_cleanup_hook(env, nats_sub_cleanup, s);
         s->cleanup_registered = false;
         nats_sub_close_native(s);
+        pthread_mutex_destroy(&s->lock);
         free(s);
         return throw_error(env, "cwist: cannot create NatsSubClient handle");
     }
@@ -2086,7 +2259,12 @@ static napi_value nats_sub_subscribe(napi_env env, napi_callback_info info) {
     if (!get_args(env, info, 3, argv)) return NULL;
     js_nats_sub *s = require_nats_sub(env, argv[0]);
     if (!s) return NULL;
-    if (s->subscribed) return throw_error(env, "cwist: NatsSubClient already subscribed");
+    pthread_mutex_lock(&s->lock);
+    bool already = s->subscribed;
+    bool tainted = s->tainted;
+    pthread_mutex_unlock(&s->lock);
+    if (tainted) return throw_error(env, "cwist: NatsSubClient subscription is tainted");
+    if (already) return throw_error(env, "cwist: NatsSubClient already subscribed");
     napi_valuetype cb_type = napi_undefined;
     NAPI_OK(env, napi_typeof(env, argv[2], &cb_type));
     if (cb_type != napi_function) {
@@ -2095,21 +2273,38 @@ static napi_value nats_sub_subscribe(napi_env env, napi_callback_info info) {
     }
     char *subject = get_text(env, argv[1]);
     if (!subject) return NULL;
+    napi_threadsafe_function tsfn = NULL;
     if (napi_create_string_latin1(env, "cwist:nats_sub", NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_threadsafe_function(env, argv[2], NULL, name, 0, 1, NULL, NULL, s, sub_js_cb,
-                                        &s->tsfn) != napi_ok) {
+                                        &tsfn) != napi_ok) {
         free(subject);
         return throw_error(env, "cwist: cannot create NATS callback queue");
     }
+    pthread_mutex_lock(&s->lock);
+    if (s->closed || s->tainted || s->subscribed) {
+        pthread_mutex_unlock(&s->lock);
+        free(subject);
+        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
+        return throw_error(env, "cwist: NatsSubClient cannot subscribe in current state");
+    }
+    s->stopping = false;
+    s->tsfn = tsfn;
+    pthread_mutex_unlock(&s->lock);
     cwist_error_t err = cwist_nats_subscribe(s->conn, subject, nats_sub_on_msg, s);
     free(subject);
     if (!cwist_error_is_ok(&err)) {
-        napi_release_threadsafe_function(s->tsfn, napi_tsfn_release);
+        pthread_mutex_lock(&s->lock);
+        s->stopping = true;
+        napi_threadsafe_function drop = s->tsfn;
         s->tsfn = NULL;
+        pthread_mutex_unlock(&s->lock);
+        if (drop) napi_release_threadsafe_function(drop, napi_tsfn_release);
         return throw_cwist_err(env, err, "cwist_nats_subscribe failed");
     }
     (void)take_error(err);
+    pthread_mutex_lock(&s->lock);
     s->subscribed = true;
+    pthread_mutex_unlock(&s->lock);
     return NULL;
 }
 
@@ -2118,14 +2313,12 @@ static napi_value nats_sub_unsubscribe(napi_env env, napi_callback_info info) {
     if (!get_args(env, info, 1, argv)) return NULL;
     js_nats_sub *s = require_nats_sub(env, argv[0]);
     if (!s) return NULL;
-    if (s->subscribed) {
-        cwist_error_t err = cwist_nats_unsubscribe(s->conn);
-        s->subscribed = false;
-        if (s->tsfn) {
-            napi_release_threadsafe_function(s->tsfn, napi_tsfn_release);
-            s->tsfn = NULL;
-        }
-        if (!cwist_error_is_ok(&err)) {
+    pthread_mutex_lock(&s->lock);
+    bool was_subscribed = s->subscribed;
+    pthread_mutex_unlock(&s->lock);
+    if (was_subscribed) {
+        cwist_error_t err = {0};
+        if (!nats_sub_unsub_native(s, &err)) {
             return throw_cwist_err(env, err, "cwist_nats_unsubscribe failed");
         }
         (void)take_error(err);
@@ -2189,11 +2382,14 @@ typedef struct js_mp_stream {
     napi_ref on_data;
     napi_ref on_end;
     napi_env active_env;
+    bool in_callback;
+    bool destroy_pending;
     bool callback_threw;
     bool destroyed;
 } js_mp_stream;
 
 static int mp_should_abort(napi_env env, napi_value result, js_mp_stream *s) {
+    if (s->destroy_pending) return -1;
     bool pending = false;
     if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
         s->callback_threw = true;
@@ -2284,6 +2480,10 @@ static int mp_on_end(void *user_ctx) {
 
 static void mp_stream_release(napi_env env, js_mp_stream *s) {
     if (s->destroyed) return;
+    if (s->in_callback) {
+        s->destroy_pending = true;
+        return;
+    }
     s->destroyed = true;
     if (s->stream) {
         cwist_multipart_stream_destroy(s->stream);
@@ -2364,7 +2564,7 @@ static napi_value mp_stream_create(napi_env env, napi_callback_info info) {
         free(s);
         return throw_error(env, "cwist_multipart_stream_create failed");
     }
-    if (napi_create_external(env, s, mp_stream_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, mp_stream_finalize, &TAG_MP_STREAM, &handle) != napi_ok) {
         mp_stream_release(env, s);
         free(s);
         return throw_error(env, "cwist: cannot create MultipartStream handle");
@@ -2382,13 +2582,21 @@ static napi_value mp_stream_feed(napi_env env, napi_callback_info info) {
     }
     js_mp_stream *s = (js_mp_stream *)ptr;
     if (s->destroyed || !s->stream) return throw_error(env, "cwist: MultipartStream is closed");
+    if (s->in_callback) return throw_error(env, "cwist: reentrant MultipartStream feed");
     const uint8_t *data = NULL;
     size_t len = 0;
     if (!read_buf(env, argv[1], &data, &len)) return NULL;
     s->active_env = env;
+    s->in_callback = true;
+    s->destroy_pending = false;
     s->callback_threw = false;
     int rc = cwist_multipart_stream_feed(s->stream, (const char *)data, len);
     s->active_env = NULL;
+    s->in_callback = false;
+    if (s->destroy_pending) {
+        s->destroy_pending = false;
+        mp_stream_release(env, s);
+    }
     if (s->callback_threw) return NULL;
     NAPI_OK(env, napi_create_int32(env, rc, &out));
     return out;
@@ -2404,10 +2612,18 @@ static napi_value mp_stream_finish(napi_env env, napi_callback_info info) {
     }
     js_mp_stream *s = (js_mp_stream *)ptr;
     if (s->destroyed || !s->stream) return throw_error(env, "cwist: MultipartStream is closed");
+    if (s->in_callback) return throw_error(env, "cwist: reentrant MultipartStream finish");
     s->active_env = env;
+    s->in_callback = true;
+    s->destroy_pending = false;
     s->callback_threw = false;
     int rc = cwist_multipart_stream_finish(s->stream);
     s->active_env = NULL;
+    s->in_callback = false;
+    if (s->destroy_pending) {
+        s->destroy_pending = false;
+        mp_stream_release(env, s);
+    }
     if (s->callback_threw) return NULL;
     NAPI_OK(env, napi_create_int32(env, rc, &out));
     return out;
@@ -2561,7 +2777,7 @@ static napi_value db_open_memory(napi_env env, napi_callback_info info) {
     }
     h->magic = MAGIC_MEM_DB;
     h->db = raw;
-    if (napi_create_external(env, h, mem_db_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, h, mem_db_finalize, &TAG_MEM_DB, &handle) != napi_ok) {
         mem_db_release(h);
         free(h);
         return throw_error(env, "cwist: cannot create MemoryDb handle");

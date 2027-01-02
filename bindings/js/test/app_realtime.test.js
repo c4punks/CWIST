@@ -5,9 +5,11 @@ const { test } = require('node:test');
 
 let native = null;
 let appRealtime = null;
+let realtime = null;
 try {
   native = require('../lib/native');
   appRealtime = require('../lib/app_realtime');
+  realtime = require('../lib/realtime');
 } catch {
   // Native addon may not be built yet.
 }
@@ -132,9 +134,9 @@ test('app_realtime in-memory dispatch, route registration, and private-struct fi
     assert.equal(cloned.cloneGrpcRoutesFrom(app), true);
     cloned.destroyGrpcRoutes();
 
-    const gws = native.graphqlWsCreate(null);
+    const gws = new realtime.GraphqlWsEndpoint(null);
     app.mountGraphqlWs('/graphql', gws);
-    native.graphqlWsDestroy(gws);
+    gws.destroy();
 
     const raw = app.dispatchMemory('GET /missing HTTP/1.1\r\nHost: localhost\r\n\r\n');
     assert.ok(Buffer.isBuffer(raw));

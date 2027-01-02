@@ -1,6 +1,7 @@
 'use strict';
 
 const native = require('./native');
+const { unwrapGraphqlWsHandle } = require('./realtime');
 
 const HANDLE = Symbol('cwist.appRealtime.handle');
 const MAX_INT32 = 2 ** 31 - 1;
@@ -393,7 +394,7 @@ function setErrorHandler(app, handler) {
 
 function mountGraphqlWs(app, path, graphqlWsHandle) {
   nonEmpty('path', path);
-  native.appGraphqlWs(unwrapAppHandle(app), path, graphqlWsHandle);
+  native.appGraphqlWs(unwrapAppHandle(app), path, unwrapGraphqlWsHandle(graphqlWsHandle));
 }
 
 function addWsRoute(app, path, handler, opts = 0) {

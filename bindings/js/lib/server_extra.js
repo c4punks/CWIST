@@ -106,7 +106,9 @@ function checkMethod(method) {
 
 function checkNonNegativeIntOrBigInt(value, label) {
   if (typeof value === 'bigint') {
-    if (value < 0n) throw new RangeError(`${label} must be non-negative`);
+    if (value < 0n || value > 0xffffffffffffffffn) {
+      throw new RangeError(`${label} must be between 0 and 2^64 - 1`);
+    }
     return value;
   }
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -265,7 +267,11 @@ class HttpResponse {
   }
 
   setStatus(status) {
-    native.httpResponseSetStatus(this.#handle, checkInt32(status, 'status'));
+    const code = checkInt32(status, 'status');
+    if (code < 100 || code > 599) {
+      throw new RangeError('status must be an HTTP status code between 100 and 599');
+    }
+    native.httpResponseSetStatus(this.#handle, code);
   }
 
   addHeader(key, value) {
@@ -391,8 +397,8 @@ const httpExtra = {
   HttpRequest,
   HttpResponse,
   formatDate(epochSeconds) {
-    if (typeof epochSeconds !== 'number' || !Number.isFinite(epochSeconds)) {
-      throw new TypeError('epochSeconds must be a finite number');
+    if (typeof epochSeconds !== 'number' || !Number.isSafeInteger(epochSeconds)) {
+      throw new RangeError('epochSeconds must be a safe integer');
     }
     return native.httpFormatDate(epochSeconds);
   },
