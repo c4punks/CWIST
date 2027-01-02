@@ -19,8 +19,11 @@ static int joinable_create(pthread_t *, const pthread_attr_t *, void *(*)(void *
 #define pthread_cond_wait delayed_wait
 #define pthread_create joinable_create
 #include "../src/net/http/http.c"
+#include "../src/net/http/http_pool.c"
 #undef pthread_create
 #undef pthread_cond_wait
+#include "../src/net/http/http_async.c"
+#include "../src/net/http/http_parse.c"
 
 #define JOBS 8
 #define MAX_THREADS (JOBS * 4)
@@ -164,7 +167,7 @@ int main(int argc, char **argv) {
     pthread_cond_broadcast(&g_dyn_pool.cond);
     pthread_mutex_unlock(&g_dyn_pool.lock);
     for (int i = 0; i < thread_count; i++) assert(pthread_join(threads[i], NULL) == 0);
-    assert(atomic_load(&g_http_inflight) == 0);
+    assert(atomic_load(&cwist_http_priv_inflight) == 0);
     assert(atomic_load(&g_dyn_pool.pending_tasks) == 0);
     assert(atomic_load(&g_dyn_pool.active_workers) == thread_count);
     if (capped) assert(thread_count <= 4);

@@ -13,6 +13,9 @@ static int test_setrlimit(int, const struct rlimit *);
 #define setrlimit test_setrlimit
 #undef _DEFAULT_SOURCE
 #include "../src/sys/app/app.c"
+#include "../src/sys/app/app_static_mem.c"
+#include "../src/sys/app/app_routes.c"
+#include "../src/sys/app/app_multiport.c"
 #undef getrlimit
 #undef setrlimit
 
