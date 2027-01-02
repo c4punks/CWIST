@@ -1,30 +1,46 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const http = require('node:http');
 const { afterEach, test } = require('node:test');
+const { Worker } = require('node:worker_threads');
 const { HttpClient, multipart, query, proxy } = require('../lib/client');
 
-let server;
-afterEach(() => {
+let worker;
+afterEach(async () => {
   proxy.reset();
-  if (server) {
-    server.close();
-    server = undefined;
+  if (worker) {
+    const w = worker;
+    worker = undefined;
+    await w.terminate();
   }
 });
 
-test('HttpClient performs GET and POST requests against a local server', async () => {
-  server = http.createServer((req, res) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      res.writeHead(200, { 'Content-Type': 'text/plain', 'X-Method': req.method });
-      res.end(req.method === 'POST' ? Buffer.concat(chunks) : 'ok');
+// HttpClient.request() runs synchronously on the calling JS thread, so the
+// local echo server must live on a separate worker thread to avoid deadlocking
+// the event loop.
+function startEchoServer() {
+  const code = `
+    const http = require('node:http');
+    const { parentPort } = require('node:worker_threads');
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'text/plain', 'X-Method': req.method });
+        res.end(req.method === 'POST' ? Buffer.concat(chunks) : 'ok');
+      });
     });
+    server.listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port));
+  `;
+  return new Promise((resolve, reject) => {
+    worker = new Worker(code, { eval: true });
+    worker.once('message', resolve);
+    worker.once('error', reject);
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+}
+
+test('HttpClient performs GET and POST requests against a local server', async () => {
+  const port = await startEchoServer();
 
   const client = new HttpClient().setTimeout(5000).setConnectTimeout(2000).setFollowRedirects(true);
   assert.equal(client.setPoolSize(2), true);
