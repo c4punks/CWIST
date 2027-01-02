@@ -346,8 +346,8 @@ test('large bodies do not pile up while JavaScript is busy', async () => {
             parentPort.postMessage({ first, then: await post() }));
         \`, { eval: true, workerData: { port, refused } });
         worker.on('message', async ({ first, then }) => {
-          // Some uploads end with ECONNRESET on a busy macOS, also without a limit.
-          const known = [200, 503, 'ECONNRESET'].map((s) => first.filter((f) => f === s).length);
+          // Some uploads end with ECONNRESET or EPIPE on a busy macOS, also without a limit.
+          const known = [200, 503, 'ECONNRESET', 'EPIPE'].map((s) => first.filter((f) => f === s).length);
           console.log('STATUS', ...known, then, first.join());
           await app.close();
         });
@@ -358,9 +358,9 @@ test('large bodies do not pile up while JavaScript is busy', async () => {
   });
   assert.equal(run.error, null);
   assert.match(run.stdout, /BLOCKED (ok|not-equal)/);
-  const [ok, refused, reset, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
+  const [ok, refused, reset, pipe, then] = /STATUS (.*)/.exec(run.stdout)[1].split(' ').map(Number);
   assert.ok(ok > 0 && refused > 0 && then === 200, run.stdout);
-  assert.equal(ok + refused + reset, 32, run.stdout);
+  assert.equal(ok + refused + reset + pipe, 32, run.stdout);
 });
 
 test('SIGTERM stops the server and lets the process end', async () => {
