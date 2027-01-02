@@ -167,11 +167,21 @@ class DbPool {
     return JSON.parse(json);
   }
 
-  destroy() {
-    if (this.#closed) return;
+  destroy(timeoutMs) {
+    if (this.#closed) return true;
+    if (timeoutMs !== undefined) {
+      checkInt('timeoutMs', timeoutMs, 0);
+      const ok = native.dbPoolDestroy(this.#handle, timeoutMs);
+      if (ok) {
+        this.#closed = true;
+        this.#handle = undefined;
+      }
+      return ok;
+    }
     this.#closed = true;
     native.dbPoolDestroy(this.#handle);
     this.#handle = undefined;
+    return true;
   }
 }
 
