@@ -49,6 +49,7 @@ extern bool cwist_graphql_internal_parse_subscription(const char *query, const c
                                                       char **selection_out);
 extern cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON *variables,
                                                      const cJSON *payload);
+extern bool cwist_graphql_internal_has_duplicate_keys(const cJSON *node);
 
 /* graphql-ws close codes (https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md). */
 #define GQL_WS_CLOSE_BAD_REQUEST 4400
@@ -57,6 +58,10 @@ extern cJSON *cwist_graphql_internal_apply_selection(const char *selection, cons
 #define GQL_WS_CLOSE_TOO_MANY_INIT 4429
 #define GQL_WS_CLOSE_INIT_TIMEOUT 4408
 #define GQL_WS_INIT_TIMEOUT_MS 5000
+#define CWIST_GQL_WS_MAX_ID_LEN 256U
+#define GQL_WS_PING_MAX_DEPTH 8U
+#define GQL_WS_PING_MAX_NODES 64U
+#define GQL_WS_PING_MAX_BYTES 4096U
 
 static bool gql_ws_subprotocol_offered(const char *value) {
     static const char protocol[] = "graphql-transport-ws";
@@ -351,6 +356,8 @@ typedef struct gql_ws_op {
     cJSON *variables; /* cloned operation variables for @include/@skip evaluation (owned) */
     cwist_graphql_event_source_t *src; /* topic interest (owned) */
     struct gql_ws_conn *conn;
+    atomic_int refs;
+    bool active; /* guarded by g_broker_lock */
     struct gql_ws_op *next;
 } gql_ws_op_t;
 
@@ -434,6 +441,15 @@ static void gql_ws_op_free(gql_ws_op_t *op) {
     cwist_free(op);
 }
 
+static void gql_ws_op_ref(gql_ws_op_t *op) {
+    atomic_fetch_add_explicit(&op->refs, 1, memory_order_relaxed);
+}
+
+static void gql_ws_op_unref(gql_ws_op_t *op) {
+    if (atomic_fetch_sub_explicit(&op->refs, 1, memory_order_acq_rel) == 1)
+        gql_ws_op_free(op);
+}
+
 /**
  * @brief Remove @p victim from the global broker list.
  *
@@ -443,10 +459,11 @@ static void gql_ws_op_unlink(gql_ws_op_t *victim) {
     gql_ws_op_t **pp = &g_broker_ops;
     while (*pp && *pp != victim) pp = &(*pp)->next;
     if (*pp) *pp = victim->next;
+    victim->active = false;
 }
 
 /**
- * @brief Unlink and free every operation of @p conn.
+ * @brief Unlink and drop the broker's reference to every operation of @p conn.
  *
  * @param conn Connection whose operations are purged. Caller must hold
  *        g_broker_lock.
@@ -457,7 +474,7 @@ static void gql_ws_conn_purge_ops(gql_ws_conn_t *conn) {
         gql_ws_op_t *next = op->next;
         if (op->conn == conn) {
             gql_ws_op_unlink(op);
-            gql_ws_op_free(op);
+            gql_ws_op_unref(op);
         }
         op = next;
     }
@@ -665,43 +682,85 @@ static void gql_ws_post_flush(gql_ws_conn_t *conn) {
 size_t cwist_graphql_publish(const char *topic, const cJSON *payload) {
     if (!topic || topic[0] == '\0') return 0;
 
+    gql_ws_op_t **ops = NULL;
+    size_t op_count = 0, op_cap = 0;
+
+    pthread_mutex_lock(&g_broker_lock);
+    for (gql_ws_op_t *op = g_broker_ops; op; op = op->next) {
+        if (!op->active || op->conn->dead || !gql_src_has_topic(op->src, topic)) continue;
+        if (op_count == op_cap) {
+            size_t new_cap = op_cap ? op_cap * 2 : 8;
+            gql_ws_op_t **no = (gql_ws_op_t **)cwist_alloc_array(new_cap, sizeof(*no));
+            if (!no) break;
+            if (op_count > 0) memcpy(no, ops, op_count * sizeof(*no));
+            cwist_free(ops);
+            ops = no;
+            op_cap = new_cap;
+        }
+        gql_ws_op_ref(op);
+        gql_ws_conn_ref(op->conn);
+        ops[op_count++] = op;
+    }
+    pthread_mutex_unlock(&g_broker_lock);
+
+    if (op_count == 0) return 0;
+
+    char **msgs = (char **)cwist_alloc_array(op_count, sizeof(*msgs));
+    if (msgs) {
+        for (size_t i = 0; i < op_count; i++) {
+            msgs[i] = gql_ws_build_next(ops[i], payload);
+        }
+    }
+
     gql_ws_conn_t **conns = NULL;
     size_t conn_count = 0, conn_cap = 0;
     size_t delivered = 0;
 
-    pthread_mutex_lock(&g_broker_lock);
-    for (gql_ws_op_t *op = g_broker_ops; op; op = op->next) {
-        if (!gql_src_has_topic(op->src, topic)) continue;
-        char *msg = gql_ws_build_next(op, payload);
-        if (!msg) continue;
-        if (!gql_ws_pending_push(op->conn, msg)) {
-            cwist_free(msg);
-            continue;
-        }
-        delivered++;
-        bool seen = false;
-        for (size_t i = 0; i < conn_count; i++) {
-            if (conns[i] == op->conn) {
-                seen = true;
-                break;
+    if (msgs) {
+        pthread_mutex_lock(&g_broker_lock);
+        for (size_t i = 0; i < op_count; i++) {
+            gql_ws_op_t *op = ops[i];
+            char *msg = msgs[i];
+            msgs[i] = NULL;
+            if (!msg) continue;
+            if (!op->active || op->conn->dead || !gql_ws_pending_push(op->conn, msg)) {
+                cwist_free(msg);
+                continue;
+            }
+            delivered++;
+            bool seen = false;
+            for (size_t j = 0; j < conn_count; j++) {
+                if (conns[j] == op->conn) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen) {
+                if (conn_count == conn_cap) {
+                    size_t new_cap = conn_cap ? conn_cap * 2 : 4;
+                    gql_ws_conn_t **nc =
+                        (gql_ws_conn_t **)cwist_alloc_array(new_cap, sizeof(*nc));
+                    if (!nc) continue; /* queue stays; drained by an earlier flush */
+                    if (conn_count > 0) memcpy(nc, conns, conn_count * sizeof(*nc));
+                    cwist_free(conns);
+                    conns = nc;
+                    conn_cap = new_cap;
+                }
+                conns[conn_count] = op->conn;
+                gql_ws_conn_ref(op->conn);
+                conn_count++;
             }
         }
-        if (!seen) {
-            if (conn_count == conn_cap) {
-                size_t new_cap = conn_cap ? conn_cap * 2 : 4;
-                gql_ws_conn_t **nc = (gql_ws_conn_t **)cwist_alloc_array(new_cap, sizeof(*nc));
-                if (!nc) continue; /* queue stays; drained by an earlier flush */
-                if (conn_count > 0) memcpy(nc, conns, conn_count * sizeof(*nc));
-                cwist_free(conns);
-                conns = nc;
-                conn_cap = new_cap;
-            }
-            conns[conn_count] = op->conn;
-            gql_ws_conn_ref(op->conn);
-            conn_count++;
-        }
+        pthread_mutex_unlock(&g_broker_lock);
     }
-    pthread_mutex_unlock(&g_broker_lock);
+
+    for (size_t i = 0; i < op_count; i++) {
+        gql_ws_conn_t *c = ops[i]->conn;
+        gql_ws_op_unref(ops[i]);
+        gql_ws_conn_unref(c);
+    }
+    cwist_free(msgs);
+    cwist_free(ops);
 
     for (size_t i = 0; i < conn_count; i++) {
         gql_ws_post_flush(conns[i]); /* adopts the reference */
@@ -736,6 +795,10 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
         return;
     }
     const char *op_id = id->valuestring;
+    if (strnlen(op_id, CWIST_GQL_WS_MAX_ID_LEN + 1) > CWIST_GQL_WS_MAX_ID_LEN) {
+        cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
+        return;
+    }
     if (strlen(query->valuestring) > CWIST_GRAPHQL_MAX_QUERY_SIZE) {
         gql_ws_send_error(ws, op_id, "Subscription query exceeds the size limit");
         return;
@@ -848,6 +911,8 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     }
     op->src = src;
     op->conn = conn;
+    atomic_init(&op->refs, 1);
+    op->active = true;
 
     pthread_mutex_lock(&g_broker_lock);
     if (conn->dead) {
@@ -865,12 +930,82 @@ static bool gql_ws_optional_record_valid(const cJSON *msg) {
     return !payload || cJSON_IsNull(payload) || cJSON_IsObject(payload);
 }
 
+static bool gql_ws_json_add_escaped_len(const char *s, size_t *bytes, size_t limit) {
+    if (!s) return true;
+    if (*bytes >= limit || limit - *bytes < 2) return false;
+    *bytes += 2; /* surrounding quotes */
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        size_t add = 1;
+        if (*p == '"' || *p == '\\' || *p == '\b' || *p == '\f' ||
+            *p == '\n' || *p == '\r' || *p == '\t') {
+            add = 2;
+        } else if (*p < 0x20) {
+            add = 6; /* \u00xx */
+        }
+        if (limit - *bytes < add) return false;
+        *bytes += add;
+    }
+    return true;
+}
+
+static bool gql_ws_check_ping_payload(const cJSON *node, unsigned int depth, size_t *nodes,
+                                      size_t *bytes) {
+    if (!node) return true;
+    if (depth > GQL_WS_PING_MAX_DEPTH) return false;
+    if (*nodes >= GQL_WS_PING_MAX_NODES) return false;
+    (*nodes)++;
+
+    if (depth > 0 && node->string) {
+        if (!gql_ws_json_add_escaped_len(node->string, bytes, GQL_WS_PING_MAX_BYTES)) return false;
+        if (*bytes >= GQL_WS_PING_MAX_BYTES) return false;
+        (*bytes)++; /* ':' */
+    }
+    if (depth > 0 && node->next) {
+        if (*bytes >= GQL_WS_PING_MAX_BYTES) return false;
+        (*bytes)++; /* ',' */
+    }
+
+    if (cJSON_IsString(node)) {
+        if (!gql_ws_json_add_escaped_len(node->valuestring, bytes, GQL_WS_PING_MAX_BYTES))
+            return false;
+    } else if (cJSON_IsNumber(node)) {
+        if (GQL_WS_PING_MAX_BYTES - *bytes < 24) return false;
+        *bytes += 24;
+    } else if (cJSON_IsBool(node)) {
+        size_t add = cJSON_IsTrue(node) ? 4 : 5;
+        if (GQL_WS_PING_MAX_BYTES - *bytes < add) return false;
+        *bytes += add;
+    } else if (cJSON_IsNull(node)) {
+        if (GQL_WS_PING_MAX_BYTES - *bytes < 4) return false;
+        *bytes += 4;
+    } else if (cJSON_IsObject(node) || cJSON_IsArray(node)) {
+        if (GQL_WS_PING_MAX_BYTES - *bytes < 2) return false;
+        *bytes += 2;
+        for (const cJSON *child = node->child; child; child = child->next) {
+            if (!gql_ws_check_ping_payload(child, depth + 1, nodes, bytes)) return false;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
 static void gql_ws_handle_keepalive(cwist_websocket_async *ws, const cJSON *msg, bool ping) {
     if (!gql_ws_optional_record_valid(msg)) {
         cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
         return;
     }
     if (!ping) return;
+
+    const cJSON *payload = cJSON_GetObjectItemCaseSensitive(msg, "payload");
+    if (payload) {
+        size_t nodes = 0;
+        size_t bytes = 0;
+        if (!gql_ws_check_ping_payload(payload, 0, &nodes, &bytes)) {
+            cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
+            return;
+        }
+    }
 
     cJSON *pong = cJSON_CreateObject();
     if (!pong) {
@@ -882,7 +1017,6 @@ static void gql_ws_handle_keepalive(cwist_websocket_async *ws, const cJSON *msg,
         cwist_websocket_async_close(ws);
         return;
     }
-    const cJSON *payload = cJSON_GetObjectItemCaseSensitive(msg, "payload");
     if (payload) {
         cJSON *copy = cJSON_Duplicate(payload, true);
         if (!copy || !cJSON_AddItemToObject(pong, "payload", copy)) {
@@ -892,7 +1026,22 @@ static void gql_ws_handle_keepalive(cwist_websocket_async *ws, const cJSON *msg,
             return;
         }
     }
-    gql_ws_send_json(ws, pong);
+    char *printed = cJSON_PrintUnformatted(pong);
+    cJSON_Delete(pong);
+    if (!printed) {
+        cwist_websocket_async_close(ws);
+        return;
+    }
+    size_t printed_len = strlen(printed);
+    if (printed_len > GQL_WS_PING_MAX_BYTES) {
+        cwist_free(printed);
+        cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
+        return;
+    }
+    if (cwist_websocket_async_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)printed,
+                                   printed_len) != 0)
+        cwist_websocket_async_close(ws);
+    cwist_free(printed);
 }
 
 static void gql_ws_dispatch(cwist_websocket_async *ws, gql_ws_conn_t *conn, cJSON *msg) {
@@ -959,7 +1108,7 @@ static void gql_ws_dispatch(cwist_websocket_async *ws, gql_ws_conn_t *conn, cJSO
         for (gql_ws_op_t *op = g_broker_ops; op; op = op->next) {
             if (op->conn == conn && strcmp(op->id, id->valuestring) == 0) {
                 gql_ws_op_unlink(op);
-                gql_ws_op_free(op);
+                gql_ws_op_unref(op);
                 break;
             }
         }
@@ -1060,7 +1209,7 @@ static void gql_ws_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, 
     const char *json = (const char *)frame->payload;
     cJSON *msg = cJSON_ParseWithLengthOpts(json, frame->payload_len + 1, NULL, true);
     cwist_websocket_frame_destroy(frame);
-    if (!cJSON_IsObject(msg)) {
+    if (!cJSON_IsObject(msg) || cwist_graphql_internal_has_duplicate_keys(msg)) {
         cJSON_Delete(msg);
         cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
         return;
