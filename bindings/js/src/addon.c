@@ -1027,9 +1027,11 @@ static napi_value init(napi_env env, napi_value exports) {
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},
     };
     if (!define_functions(env, exports, functions, sizeof(functions) / sizeof(functions[0])) ||
-        !register_cookie(env, exports) || !register_health(env, exports) ||
-        !register_jwt(env, exports) || !register_schema(env, exports) ||
-        !register_template(env, exports)) {
+        !register_client(env, exports) || !register_cookie(env, exports) ||
+        !register_db(env, exports) || !register_health(env, exports) ||
+        !register_jwt(env, exports) || !register_messaging(env, exports) ||
+        !register_platform(env, exports) || !register_schema(env, exports) ||
+        !register_security(env, exports) || !register_template(env, exports)) {
         return throw_error(env, "cwist: cannot define the functions of the addon");
     }
     return exports;

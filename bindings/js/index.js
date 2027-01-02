@@ -4,11 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isMainThread } = require('node:worker_threads');
 
+const { HttpClient, multipart, proxy, query } = require('./lib/client');
 const { formatCookie, parseCookies } = require('./lib/cookie');
+const { Db, DbPool, MySql, Postgres, cryptOpen, cryptSeal, migrate, nukeDb } = require('./lib/db');
 const health = require('./lib/health');
 const jwt = require('./lib/jwt');
+const { JobQueue, Nats, Redis, RedisPool } = require('./lib/messaging');
 const native = require('./lib/native');
+const { color, config, graphql, logger, metrics, protobuf, sysInfo } = require('./lib/platform');
 const { Schema, SchemaError } = require('./lib/schema');
+const { crypto, csrf, seqAuth, session, waf } = require('./lib/security');
 const template = require('./lib/template');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
@@ -494,5 +499,9 @@ function createApp() {
 }
 
 module.exports = {
-  App, Request, Response, Schema, SchemaError, createApp, health, jwt, template,
+  App, Db, DbPool, HttpClient, JobQueue, MySql, Nats, Postgres, Redis, RedisPool,
+  Request, Response, Schema, SchemaError, color, config, createApp, cryptOpen,
+  cryptSeal, crypto, csrf, graphql, health, jwt, logger, metrics, migrate,
+  multipart, nukeDb, protobuf, proxy, query, seqAuth, session, sysInfo, template,
+  waf,
 };
