@@ -1375,11 +1375,11 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
 
 /** Grow the recv stash.  Returns false when the hard cap is reached. */
 bool cwist_http_priv_async_stash_grow(cwist_http_async_conn_t *conn, size_t need) {
-    /* RX-uring invariant: the stash buffer must not move while a RECV SQE
-     * references it.  Growth only happens while serving (in-flight RECV
-     * cleared), so this is defensive: fail closed rather than relocate the
-     * buffer under the kernel's DMA. */
-    if (conn->rx_recv_inflight) return false;
+    /* RX-uring invariant: the stash buffer must not move while a non-pbuf RECV
+     * SQE references it.  Provided-buffer multishot SQEs read into the reactor
+     * buffer ring, never conn->rbuf, so growing conn->rbuf during multishot is
+     * safe. */
+    if (conn->rx_recv_inflight && !HTTP_CONN_PBUF_IS_MULTISHOT(conn)) return false;
     if (need > CWIST_ASYNC_STASH_MAX) return false;
     if (conn->cap >= need) return true;
     /* Doubling base: a virgin stash starts at the protocol's idle floor,

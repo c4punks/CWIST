@@ -956,12 +956,19 @@ void cwist_http_pool_destroy(void) {
         }
         for (int i = 0; i < cwist_http_priv_thread_count; i++) {
             pthread_join(cwist_http_priv_workers[i].thread, NULL);
+        }
+        /* Teardown reap lists while reactors are still alive so rx_release()
+         * never compares a dangling pointer and surviving deferred conns have
+         * c->reactor cleared before reactor_destroy() drains posts. */
+        for (int i = 0; i < cwist_http_priv_thread_count; i++) {
+            cwist_http_priv_reap_teardown(&cwist_http_priv_workers[i]);
+        }
+        for (int i = 0; i < cwist_http_priv_thread_count; i++) {
             if (cwist_http_priv_workers[i].reactor) {
                 cwist_reactor_destroy(cwist_http_priv_workers[i].reactor);
                 cwist_http_priv_workers[i].reactor = NULL;
             }
         }
-        for (int i = 0; i < cwist_http_priv_thread_count; i++) cwist_http_priv_reap_teardown(&cwist_http_priv_workers[i]);
         cwist_free(cwist_http_priv_workers);
         cwist_http_priv_workers = NULL;
         if (cwist_http_priv_worker_loads) {

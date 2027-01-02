@@ -270,13 +270,17 @@ void cwist_http_priv_reap_sweep_cb(void *ctx) {
                                 draining ? 100000ull : cwist_http_priv_reap_interval_us());
 }
 
-/** Pool teardown, after every worker thread joined and its reactor was
+static void http_async_detach_finish(cwist_http_async_conn_t *conn, bool held, bool release_rx);
+
+/** Pool teardown, after every worker thread joined and before its reactor is
  * destroyed: forget the lists so a connection released later (close_orphan)
  * never walks freed worker state. Release shells whose initial arm failed
- * (reap_dead) as well as connections still armed in the destroyed reactor
- * (reap_waiting, e.g. when shutdown skipped the drain sweep); any other
- * connection may still be owned by a deferred cwist_async, whose completion
- * closes its fd and releases it exactly once (#1522). */
+ * (reap_dead), connections still armed in the stopping reactor (reap_waiting),
+ * closing multishot conns, detached multishot conns (without closing fd or
+ * releasing the new owner's RX slot), and resumed multishot conns. Any other
+ * connection may still be owned by a deferred cwist_async: clear c->reactor
+ * so close_orphan() or reactor_destroy()'s post drain closes it without
+ * touching a destroyed reactor (#1522, #2124, #2127). */
 void cwist_http_priv_reap_teardown(cwist_http_priv_worker_t *w) {
     http_reap_drain_incoming(w);
     cwist_http_async_conn_t *c = w->reap_head;
@@ -284,8 +288,16 @@ void cwist_http_priv_reap_teardown(cwist_http_priv_worker_t *w) {
         cwist_http_async_conn_t *next = c->reap_next;
         bool dead = __atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE);
         bool waiting = __atomic_load_n(&c->reap_waiting, __ATOMIC_ACQUIRE);
-        bool mshot_closing = HTTP_CONN_PBUF_MSHOT_ST(c) == CWIST_RX_PBUF_MSHOT_ST_CLOSING;
-        if (dead || waiting || mshot_closing) {
+        uint8_t mshot_st = HTTP_CONN_PBUF_MSHOT_ST(c);
+        bool mshot_closing = mshot_st == CWIST_RX_PBUF_MSHOT_ST_CLOSING;
+        bool mshot_detach = mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH ||
+                            mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD;
+        bool mshot_resume = mshot_st == CWIST_RX_PBUF_MSHOT_ST_RESUME;
+        if (mshot_detach) {
+            bool held = mshot_st == CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD;
+            c->reactor = NULL;
+            http_async_detach_finish(c, held, false);
+        } else if (dead || waiting || mshot_closing || mshot_resume) {
             if (dead || mshot_closing) {
                 if (!c->https_conn && c->fd >= 0) {
                     if (c->reactor) cwist_reactor_rx_release(c->reactor, c->fd);
@@ -299,8 +311,10 @@ void cwist_http_priv_reap_teardown(cwist_http_priv_worker_t *w) {
                 }
                 c->fd = -1;
             }
+            c->reactor = NULL;
             http_async_conn_release(c);
         } else {
+            c->reactor = NULL;
             c->reap_prev = c->reap_next = NULL;
             c->reap_state = CWIST_HTTP_REAP_ST_NONE;
         }
@@ -555,8 +569,10 @@ static bool http_async_pbuf_append(cwist_http_async_conn_t *conn, const char *pb
     return true;
 }
 
-static void http_async_detach_finish(cwist_http_async_conn_t *conn, bool held) {
-    if (conn->fd >= 0 && conn->reactor) cwist_reactor_rx_release(conn->reactor, conn->fd);
+static void http_async_detach_finish(cwist_http_async_conn_t *conn, bool held, bool release_rx) {
+    if (release_rx && conn->fd >= 0 && conn->reactor) {
+        cwist_reactor_rx_release(conn->reactor, conn->fd);
+    }
     cwist_http_coalesce_clear_broken(conn);
     http_reap_unlink(conn);
     http_nb_state_discard(conn);
@@ -696,7 +712,7 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
             /* Cancel the active multishot SQE while the request is parked so
              * it does not dispatch re-entrantly; keep conn alive until the
              * terminal CQE (!IORING_CQE_F_MORE) lands. */
-            if (cwist_reactor_rx_cancel(reactor, fd)) {
+            if (cwist_reactor_rx_cancel_conn(reactor, conn) != 0) {
                 HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_DEFER);
             } else {
                 HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
@@ -714,7 +730,7 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
          * without touching the fd. DETACH_HELD keeps the inflight slot counted
          * until the handler calls cwist_http_inflight_release(). */
         if (HTTP_CONN_PBUF_IS_MULTISHOT(conn)) {
-            if (cwist_reactor_rx_cancel(reactor, fd)) {
+            if (cwist_reactor_rx_cancel_conn(reactor, conn) != 0) {
                 HTTP_CONN_PBUF_SET_MSHOT_ST(conn, action == CWIST_ASYNC_DETACH_HELD
                                                       ? CWIST_RX_PBUF_MSHOT_ST_DETACH_HELD
                                                       : CWIST_RX_PBUF_MSHOT_ST_DETACH);
@@ -723,7 +739,7 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
             HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
             conn->rx_recv_inflight = false;
         }
-        http_async_detach_finish(conn, action == CWIST_ASYNC_DETACH_HELD);
+        http_async_detach_finish(conn, action == CWIST_ASYNC_DETACH_HELD, true);
         return;
     }
     if (action == CWIST_ASYNC_CLOSE) {
@@ -740,8 +756,7 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
      * request drops rbuf to NULL (zero-stash idle); a partial request copies
      * its bytes into a heap stash so the pool slot returns immediately. */
     if (!http_async_pbuf_detach(conn)) {
-        if (!http_async_close_https(conn)) close(fd);
-        http_async_conn_release(conn);
+        cwist_http_priv_async_close(fd, conn);
         return;
     }
 
@@ -905,7 +920,7 @@ void cwist_http_priv_rx_pbuf_mshot_cb(void *conn_ptr, int res, char *pbuf, uint1
             HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
             HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_NONE);
             conn->rx_recv_inflight = false;
-            http_async_detach_finish(conn, held);
+            http_async_detach_finish(conn, held, false);
         }
         return;
     }
@@ -1248,8 +1263,8 @@ bool cwist_http_async_rearm(int client_fd, cwist_reactor_t *reactor,
  */
 void cwist_http_priv_async_close(int client_fd, cwist_http_async_conn_t *conn) {
     if (HTTP_CONN_PBUF_IS_MULTISHOT(conn)) {
-        bool wait_cqe = (client_fd >= 0 && conn->reactor)
-                            ? cwist_reactor_rx_cancel(conn->reactor, client_fd)
+        bool wait_cqe = conn->reactor
+                            ? (cwist_reactor_rx_cancel_conn(conn->reactor, conn) != 0)
                             : false;
         if (!http_async_close_https(conn) && client_fd >= 0) {
             if (conn->reactor) cwist_reactor_rx_release(conn->reactor, client_fd);
@@ -1288,8 +1303,17 @@ void cwist_http_priv_async_close(int client_fd, cwist_http_async_conn_t *conn) {
  */
 void cwist_http_async_close_orphan(int client_fd, cwist_http_async_conn_t *conn) {
     /* The worker that owned conn is gone, and its load slot index may belong
-     * to a later pool by now: leave the load counters alone. */
-    if (conn) conn->worker_id = UINT32_MAX;
+     * to a later pool by now: leave the load counters alone. Never touch a
+     * destroyed reactor for multishot cancel or RX slot release (#2124). */
+    if (!conn) {
+        if (client_fd >= 0) close(client_fd);
+        return;
+    }
+    conn->worker_id = UINT32_MAX;
+    conn->reactor = NULL;
+    HTTP_CONN_PBUF_CLR_MULTISHOT(conn);
+    HTTP_CONN_PBUF_SET_MSHOT_ST(conn, CWIST_RX_PBUF_MSHOT_ST_NONE);
+    conn->rx_recv_inflight = false;
     cwist_http_priv_async_close(client_fd, conn);
 }
 
