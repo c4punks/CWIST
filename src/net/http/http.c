@@ -1454,6 +1454,19 @@ static bool http1_final_status_valid(const cwist_http_response *res) {
            cwist_http_header_get(res->headers, "Upgrade") != NULL;
 }
 
+static bool http_te_value_ends_chunked(const char *val, size_t len) {
+    if (!val || len == 0) return false;
+    size_t end = len;
+    while (end > 0 && (val[end - 1] == ' ' || val[end - 1] == '\t' || val[end - 1] == ',')) {
+        end--;
+    }
+    if (end == 0) return false;
+    size_t start = end;
+    while (start > 0 && val[start - 1] != ',') start--;
+    while (start < end && (val[start] == ' ' || val[start] == '\t')) start++;
+    return (end - start == 7) && http_ascii_ieq_len(val + start, "chunked", 7);
+}
+
 static size_t serialize_headers(cwist_http_response *res, char *buf, size_t buf_size) {
     /* The same final-status policy as HTTP/2 and HTTP/3. */
     bool status_coerced = false;
@@ -1582,7 +1595,8 @@ general_headers:
             if (h->key && h->key->data && h->value && h->value->data && h->key->size == 17 &&
                 (h->key->data[0] == 'T' || h->key->data[0] == 't') &&
                 http_ascii_ieq_len(h->key->data, "transfer-encoding", 17) &&
-                cwist_http_header_value_is_safe_len(h->value->data, h->value->size)) {
+                cwist_http_header_value_is_safe_len(h->value->data, h->value->size) &&
+                http_te_value_ends_chunked(h->value->data, h->value->size)) {
                 list_has_te = true;
                 break;
             }
@@ -1606,7 +1620,8 @@ general_headers:
                          http_ascii_ieq_len(curr->key->data, "transfer-encoding", 17);
             bool suppress_cl = is_cl && ((bodyless && res->status_code != 304) ||
                                          (!bodyless && (res->stream_mode || list_has_te)));
-            bool suppress_te = is_te && (bodyless || http10);
+            bool suppress_te =
+                is_te && (bodyless || http10 || !http_te_value_ends_chunked(curr->value->data, vlen));
             if (suppress_cl || suppress_te) {
                 curr = curr->next;
                 continue;
@@ -1861,12 +1876,32 @@ bool cwist_tcp_cork_enabled(void) {
 }
 #endif
 
+/* Match https.c total write deadline (5 min) while bounding each poll stall
+ * to CWIST_HTTP_TIMEOUT_MS (30 s). */
+#define CWIST_HTTP_WRITE_TOTAL_TIMEOUT_MS 300000u
+
+static uint64_t cwist_http_now_ms(void) {
+    struct timespec ts = {0};
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static int cwist_http_write_wait_ms(uint64_t deadline_ms) {
+    uint64_t now_ms = cwist_http_now_ms();
+    if (now_ms >= deadline_ms) return 0;
+    uint64_t rem = deadline_ms - now_ms;
+    if (rem > (uint64_t)CWIST_HTTP_TIMEOUT_MS) rem = (uint64_t)CWIST_HTTP_TIMEOUT_MS;
+    return (int)rem;
+}
+
 /**
  * @brief Send an entire iovec over a (possibly non-blocking) socket.
- * Handles EINTR, EAGAIN/EWOULDBLOCK with POLLOUT polling, and partial writes.
+ * Handles EINTR, EAGAIN/EWOULDBLOCK with POLLOUT polling, partial writes,
+ * and enforces a total monotonic write deadline.
  * @return 0 on success, -1 on fatal error or timeout.
  */
 static int cwist_http_sendmsg_all(int fd, struct iovec *iov, int iovcnt, int flags) {
+    const uint64_t deadline_ms = cwist_http_now_ms() + CWIST_HTTP_WRITE_TOTAL_TIMEOUT_MS;
 #ifdef CWIST_WASI_SOCKETS
     /* wasi:sockets (0.2) has no sendmsg(2): coalesce the iov into a single
      * buffer and drive plain send(). Response iovs are small (headers + one
@@ -1892,12 +1927,15 @@ static int cwist_http_sendmsg_all(int fd, struct iovec *iov, int iovcnt, int fla
     size_t sent = 0;
     int rc = -1;
     while (sent < total) {
+        if (cwist_http_now_ms() >= deadline_ms) goto wasi_done;
         ssize_t n = send(fd, buf + sent, total - sent, flags);
         if (n < 0) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                int wait_ms = cwist_http_write_wait_ms(deadline_ms);
+                if (wait_ms <= 0) goto wasi_done;
                 struct pollfd pfd = {.fd = fd, .events = POLLOUT};
-                int pr = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
+                int pr = poll(&pfd, 1, wait_ms);
                 if (pr <= 0) goto wasi_done;
                 if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) goto wasi_done;
                 continue;
@@ -1938,6 +1976,7 @@ wasi_done:
     }
 
     while (curcnt > 0) {
+        if (cwist_http_now_ms() >= deadline_ms) return -1;
         struct msghdr msg = {0};
         msg.msg_iov = cur;
         msg.msg_iovlen = (size_t)curcnt;
@@ -1945,8 +1984,10 @@ wasi_done:
         if (n < 0) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                int wait_ms = cwist_http_write_wait_ms(deadline_ms);
+                if (wait_ms <= 0) return -1;
                 struct pollfd pfd = {.fd = fd, .events = POLLOUT};
-                int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
+                int ret = poll(&pfd, 1, wait_ms);
                 if (ret <= 0) return -1;
                 if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
                 continue;
@@ -1985,6 +2026,7 @@ wasi_done:
  */
 static bool cwist_http_stream_file_fast(int client_fd, cwist_http_response *res) {
     if (!res || !res->use_file_stream || res->file_stream_fd < 0) return false;
+    const uint64_t deadline_ms = cwist_http_now_ms() + CWIST_HTTP_WRITE_TOTAL_TIMEOUT_MS;
     size_t remaining = res->file_stream_len;
     off_t offset = res->file_stream_offset;
 #if defined(__linux__)
@@ -1993,6 +2035,7 @@ static bool cwist_http_stream_file_fast(int client_fd, cwist_http_response *res)
     size_t since_flush = 0;
 #endif
     while (remaining > 0) {
+        if (cwist_http_now_ms() >= deadline_ms) return false;
 #if defined(__linux__)
         /* Cap each sendfile at the remaining burst budget so flushes land on
          * moderate boundaries instead of one giant clump. */
@@ -2002,8 +2045,10 @@ static bool cwist_http_stream_file_fast(int client_fd, cwist_http_response *res)
         if (sent < 0) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                int wait_ms = cwist_http_write_wait_ms(deadline_ms);
+                if (wait_ms <= 0) return false;
                 struct pollfd pfd = {.fd = client_fd, .events = POLLOUT};
-                int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
+                int ret = poll(&pfd, 1, wait_ms);
                 if (ret <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return false;
                 continue;
             }
@@ -2032,12 +2077,15 @@ static bool cwist_http_stream_file_fast(int client_fd, cwist_http_response *res)
         if (n == 0) break;
         ssize_t nw = 0;
         while (nw < n) {
+            if (cwist_http_now_ms() >= deadline_ms) return false;
             ssize_t w = write(client_fd, buf + nw, (size_t)(n - nw));
             if (w < 0) {
                 if (errno == EINTR) continue;
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    int wait_ms = cwist_http_write_wait_ms(deadline_ms);
+                    if (wait_ms <= 0) return false;
                     struct pollfd pfd = {.fd = client_fd, .events = POLLOUT};
-                    int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
+                    int ret = poll(&pfd, 1, wait_ms);
                     if (ret <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return false;
                     continue;
                 }
@@ -2055,15 +2103,19 @@ static bool cwist_http_stream_file_fast(int client_fd, cwist_http_response *res)
 
 static int cwist_http_send_all(int fd, const void *buf, size_t len, int flags) {
 #if !defined(CWIST_PLATFORM_NO_SOCKETS)
+    const uint64_t deadline_ms = cwist_http_now_ms() + CWIST_HTTP_WRITE_TOTAL_TIMEOUT_MS;
     const char *p = (const char *)buf;
     size_t sent = 0;
     while (sent < len) {
+        if (cwist_http_now_ms() >= deadline_ms) return -1;
         ssize_t n = send(fd, p + sent, len - sent, flags);
         if (n < 0) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                int wait_ms = cwist_http_write_wait_ms(deadline_ms);
+                if (wait_ms <= 0) return -1;
                 struct pollfd pfd = {.fd = fd, .events = POLLOUT};
-                int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
+                int ret = poll(&pfd, 1, wait_ms);
                 if (ret <= 0) return -1;
                 if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
                 continue;
@@ -2325,8 +2377,15 @@ cwist_write_status_t cwist_http_priv_async_write_speculative(cwist_http_async_co
     if (!https->ssl) return CWIST_WRITE_ERR;
     if (iov_cnt > 1) {
         size_t total = 0;
-        for (int i = 0; i < iov_cnt; i++) total += iov[i].iov_len;
-        if (total <= 16384) {
+        bool fits = true;
+        for (int i = 0; i < iov_cnt; i++) {
+            if (iov[i].iov_len > 16384 - total) {
+                fits = false;
+                break;
+            }
+            total += iov[i].iov_len;
+        }
+        if (fits) {
             char compact[16384];
             size_t off = 0;
             for (int i = 0; i < iov_cnt; i++) {
@@ -2385,6 +2444,9 @@ typedef struct {
     size_t body_left;
     cwist_http_body_cleanup_fn body_cleanup; /* Runs once at park finish. */
     void *body_cleanup_ctx;
+    char *next_buf;   /* Staged bytes sent strictly after w->buf finishes (TLS retry invariant). */
+    size_t next_off;
+    size_t next_len;
 } http_parked_write_state_t;
 
 enum {
@@ -2429,7 +2491,10 @@ static bool http_parked_rearm(int fd, http_parked_write_t *w) {
     if (cwist_fast_monotonic_sec() > w->deadline_sec) return false;
     if (cwist_full_gc_enabled()) {
         if (w->buf) cwist_gc_scope_disown(w->buf);
-        if (w->state) cwist_gc_scope_disown(w->state);
+        if (w->state) {
+            if (w->state->next_buf) cwist_gc_scope_disown(w->state->next_buf);
+            cwist_gc_scope_disown(w->state);
+        }
     }
     /* Idle-sweep ownership while parked (#1521): reap_waiting marks the armed
      * POLLOUT slot so cwist_http_priv_reap_sweep_cb may kick it, and the first park
@@ -2467,6 +2532,7 @@ static void http_parked_write_finish(int fd, http_parked_write_t *w, bool draine
             size_t total = w->state->body_off + w->state->body_left;
             w->state->body_cleanup((void *)w->state->body, total, w->state->body_cleanup_ctx);
         }
+        cwist_free(w->state->next_buf);
         cwist_free(w->state);
     }
     if (keep) {
@@ -2510,17 +2576,31 @@ static void http_parked_write_cb(int fd, void *ctx) {
     http_parked_write_t *w = (http_parked_write_t *)ctx;
     (void)fd;
 
-    while (w->off < w->len) {
-        size_t left = w->len - w->off;
-        int rc = http_parked_drain(w, w->buf, &w->off, &left);
-        if (rc == 0) return;
-        if (rc < 0) {
-            http_parked_write_finish(fd, w, false);
-            return;
+    for (;;) {
+        while (w->off < w->len) {
+            size_t left = w->len - w->off;
+            int rc = http_parked_drain(w, w->buf, &w->off, &left);
+            if (rc == 0) return;
+            if (rc < 0) {
+                http_parked_write_finish(fd, w, false);
+                return;
+            }
         }
+        cwist_free(w->buf);
+        w->buf = NULL;
+        w->off = 0;
+        w->len = 0;
+        if (w->state && w->state->next_buf && w->state->next_off < w->state->next_len) {
+            w->buf = w->state->next_buf;
+            w->off = w->state->next_off;
+            w->len = w->state->next_len;
+            w->state->next_buf = NULL;
+            w->state->next_off = 0;
+            w->state->next_len = 0;
+            continue;
+        }
+        break;
     }
-    cwist_free(w->buf);
-    w->buf = NULL;
 
     if (w->mode == HTTP_PARK_FILE) {
 #if defined(__linux__)
@@ -3009,8 +3089,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
          * hook) moves to the park state instead of deep-copying the body.
          * Guard against BoringSSL SSL_R_BAD_WRITE_RETRY when speculative write
          * compacted header+body (<= 16 KiB) into one SSL_write (#1927). */
-        bool tls_compacted_pending =
-            conn->https_conn != NULL && sent == 0 && (header_len + body_len) <= 16384;
+        bool tls_compacted_pending = conn->https_conn != NULL && (header_len + body_len) <= 16384;
         if (!tls_compacted_pending && res->is_ptr_body && body_ptr && body_len > 0 &&
             http_park_streamed_body(client_fd, reactor, conn, res, hdr_ptr, header_len, sent,
                                     body_ptr, body_len, keep_alive, false)) {
@@ -3143,8 +3222,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
          * returned WANT_WRITE with sent == 0, BoringSSL requires the retry
          * length to remain total (not shrunk to header_len), so use the
          * combined deep-copy path below instead of splitting header/body. */
-        bool tls_compacted_pending =
-            conn->https_conn != NULL && sent == 0 && (header_len + body_len) <= 16384;
+        bool tls_compacted_pending = conn->https_conn != NULL && (header_len + body_len) <= 16384;
         if (!tls_compacted_pending && res->is_ptr_body && body_ptr && body_len > 0 &&
             http_park_streamed_body(client_fd, conn->reactor, conn, res, hdr_ptr, header_len, sent,
                                     body_ptr, body_len, keep_alive, false)) {
@@ -3497,7 +3575,63 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
             keep_alive = keep_alive && res->keep_alive;
             size_t obuf_left = sent < conn->olen ? conn->olen - sent : 0;
             bool parked = false;
-            if (obuf_left <= SIZE_MAX - header_len) {
+            if (conn->https_conn && obuf_left > 0) {
+                /* Freeze the in-flight obuf remainder so the pending SSL_write()
+                 * retry keeps the exact same length; stage headers in next_buf. */
+                char *pending = cwist_alloc(obuf_left);
+                char *next_hdr = cwist_alloc(header_len);
+                http_parked_write_state_t *pst = cwist_alloc(sizeof(*pst));
+                if (pending && next_hdr && pst) {
+                    memcpy(pending, conn->obuf + sent, obuf_left);
+                    memcpy(next_hdr, hdr_ptr, header_len);
+                    memset(pst, 0, sizeof(*pst));
+                    pst->next_buf = next_hdr;
+                    pst->next_len = header_len;
+                    bool ok_state = true;
+                    uint8_t mode = HTTP_PARK_INLINE;
+                    bool pkeep = false;
+                    if (res->use_file_stream) {
+                        mode = HTTP_PARK_FILE;
+                        pkeep = keep_alive;
+                        pst->file_fd = res->file_stream_fd;
+                        pst->file_off = res->file_stream_offset;
+                        pst->file_left = res->file_stream_len;
+                        if (res->file_stream_auto_close) {
+                            int dupfd = dup(res->file_stream_fd);
+                            if (dupfd < 0) {
+                                ok_state = false;
+                            } else {
+                                pst->file_fd = dupfd;
+                                pst->close_file_fd = true;
+                            }
+                        }
+                    }
+                    if (ok_state) {
+                        http_parked_write_t w = {
+                            .reactor = conn->reactor,
+                            .conn = conn,
+                            .buf = pending,
+                            .off = 0,
+                            .len = obuf_left,
+                            .state = pst,
+                            .deadline_sec = http_parked_write_deadline(),
+                            .mode = mode,
+                            .keep_alive = pkeep,
+                        };
+                        parked = http_parked_rearm(client_fd, &w);
+                    }
+                    if (!parked) {
+                        if (pst->close_file_fd && pst->file_fd >= 0) close(pst->file_fd);
+                        cwist_free(pending);
+                        cwist_free(next_hdr);
+                        cwist_free(pst);
+                    }
+                } else {
+                    cwist_free(pending);
+                    cwist_free(next_hdr);
+                    cwist_free(pst);
+                }
+            } else if (obuf_left <= SIZE_MAX - header_len) {
                 size_t prefix_len = obuf_left + header_len;
                 char *prefix = cwist_alloc(prefix_len);
                 if (prefix) {
@@ -3597,39 +3731,100 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
                 }
                 size_t obuf_left = sent < conn->olen ? conn->olen - sent : 0;
                 bool parked = false;
-                if (res->is_ptr_body && body_ptr && body_len > 0 &&
-                    obuf_left <= SIZE_MAX - header_len) {
-                    size_t prefix_len = obuf_left + header_len;
-                    char *prefix = cwist_alloc(prefix_len);
-                    if (prefix) {
-                        if (obuf_left > 0) memcpy(prefix, conn->obuf + sent, obuf_left);
-                        memcpy(prefix + obuf_left, hdr_ptr, header_len);
-                        parked = http_park_streamed_body(client_fd, conn->reactor, conn, res, prefix,
-                                                         prefix_len, 0, body_ptr, body_len,
-                                                         keep_alive, false);
-                        cwist_free(prefix);
-                    }
-                }
-                if (!parked && obuf_left <= SIZE_MAX - header_len &&
-                    obuf_left + header_len <= SIZE_MAX - body_len) {
-                    size_t total_left = obuf_left + header_len + body_len;
-                    http_parked_write_t w = {
-                        .reactor = conn->reactor,
-                        .conn = conn,
-                        .buf = cwist_alloc(total_left),
-                        .off = 0,
-                        .len = total_left,
-                        .deadline_sec = http_parked_write_deadline(),
-                        .keep_alive = keep_alive,
-                    };
-                    if (w.buf) {
-                        if (obuf_left > 0) memcpy(w.buf, conn->obuf + sent, obuf_left);
-                        memcpy(w.buf + obuf_left, hdr_ptr, header_len);
-                        if (body_len > 0 && body_ptr) {
-                            memcpy(w.buf + obuf_left + header_len, body_ptr, body_len);
+                if (conn->https_conn && obuf_left > 0) {
+                    /* Freeze the in-flight obuf remainder so the pending SSL_write()
+                     * retry keeps the exact same length; stage the new response in
+                     * state->next_buf (and bodyref when applicable). */
+                    char *pending = cwist_alloc(obuf_left);
+                    http_parked_write_state_t *pst = cwist_alloc(sizeof(*pst));
+                    bool use_bodyref = res->is_ptr_body && body_ptr && body_len > 0;
+                    size_t next_len = use_bodyref
+                                          ? header_len
+                                          : (header_len <= SIZE_MAX - body_len
+                                                 ? header_len + body_len
+                                                 : 0);
+                    char *next_buf = (next_len > 0) ? cwist_alloc(next_len) : NULL;
+                    if (pending && pst && next_buf) {
+                        memcpy(pending, conn->obuf + sent, obuf_left);
+                        memcpy(next_buf, hdr_ptr, header_len);
+                        memset(pst, 0, sizeof(*pst));
+                        pst->next_buf = next_buf;
+                        pst->next_len = next_len;
+                        uint8_t mode = HTTP_PARK_INLINE;
+                        if (use_bodyref) {
+                            mode = HTTP_PARK_BODYREF;
+                            pst->body = (const char *)body_ptr;
+                            pst->body_off = 0;
+                            pst->body_left = body_len;
+                            pst->body_cleanup = res->ptr_body_cleanup;
+                            pst->body_cleanup_ctx = res->ptr_body_cleanup_ctx;
+                        } else if (body_len > 0 && body_ptr) {
+                            memcpy(next_buf + header_len, body_ptr, body_len);
                         }
+                        http_parked_write_t w = {
+                            .reactor = conn->reactor,
+                            .conn = conn,
+                            .buf = pending,
+                            .off = 0,
+                            .len = obuf_left,
+                            .state = pst,
+                            .deadline_sec = http_parked_write_deadline(),
+                            .mode = mode,
+                            .keep_alive = keep_alive,
+                        };
                         parked = http_parked_rearm(client_fd, &w);
-                        if (!parked) cwist_free(w.buf);
+                        if (parked && use_bodyref) {
+                            res->is_ptr_body = false;
+                            res->ptr_body = NULL;
+                            res->ptr_body_len = 0;
+                            res->ptr_body_cleanup = NULL;
+                            res->ptr_body_cleanup_ctx = NULL;
+                        }
+                        if (!parked) {
+                            cwist_free(pending);
+                            cwist_free(next_buf);
+                            cwist_free(pst);
+                        }
+                    } else {
+                        cwist_free(pending);
+                        cwist_free(next_buf);
+                        cwist_free(pst);
+                    }
+                } else {
+                    if (res->is_ptr_body && body_ptr && body_len > 0 &&
+                        obuf_left <= SIZE_MAX - header_len) {
+                        size_t prefix_len = obuf_left + header_len;
+                        char *prefix = cwist_alloc(prefix_len);
+                        if (prefix) {
+                            if (obuf_left > 0) memcpy(prefix, conn->obuf + sent, obuf_left);
+                            memcpy(prefix + obuf_left, hdr_ptr, header_len);
+                            parked = http_park_streamed_body(client_fd, conn->reactor, conn, res,
+                                                             prefix, prefix_len, 0, body_ptr,
+                                                             body_len, keep_alive, false);
+                            cwist_free(prefix);
+                        }
+                    }
+                    if (!parked && obuf_left <= SIZE_MAX - header_len &&
+                        obuf_left + header_len <= SIZE_MAX - body_len) {
+                        size_t total_left = obuf_left + header_len + body_len;
+                        http_parked_write_t w = {
+                            .reactor = conn->reactor,
+                            .conn = conn,
+                            .buf = cwist_alloc(total_left),
+                            .off = 0,
+                            .len = total_left,
+                            .deadline_sec = http_parked_write_deadline(),
+                            .keep_alive = keep_alive,
+                        };
+                        if (w.buf) {
+                            if (obuf_left > 0) memcpy(w.buf, conn->obuf + sent, obuf_left);
+                            memcpy(w.buf + obuf_left, hdr_ptr, header_len);
+                            if (body_len > 0 && body_ptr) {
+                                memcpy(w.buf + obuf_left + header_len, body_ptr, body_len);
+                            }
+                            parked = http_parked_rearm(client_fd, &w);
+                            if (!parked) cwist_free(w.buf);
+                        }
                     }
                 }
                 cwist_free(hdr_heap);
@@ -3696,7 +3891,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
             /* Pointer bodies park by reference (ownership moves to the park
              * state); everything else keeps the deep-copy remainder path. */
             bool tls_compacted_pending =
-                conn->https_conn != NULL && sent == 0 && (header_len + body_len) <= 16384;
+                conn->https_conn != NULL && (header_len + body_len) <= 16384;
             if (!tls_compacted_pending && res->is_ptr_body && body_ptr && body_len > 0 &&
                 http_park_streamed_body(client_fd, conn->reactor, conn, res, hdr_ptr, header_len,
                                         sent, body_ptr, body_len, keep_alive, false)) {
@@ -4388,15 +4583,27 @@ cwist_error_t cwist_http_response_send_file(cwist_http_response *res, const char
     cwist_http_response_release_file_stream(res);
     cwist_http_response_release_ptr_body(res);
 
+    int open_flags = O_RDONLY;
 #ifdef O_CLOEXEC
-    int fd = open(file_path, O_RDONLY | O_CLOEXEC);
-#else
-    int fd = open(file_path, O_RDONLY);
+    open_flags |= O_CLOEXEC;
 #endif
+#ifdef O_NOFOLLOW
+    open_flags |= O_NOFOLLOW;
+#endif
+#ifdef O_NONBLOCK
+    open_flags |= O_NONBLOCK;
+#endif
+    int fd = open(file_path, open_flags);
     if (fd < 0) {
         err.error.err_i16 = -errno;
         return err;
     }
+#ifndef O_CLOEXEC
+    {
+        int fd_fl = fcntl(fd, F_GETFD, 0);
+        if (fd_fl >= 0) (void)fcntl(fd, F_SETFD, fd_fl | FD_CLOEXEC);
+    }
+#endif
 
     struct stat st;
     if (fstat(fd, &st) < 0) {
@@ -4408,6 +4615,11 @@ cwist_error_t cwist_http_response_send_file(cwist_http_response *res, const char
     if (!S_ISREG(st.st_mode)) {
         close(fd);
         err.error.err_i16 = -EISDIR;
+        return err;
+    }
+    if (st.st_size < 0) {
+        close(fd);
+        err.error.err_i16 = -EINVAL;
         return err;
     }
 
@@ -4696,6 +4908,9 @@ static bool cwist_accept_error_should_retry(int err) {
     switch (err) {
         case EINTR:
         case EAGAIN:
+#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN
+        case EWOULDBLOCK:
+#endif
         case ECONNABORTED:
 #ifdef ECONNRESET
         case ECONNRESET:
@@ -4713,11 +4928,25 @@ static bool cwist_accept_error_should_retry(int err) {
 }
 
 /**
- * @brief Apply a small sleep when repeated accept failures suggest resource pressure.
+ * @brief Apply a small sleep when repeated accept failures suggest resource pressure
+ *        or an unexpected error.
  * @param err errno value returned by accept(2).
  */
 static void cwist_accept_error_backoff(int err) {
     switch (err) {
+        case EINTR:
+        case EAGAIN:
+#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN
+        case EWOULDBLOCK:
+#endif
+        case ECONNABORTED:
+#ifdef ECONNRESET
+        case ECONNRESET:
+#endif
+#ifdef EPROTO
+        case EPROTO:
+#endif
+            break;
         case EMFILE:
         case ENFILE:
         case ENOBUFS:
@@ -4729,7 +4958,14 @@ static void cwist_accept_error_backoff(int err) {
             nanosleep(&ts, NULL);
             break;
         }
-        default: break;
+        default: {
+            fprintf(stderr, "[CWIST] accept() unexpected error backoff: %s\n", strerror(err));
+            struct timespec ts;
+            ts.tv_sec = 0;
+            ts.tv_nsec = 50 * 1000 * 1000; // 50ms
+            nanosleep(&ts, NULL);
+            break;
+        }
     }
 }
 
@@ -4852,13 +5088,14 @@ cwist_error_t cwist_accept_socket(int server_fd, struct sockaddr *sockv4,
         client_fd = accept(server_fd, (struct sockaddr *)&peer_addr, &addrlen);
 #endif
         if (client_fd < 0) {
-            if (errno == EINTR) continue;
-            // ... (error handling)
-            if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK) {
-                fprintf(stderr, "Fatal socket error %d. Exiting accept loop.\n", errno);
+            int accept_err = errno;
+            if (accept_err == EINTR) continue;
+            if (accept_err == EBADF || accept_err == EINVAL || accept_err == ENOTSOCK) {
+                fprintf(stderr, "Fatal socket error %d. Exiting accept loop.\n", accept_err);
                 fatal = true;
                 break;
             }
+            cwist_accept_error_backoff(accept_err);
             continue;
         }
 #if !defined(__linux__) || !defined(SOCK_CLOEXEC)
@@ -4967,6 +5204,7 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
                     cwist_accept_error_backoff(accept_err);
                     continue;
                 }
+                cwist_accept_error_backoff(accept_err);
                 continue;
             }
             int nodelay = 1;
