@@ -456,6 +456,7 @@ SRCS = src/core/sstring/sstring.c \
        src/sys/app/app_routes.c \
        src/sys/app/app_multiport.c \
        src/core/utils/json_builder.c \
+       src/core/utils/simd_dispatch.c \
        src/core/utils/json_heal.c \
        src/core/utils/zod.c \
        src/sys/app/middleware.c \
@@ -526,6 +527,7 @@ WASM_SRCS = src/core/sstring/sstring.c \
        src/sys/app/test_client.c \
        src/core/siphash/siphash.c \
        src/core/utils/json_builder.c \
+       src/core/utils/simd_dispatch.c \
        src/core/utils/json_heal.c \
        src/core/utils/zod.c \
        src/core/template/template.c \
@@ -1516,6 +1518,7 @@ TEST_TARGETS = test_worker_affinity \
                test_template \
                test_config \
                test_simd_parser \
+               test_simd_checkasm \
                test_orm \
                test_app_resource_limits \
                test_app_named_routes_and_error_handler \
@@ -1986,6 +1989,10 @@ test_config: $(LIB_NAME) tests/test_config.c
 test_simd_parser: $(LIB_NAME) tests/test_simd_parser.c
 	$(CC) $(CFLAGS) -o test_simd_parser tests/test_simd_parser.c $(LIB_NAME) $(LIBS)
 	./test_simd_parser
+
+test_simd_checkasm: $(LIB_NAME) tests/test_simd_checkasm.c
+	$(CC) $(CFLAGS) -o test_simd_checkasm tests/test_simd_checkasm.c $(LIB_NAME) $(LIBS)
+	./test_simd_checkasm
 
 test_protobuf: $(LIB_NAME) tests/test_protobuf.c
 	$(CC) $(CFLAGS) -o test_protobuf tests/test_protobuf.c $(LIB_NAME) $(LIBS)

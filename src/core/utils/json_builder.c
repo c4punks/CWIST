@@ -4,6 +4,7 @@
 #include <cwist/sys/err/cwist_err.h>
 #include <cjson/cJSON.h>
 #include "number_internal.h"
+#include "simd_dispatch.h"
 #include <inttypes.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -172,51 +173,58 @@ static void append_comma_if_needed(cwist_json_builder *b) {
  * @param b Builder whose buffer receives the literal.
  * @param str Payload to escape. NULL appends nothing.
  */
+static void jb_append_len(cwist_json_builder *b, const char *data, size_t len) {
+    if (!b || !b->buffer || !data || len == 0) return;
+    cwist_error_t err = cwist_sstring_append_len(b->buffer, data, len);
+    bool ok = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    if (!ok) {
+        cwist_sstring_destroy(b->buffer);
+        b->buffer = NULL;
+    }
+}
+
 static void append_json_escaped_str(cwist_json_builder *b, const char *str) {
     if (!str) return;
-    jb_append(b, "\"");
-    const char *start = str;
-    const char *p = str;
-    while (*p) {
-        const char *esc = NULL;
-        char ucode[8];
-        switch (*p) {
-            case '"': esc = "\\\""; break;
-            case '\\': esc = "\\\\"; break;
-            case '\b': esc = "\\b"; break;
-            case '\f': esc = "\\f"; break;
-            case '\n': esc = "\\n"; break;
-            case '\r': esc = "\\r"; break;
-            case '\t': esc = "\\t"; break;
-            default:
-                if ((unsigned char)*p < 0x20) {
-                    snprintf(ucode, sizeof(ucode), "\\u%04x", (unsigned char)*p);
-                    esc = ucode;
-                }
-                break;
-        }
-        if (esc) {
-            if (p > start) {
-                char tmp[4096];
-                size_t seg_len = (size_t)(p - start);
-                while (seg_len > 0) {
-                    size_t chunk = seg_len < sizeof(tmp) - 1 ? seg_len : sizeof(tmp) - 1;
-                    memcpy(tmp, start, chunk);
-                    tmp[chunk] = '\0';
-                    jb_append(b, tmp);
-                    start += chunk;
-                    seg_len -= chunk;
-                }
+    jb_append_len(b, "\"", 1);
+    size_t len = strlen(str);
+    size_t pos = 0;
+    const cwist_simd_ops_t *ops = len >= 16 ? cwist_simd_get_ops() : NULL;
+    while (pos < len) {
+        size_t rem = len - pos;
+        size_t skip = 0;
+        if (ops && rem >= 16) {
+            skip = ops->find_json_escape(str + pos, rem);
+        } else {
+            while (skip < rem) {
+                unsigned char c = (unsigned char)str[pos + skip];
+                if (c < 0x20u || c == '"' || c == '\\') break;
+                skip++;
             }
-            jb_append(b, esc);
-            start = p + 1;
         }
-        p++;
+        if (skip > 0) {
+            jb_append_len(b, str + pos, skip);
+            pos += skip;
+        }
+        if (pos >= len) break;
+        unsigned char c = (unsigned char)str[pos++];
+        switch (c) {
+            case '"': jb_append_len(b, "\\\"", 2); break;
+            case '\\': jb_append_len(b, "\\\\", 2); break;
+            case '\b': jb_append_len(b, "\\b", 2); break;
+            case '\f': jb_append_len(b, "\\f", 2); break;
+            case '\n': jb_append_len(b, "\\n", 2); break;
+            case '\r': jb_append_len(b, "\\r", 2); break;
+            case '\t': jb_append_len(b, "\\t", 2); break;
+            default: {
+                char ucode[8];
+                int n = snprintf(ucode, sizeof(ucode), "\\u%04x", c);
+                if (n > 0) jb_append_len(b, ucode, (size_t)n);
+                break;
+            }
+        }
     }
-    if (p > start) {
-        jb_append(b, start);
-    }
-    jb_append(b, "\"");
+    jb_append_len(b, "\"", 1);
 }
 
 /**
