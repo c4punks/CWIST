@@ -208,12 +208,47 @@ struct cwist_webrtc_ctx {
 #define CWIST_STUN_BINDING_RESPONSE 0x0101 /**< STUN Binding success response. */
 /**@}*/
 
+/** @brief Attributes collected by a single-pass walk of a STUN message.
+ *
+ * Security-sensitive attributes (USE-CANDIDATE, USERNAME, XOR-MAPPED-ADDRESS)
+ * are recorded strictly from the authenticated prefix before the first
+ * MESSAGE-INTEGRITY attribute. */
+typedef struct {
+    size_t mi_off;
+    size_t fp_off;
+    uint32_t fp_val;
+    const uint8_t *username;
+    uint16_t username_len;
+    struct sockaddr_in mapped;
+    bool has_mi;
+    bool mi_valid;
+    bool has_fp;
+    bool fp_valid;
+    bool has_use_candidate;
+    bool has_username;
+    bool has_mapped;
+    bool mapped_invalid;
+} cwist_stun_parsed_attrs;
+
 /** @name ICE-lite STUN (ice.c) */
 /**@{*/
 /** @brief Non-zero if @p buf looks like a STUN message (magic cookie, length). */
 int cwist_ice_stun_is_message(const uint8_t *buf, size_t len);
 /** @brief true if @p buf is a STUN Binding request. */
 bool cwist_ice_stun_is_binding_request(const uint8_t *buf, size_t len);
+/** @brief Parse STUN attributes in a single pass. @return true if well-formed. */
+bool cwist_ice_stun_parse_attrs(const uint8_t *msg, size_t len, cwist_stun_parsed_attrs *out);
+/** @brief Verify FINGERPRINT CRC-32 when present. @return true if absent or valid. */
+bool cwist_ice_stun_verify_fingerprint(const uint8_t *buf, size_t len,
+                                       const cwist_stun_parsed_attrs *attrs);
+/** @brief Validate USERNAME from pre-parsed attributes. @return 0 on match, -1 otherwise. */
+int cwist_ice_stun_validate_username_parsed(const cwist_stun_parsed_attrs *attrs,
+                                            const char *local_ufrag, char *remote_ufrag,
+                                            size_t remote_cap);
+/** @brief Validate MESSAGE-INTEGRITY using pre-parsed attributes. @return 1 if valid, 0 otherwise. */
+int cwist_ice_stun_validate_request_parsed(const uint8_t *buf, size_t len,
+                                           const cwist_stun_parsed_attrs *attrs,
+                                           const char *pwd);
 /** @brief true if the request carries USE-CANDIDATE (nomination). */
 bool cwist_ice_stun_has_use_candidate(const uint8_t *buf, size_t len);
 /**

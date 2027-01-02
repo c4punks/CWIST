@@ -31,7 +31,7 @@ typedef enum cwist_health_status {
 
 /** @brief Result of a single probe. */
 typedef struct cwist_health_probe {
-    const char *name;           /**< Probe name (e.g., "database"). */
+    const char *name;           /**< Probe name (e.g., "database"). NULL uses the registered name. */
     cwist_health_status_t status;
     const char *message;        /**< Human-readable detail (optional). */
 } cwist_health_probe_t;
@@ -59,7 +59,8 @@ typedef cwist_health_probe_fn cwist_healthz_probe_fn;
  *
  * Probes are evaluated in registration order when /healthz is requested.
  *
- * @param name Probe name exposed in the JSON response.
+ * @param name Probe name exposed in the JSON response, unless the probe
+ *             returns another one.
  * @param fn   Probe callback.
  * @param ctx  Opaque context forwarded to @p fn.
  * @return true on success.
@@ -87,8 +88,8 @@ bool cwist_healthz_register(const char *name, cwist_health_probe_fn fn, void *ct
  *
  * Lifetime: the hook does not run while a cwist_healthz_run() (or
  * cwist_app_healthz()) that started before the removal is still evaluating
- * probes. In that case it runs on the evaluating thread once its probe
- * calls are done, which can be after cwist_healthz_unregister() returned.
+ * probes. In that case it runs on the evaluating thread once the evaluation
+ * is done, which can be after cwist_healthz_unregister() returned.
  * Otherwise it runs on the thread that removes or replaces the probe.
  *
  * Strings in the probe result: the `name` and `message` of the returned

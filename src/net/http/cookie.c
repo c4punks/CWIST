@@ -33,6 +33,27 @@ static int needs_url_encode(char c) {
     return 1;
 }
 
+static const char cookie_hex_upper[16] = "0123456789ABCDEF";
+
+static const signed char cookie_hex_val[256] = {
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, -1, -1, -1, -1, -1, -1,
+    -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
 char *cwist_cookie_encode(const char *value) {
     if (!value) return NULL;
     size_t len = strlen(value);
@@ -44,8 +65,9 @@ char *cwist_cookie_encode(const char *value) {
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char)value[i];
         if (needs_url_encode((char)c)) {
-            snprintf(out + j, max - j, "%%%02X", c);
-            j += 3;
+            out[j++] = '%';
+            out[j++] = cookie_hex_upper[c >> 4];
+            out[j++] = cookie_hex_upper[c & 0x0F];
         } else {
             out[j++] = (char)c;
         }
@@ -60,21 +82,20 @@ int cwist_cookie_decode(const char *in, char *out, size_t out_len) {
     size_t j = 0;
     for (size_t i = 0; i < len; i++) {
         if (j >= out_len - 1) return -1;
-        if (in[i] == '%' && i + 2 < len && isxdigit((unsigned char)in[i + 1]) &&
-            isxdigit((unsigned char)in[i + 2])) {
-            unsigned int hex;
-            if (sscanf(in + i + 1, "%2x", &hex) != 1) {
-                out[j++] = in[i];
+        if (in[i] == '%' && i + 2 < len) {
+            int hi = cookie_hex_val[(unsigned char)in[i + 1]];
+            int lo = cookie_hex_val[(unsigned char)in[i + 2]];
+            if (hi >= 0 && lo >= 0) {
+                unsigned int hex = (unsigned int)((hi << 4) | lo);
+                if (hex == 0) {
+                    return -1;
+                }
+                out[j++] = (char)hex;
+                i += 2;
                 continue;
             }
-            if (hex == 0) {
-                return -1;
-            }
-            out[j++] = (char)hex;
-            i += 2;
-        } else {
-            out[j++] = in[i];
         }
+        out[j++] = in[i];
     }
     out[j] = '\0';
     return (int)j;
@@ -110,15 +131,12 @@ void cwist_cookie_parse(cwist_query_map *map, const char *header) {
             }
             if (vlen >= 2 && value[0] == '"' && value[vlen - 1] == '"') {
                 value++;
-                value[vlen - 2] = '\0';
+                vlen -= 2;
+                value[vlen] = '\0';
             }
             if (nlen > 0 && cwist_query_map_get(map, name) == NULL) {
-                char *decoded = cwist_alloc(strlen(value) + 1);
-                if (decoded) {
-                    if (cwist_cookie_decode(value, decoded, strlen(value) + 1) >= 0) {
-                        cwist_query_map_set(map, name, decoded);
-                    }
-                    cwist_free(decoded);
+                if (cwist_cookie_decode(value, value, vlen + 1) >= 0) {
+                    cwist_query_map_set(map, name, value);
                 }
             }
         }

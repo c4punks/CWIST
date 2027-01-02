@@ -9057,7 +9057,11 @@ extern "C" {
     pub static mut g_cwist_drain_timeout_sec: ::std::os::raw::c_int;
 }
 extern "C" {
-    #[doc = " @brief Install SIGTERM and SIGINT handlers for graceful shutdown.\n\n The handlers in place before the first install are saved for\n cwist_shutdown_restore_handlers()."]
+    #[doc = " @brief Whether servers handle SIGTERM and SIGINT, 1 by default.\n\n Set it to 0 before cwist_app_listen_ex() to leave both signals to a host that\n handles them itself, such as a language runtime. The host then stops the\n server with cwist_shutdown_request()."]
+    pub static mut g_cwist_handle_signals: ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief Install SIGTERM and SIGINT handlers for graceful shutdown.\n\n The handlers in place before the first install are saved for\n cwist_shutdown_restore_handlers(). Does nothing while\n g_cwist_handle_signals is 0."]
     pub fn cwist_shutdown_install_handlers();
 }
 extern "C" {

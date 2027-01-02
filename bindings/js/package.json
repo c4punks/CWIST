@@ -1,0 +1,22 @@
+{
+  "name": "cwist",
+  "version": "4.8.0",
+  "description": "JavaScript bindings for CWIST, a C17 web framework",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/c4punks/CWIST.git",
+    "directory": "bindings/js"
+  },
+  "private": true,
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "lib", "binding.gyp", "src", "tools"],
+  "os": ["linux", "darwin"],
+  "engines": { "node": ">=22" },
+  "gypfile": true,
+  "scripts": {
+    "install": "node-gyp rebuild",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  }
+}

@@ -111,7 +111,7 @@ yet (for example, the wasip2 demo does not promise crash-durable writes).
 | **Rendering** | HTML builder, scoped-CSS components, template engine, JSON builder |
 | **Observability** | Structured access logs, metrics endpoint, healthz |
 | **Tooling** | `cwist` CLI: scaffolding, incremental hot reload, OpenAPI 3.1 from Doxygen annotations, proto3 codegen |
-| **Bindings** | [Rust](bindings/rust) and [Zig](bindings/zig); [D](bindings/d) (experimental) |
+| **Bindings** | [Rust](bindings/rust) and [Zig](bindings/zig); [D](bindings/d) and [JavaScript](bindings/js) (experimental) |
 
 ## Performance: throughput, latency, and tails
 
@@ -572,7 +572,8 @@ Runnable demos under [example/](example/): a [minimal server](example/simple-ser
 [WebSocket Othello game](example/othello-web), [WebRTC](example/webrtc),
 [WebTransport](example/webtransport), the WASM hosts
 ([Service Worker](example/wasm-service-worker), [wasip2](example/wasip2-kv)),
-[Rust](example/rust-hello), [Zig](example/zig-hello) and [D](example/d-hello) hello-worlds, and the
+[Rust](example/rust-hello), [Zig](example/zig-hello), [D](example/d-hello) and
+[JavaScript](example/js-hello) hello-worlds, and the
 [rps-showcase](example/rps-showcase) throughput demo. The
 [examples table](docs/README.md#4-runnable-examples) lists them all.
 

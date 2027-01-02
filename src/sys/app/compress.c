@@ -819,34 +819,127 @@ static int compress_out_grow(compress_out_t *o) {
     return 0;
 }
 
-static int compress_body_zlib(int window_bits, const char *in, size_t in_len,
-                              compress_out_t *o) {
+typedef struct {
     z_stream zs;
-    memset(&zs, 0, sizeof(zs));
-    if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, window_bits, 8,
-                     Z_DEFAULT_STRATEGY) != Z_OK)
-        return -1;
+    bool ready;
+} zlib_tls_slot_t;
+
+typedef struct {
+    zlib_tls_slot_t slots[2]; /* 0: gzip (15 + 16), 1: deflate (15) */
+    bool key_registered;
+    bool exiting;
+} zlib_tls_cache_t;
+
+static _Thread_local zlib_tls_cache_t t_zlib_tls;
+static pthread_key_t g_zlib_tls_key;
+static pthread_once_t g_zlib_tls_once = PTHREAD_ONCE_INIT;
+static bool g_zlib_tls_key_ready = false;
+
+static void zlib_tls_destroy(void *ptr) {
+    zlib_tls_cache_t *cache = (zlib_tls_cache_t *)ptr;
+    if (!cache) return;
+    cache->exiting = true;
+    for (int i = 0; i < 2; i++) {
+        if (cache->slots[i].ready) {
+            deflateEnd(&cache->slots[i].zs);
+            memset(&cache->slots[i].zs, 0, sizeof(cache->slots[i].zs));
+            cache->slots[i].ready = false;
+        }
+    }
+    cache->key_registered = false;
+}
+
+static void zlib_tls_key_init(void) {
+    if (pthread_key_create(&g_zlib_tls_key, zlib_tls_destroy) == 0) {
+        g_zlib_tls_key_ready = true;
+    }
+}
+
+static int zlib_run_stream(z_stream *zs, const char *in, size_t in_len, compress_out_t *o) {
     size_t in_off = 0;
     int rc = Z_OK;
     for (;;) {
-        if (zs.avail_in == 0 && in_off < in_len) {
+        if (zs->avail_in == 0 && in_off < in_len) {
             size_t take = in_len - in_off;
             if (take > (size_t)(UINT_MAX / 2)) take = (size_t)(UINT_MAX / 2);
-            zs.next_in = (Bytef *)(in + in_off);
-            zs.avail_in = (uInt)take;
+            zs->next_in = (Bytef *)(in + in_off);
+            zs->avail_in = (uInt)take;
             in_off += take;
         }
         if (o->len == o->cap && compress_out_grow(o) != 0) break;
         size_t room = o->cap - o->len;
         if (room > (size_t)(UINT_MAX / 2)) room = (size_t)(UINT_MAX / 2);
-        zs.next_out = (Bytef *)(o->buf + o->len);
-        zs.avail_out = (uInt)room;
-        rc = deflate(&zs, in_off == in_len ? Z_FINISH : Z_NO_FLUSH);
-        o->len += room - zs.avail_out;
+        zs->next_out = (Bytef *)(o->buf + o->len);
+        zs->avail_out = (uInt)room;
+        rc = deflate(zs, in_off == in_len ? Z_FINISH : Z_NO_FLUSH);
+        o->len += room - zs->avail_out;
         if (rc == Z_STREAM_END || (rc != Z_OK && rc != Z_BUF_ERROR)) break;
     }
+    return rc;
+}
+
+static int compress_body_zlib_opts(int window_bits, int level, int strategy, const char *in,
+                                   size_t in_len, compress_out_t *o) {
+    int slot_idx = -1;
+    if (level == Z_DEFAULT_COMPRESSION && strategy == Z_DEFAULT_STRATEGY) {
+        if (window_bits == 15 + 16)
+            slot_idx = 0;
+        else if (window_bits == 15)
+            slot_idx = 1;
+    }
+
+    if (slot_idx >= 0 && !t_zlib_tls.exiting) {
+        if (pthread_once(&g_zlib_tls_once, zlib_tls_key_init) == 0 && g_zlib_tls_key_ready) {
+            if (!t_zlib_tls.key_registered) {
+                if (pthread_setspecific(g_zlib_tls_key, &t_zlib_tls) == 0) {
+                    t_zlib_tls.key_registered = true;
+                }
+            }
+            if (t_zlib_tls.key_registered) {
+                zlib_tls_slot_t *slot = &t_zlib_tls.slots[slot_idx];
+                if (slot->ready) {
+                    if (deflateReset(&slot->zs) != Z_OK) {
+                        deflateEnd(&slot->zs);
+                        memset(&slot->zs, 0, sizeof(slot->zs));
+                        slot->ready = false;
+                    }
+                }
+                if (!slot->ready) {
+                    memset(&slot->zs, 0, sizeof(slot->zs));
+                    if (deflateInit2(&slot->zs, level, Z_DEFLATED, window_bits, 8, strategy) ==
+                        Z_OK) {
+                        slot->ready = true;
+                    }
+                }
+                if (slot->ready) {
+                    int rc = zlib_run_stream(&slot->zs, in, in_len, o);
+                    slot->zs.next_in = NULL;
+                    slot->zs.avail_in = 0;
+                    slot->zs.next_out = NULL;
+                    slot->zs.avail_out = 0;
+                    if (rc != Z_STREAM_END && rc != Z_OK && rc != Z_BUF_ERROR) {
+                        deflateEnd(&slot->zs);
+                        memset(&slot->zs, 0, sizeof(slot->zs));
+                        slot->ready = false;
+                    }
+                    return rc == Z_STREAM_END ? 0 : -1;
+                }
+            }
+        }
+    }
+
+    z_stream zs;
+    memset(&zs, 0, sizeof(zs));
+    if (deflateInit2(&zs, level, Z_DEFLATED, window_bits, 8, strategy) != Z_OK) return -1;
+    int rc = zlib_run_stream(&zs, in, in_len, o);
     deflateEnd(&zs);
     return rc == Z_STREAM_END ? 0 : -1;
+}
+
+static int compress_body_zlib(int window_bits, const char *in, size_t in_len,
+                              compress_out_t *o) {
+    return compress_body_zlib_opts(window_bits, Z_DEFAULT_COMPRESSION, Z_DEFAULT_STRATEGY, in,
+                                   in_len, o);
 }
 
 static int compress_body_brotli(const char *in, size_t in_len, compress_out_t *o) {

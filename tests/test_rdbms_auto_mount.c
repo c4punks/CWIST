@@ -6,6 +6,7 @@
 #include <assert.h>
 #include <arpa/inet.h>
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -201,9 +202,119 @@ static void test_postgres_fallback_on_port_1433(void) {
     printf("PASS: PostgreSQL fallback on port 1433 reconnects cleanly\n");
 }
 
+typedef struct {
+    int listen_fd;
+    uint16_t port;
+    const unsigned char *banner;
+    size_t banner_len;
+    size_t split_at;
+    atomic_int stop;
+    pthread_t thread;
+} banner_mock;
+
+static void *banner_mock_run(void *arg) {
+    banner_mock *mock = arg;
+    bool sent_banner = false;
+    while (!atomic_load(&mock->stop)) {
+        struct pollfd pfd = {.fd = mock->listen_fd, .events = POLLIN};
+        int ready = poll(&pfd, 1, 50);
+        if (ready <= 0) continue;
+        int fd = accept(mock->listen_fd, NULL, NULL);
+        if (fd < 0) break;
+        if (!sent_banner && mock->banner && mock->banner_len > 0) {
+            if (mock->split_at > 0 && mock->split_at < mock->banner_len) {
+                ssize_t sent1 = send(fd, mock->banner, mock->split_at, MSG_NOSIGNAL);
+                assert(sent1 == (ssize_t)mock->split_at);
+                usleep(20000);
+                ssize_t sent2 = send(fd, mock->banner + mock->split_at,
+                                     mock->banner_len - mock->split_at, MSG_NOSIGNAL);
+                assert(sent2 == (ssize_t)(mock->banner_len - mock->split_at));
+            } else {
+                ssize_t sent = send(fd, mock->banner, mock->banner_len, MSG_NOSIGNAL);
+                assert(sent == (ssize_t)mock->banner_len);
+            }
+            sent_banner = true;
+        } else {
+            char probe[64];
+            (void)recv(fd, probe, sizeof(probe), 0);
+        }
+        close(fd);
+    }
+    close(mock->listen_fd);
+    return NULL;
+}
+
+static cwist_rdbms_provider_t probe_with_banner_split(const unsigned char *banner,
+                                                      size_t banner_len, size_t split_at) {
+    banner_mock mock = {.banner = banner, .banner_len = banner_len, .split_at = split_at};
+    mock.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(mock.listen_fd >= 0);
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    assert(bind(mock.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t len = sizeof(addr);
+    assert(getsockname(mock.listen_fd, (struct sockaddr *)&addr, &len) == 0);
+    mock.port = ntohs(addr.sin_port);
+    assert(listen(mock.listen_fd, 4) == 0);
+    assert(pthread_create(&mock.thread, NULL, banner_mock_run, &mock) == 0);
+
+    cwist_rdbms_provider_t got = cwist_rdbms_probe_port(mock.port);
+    atomic_store(&mock.stop, 1);
+    assert(pthread_join(mock.thread, NULL) == 0);
+    return got;
+}
+
+static cwist_rdbms_provider_t probe_with_banner(const unsigned char *banner, size_t banner_len) {
+    return probe_with_banner_split(banner, banner_len, 0);
+}
+
+static void test_mysql_handshake_classification(void) {
+    /* Valid MySQL v10 initial handshake packet (seq=0, proto=0x0a, "8.0.36\0"). */
+    static const unsigned char mysql_pkt[] = {
+        0x0b, 0x00, 0x00, 0x00, 0x0a, '8', '.', '0', '.', '3', '6', '\0', 0x01, 0x00, 0x00,
+    };
+    assert(probe_with_banner(mysql_pkt, sizeof(mysql_pkt)) == CWIST_RDBMS_MYSQL);
+
+    /* Valid MariaDB v10 initial handshake packet. */
+    static const unsigned char mariadb_pkt[] = {
+        0x17, 0x00, 0x00, 0x00, 0x0a, '5', '.', '5', '.', '5', '-', '1',
+        '0',  '.',  '1',  '1',  '-',  'M', 'a', 'r', 'i', 'a', 'D', 'B',
+        '\0', 0x02, 0x00,
+    };
+    assert(probe_with_banner(mariadb_pkt, sizeof(mariadb_pkt)) == CWIST_RDBMS_MARIADB);
+
+    /* "MariaDB" after the server version NUL terminator must not match MariaDB. */
+    static const unsigned char mysql_trailing_pkt[] = {
+        0x13, 0x00, 0x00, 0x00, 0x0a, '8', '.', '0', '.', '3', '6', '\0',
+        'M',  'a',  'r',  'i',  'a',  'D', 'B', '\0',
+    };
+    assert(probe_with_banner(mysql_trailing_pkt, sizeof(mysql_trailing_pkt)) == CWIST_RDBMS_MYSQL);
+
+    /* Non-MySQL banner whose 5th byte is '\n' (0x0a) must be rejected. */
+    static const unsigned char text_banner[] = "HTTP\n1.1 200 OK\r\n";
+    assert(probe_with_banner(text_banner, sizeof(text_banner) - 1) == CWIST_RDBMS_NONE);
+
+    /* Non-zero MySQL sequence id in greeting must be rejected. */
+    static const unsigned char bad_seq_pkt[] = {
+        0x08, 0x00, 0x00, 0x01, 0x0a, '8', '.', '0', '\0',
+    };
+    assert(probe_with_banner(bad_seq_pkt, sizeof(bad_seq_pkt)) == CWIST_RDBMS_NONE);
+
+    /* Split MySQL greeting before the version NUL must accumulate and pass. */
+    assert(probe_with_banner_split(mysql_pkt, sizeof(mysql_pkt), 7) == CWIST_RDBMS_MYSQL);
+
+    /* Unterminated server version string must be rejected. */
+    static const unsigned char unterminated_pkt[] = {
+        0x07, 0x00, 0x00, 0x00, 0x0a, '8', '.', '0',
+    };
+    assert(probe_with_banner(unterminated_pkt, sizeof(unterminated_pkt)) == CWIST_RDBMS_NONE);
+
+    printf("PASS: MySQL/MariaDB HandshakeV10 classification\n");
+}
+
 int main(void) {
     test_interrupted_probe();
     test_postgres_fallback_on_port_1433();
+    test_mysql_handshake_classification();
     test_null_app();
     test_unbound_port();
     test_probe_unbound_port();

@@ -16,6 +16,9 @@ bindings/d/**/dub.selections.json
 example/d-hello/.dub/
 example/d-hello/d-hello
 example/d-hello/dub.selections.json
+bindings/js/build/
+bindings/js/node_modules/
+bindings/js/package-lock.json
 .cwist-prefix/
 
 # Test binaries

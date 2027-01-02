@@ -4,6 +4,31 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+
+/* Unmask len bytes from src into dst using the 4-byte WebSocket mask starting
+ * at stream byte index offset (dst[k] = src[k] ^ mask[(offset + k) & 3]).
+ * Safe for unaligned buffers, strict aliasing, and in-place (dst == src). */
+static inline void cwist_ws_unmask_copy(uint8_t *dst, const uint8_t *src, size_t len,
+                                        const uint8_t mask[4], size_t offset) {
+    size_t i = 0;
+    size_t m = offset & 3u;
+    if (len >= 8) {
+        uint8_t m8[8];
+        for (size_t k = 0; k < 8; k++) m8[k] = mask[(m + k) & 3u];
+        uint64_t mask64;
+        memcpy(&mask64, m8, sizeof(mask64));
+        for (; i + 8 <= len; i += 8) {
+            uint64_t w;
+            memcpy(&w, src + i, sizeof(w));
+            w ^= mask64;
+            memcpy(dst + i, &w, sizeof(w));
+        }
+    }
+    for (; i < len; i++) {
+        dst[i] = (uint8_t)(src[i] ^ mask[(m + i) & 3u]);
+    }
+}
 
 static inline bool cwist_ws_internal_send_args_valid(uint8_t opcode, size_t len) {
     if (opcode != 0x0 && opcode != 0x1 && opcode != 0x2 && opcode != 0x8 && opcode != 0x9 &&
@@ -22,6 +47,13 @@ static inline bool cwist_ws_internal_close_code_valid(uint16_t code) {
 static inline bool cwist_ws_internal_utf8_valid(const uint8_t *data, size_t len) {
     size_t i = 0;
     while (i < len) {
+        while (i + 8 <= len) {
+            uint64_t w;
+            memcpy(&w, data + i, sizeof(w));
+            if (w & 0x8080808080808080ULL) break;
+            i += 8;
+        }
+        if (i >= len) break;
         uint8_t c = data[i++];
         if (c < 0x80) continue;
         if (c >= 0xC2 && c <= 0xDF) {
@@ -127,6 +159,13 @@ static inline bool cwist_ws_internal_utf8_stream_feed(cwist_ws_utf8_stream *st,
     while (i < len) {
         if (st->pend_len == 0) {
             /* Fast path for ASCII runs. */
+            while (i + 8 <= len) {
+                uint64_t w;
+                memcpy(&w, data + i, sizeof(w));
+                if (w & 0x8080808080808080ULL) break;
+                i += 8;
+            }
+            if (i >= len) break;
             if (data[i] < 0x80) {
                 i++;
                 continue;

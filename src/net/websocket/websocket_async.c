@@ -1307,6 +1307,7 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
     bool frame_compressed =
         rsv1 || (opcode == CWIST_WS_FRAME_CONTINUATION && ws->frag_compressed);
     bool was_compressed = rsv1;
+    bool utf8_validated = false;
 
     /* --- Fragmented-message reassembly (RFC 6455 section 5.4) -------------- */
     if (!is_control) {
@@ -1339,15 +1340,27 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
             }
             cwist_free(payload);
             /* Fail fast on invalid UTF-8 in a text message instead of
-             * waiting for the final fragment (RFC 6455 section 8.1). */
-            if (!fin && !frame_compressed && ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
-                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
-                cwist_free(ws->frag_buf);
-                ws->frag_buf = NULL;
-                ws->frag_len = ws->frag_cap = 0;
-                ws->frag_active = false;
-                cwist_websocket_async_close_code(ws, 1007);
-                return -1;
+             * waiting for the final fragment (RFC 6455 section 8.1).
+             * On the final fragment, validate only from the last sequence
+             * boundary before old_len so earlier chunks are not re-scanned. */
+            if (!frame_compressed && ws->frag_opcode == CWIST_WS_FRAME_TEXT) {
+                bool ok;
+                if (fin) {
+                    size_t start = old_len >= 3 ? old_len - 3 : 0;
+                    while (start < old_len && (ws->frag_buf[start] & 0xC0) == 0x80) start++;
+                    ok = cwist_ws_internal_utf8_valid(ws->frag_buf + start, ws->frag_len - start);
+                    utf8_validated = ok;
+                } else {
+                    ok = cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len);
+                }
+                if (!ok) {
+                    cwist_free(ws->frag_buf);
+                    ws->frag_buf = NULL;
+                    ws->frag_len = ws->frag_cap = 0;
+                    ws->frag_active = false;
+                    cwist_websocket_async_close_code(ws, 1007);
+                    return -1;
+                }
             }
             if (!fin) return 0;
 
@@ -1381,10 +1394,12 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
         cwist_free(payload);
         payload = decompressed;
         payload_len = decompressed_len;
+        utf8_validated = false;
     }
 
     /* --- Deliver the complete frame ---------------------------------- */
-    if (opcode == CWIST_WS_FRAME_TEXT && !cwist_ws_internal_utf8_valid(payload, payload_len)) {
+    if (opcode == CWIST_WS_FRAME_TEXT && !utf8_validated &&
+        !cwist_ws_internal_utf8_valid(payload, payload_len)) {
         cwist_websocket_async_close_code(ws, 1007);
         cwist_free(payload);
         return -1;
@@ -1476,7 +1491,7 @@ static int ws_async_check_partial_text(cwist_websocket_async *ws, const uint8_t 
     uint8_t chunk[256];
     for (size_t i = ws->part_checked; i < have;) {
         size_t n = have - i < sizeof(chunk) ? have - i : sizeof(chunk);
-        for (size_t j = 0; j < n; j++) chunk[j] = src[i + j] ^ mask[(i + j) % 4];
+        cwist_ws_unmask_copy(chunk, src + i, n, mask, i);
         if (!cwist_ws_internal_utf8_stream_feed(&ws->part_utf8, chunk, n)) {
             cwist_websocket_async_close_code(ws, 1007);
             return -1;
@@ -1557,7 +1572,7 @@ static int ws_async_feed(cwist_websocket_async *ws) {
         if (payload_len > 0) {
             payload = (uint8_t *)cwist_alloc((size_t)payload_len + 1);
             if (!payload) return ws_async_fail(ws, 1011);
-            for (uint64_t i = 0; i < payload_len; i++) payload[i] = src[i] ^ mask[i % 4];
+            cwist_ws_unmask_copy(payload, src, (size_t)payload_len, mask, 0);
             payload[payload_len] = '\0';
         }
 
@@ -1684,7 +1699,7 @@ static void ws_async_read_ready(int fd, void *ctx) {
             got_bytes = true;
             drained += (size_t)n;
             if (!ws_async_stash_append(ws, (const uint8_t *)buf, (size_t)n)) {
-                cwist_websocket_async_close_code(ws, 1009);
+                cwist_websocket_async_close_code(ws, 1011);
                 break;
             }
             if (ws_async_feed(ws) != 0) {
@@ -1900,7 +1915,7 @@ static cwist_websocket_async *ws_async_attach_common(
         if (n > 0) {
             tls_drained += (size_t)n;
             if (!ws_async_stash_append(ws, buf, (size_t)n)) {
-                cwist_websocket_async_close_code(ws, 1009);
+                cwist_websocket_async_close_code(ws, 1011);
                 break;
             }
             if (ws_async_feed(ws) != 0) {

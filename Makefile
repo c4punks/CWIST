@@ -20,6 +20,10 @@ CROSS_CMAKE_FLAGS = -DCMAKE_SYSTEM_NAME=Linux \
                     -DCMAKE_AR=$(shell command -v $(AR)) \
                     -DCMAKE_RANLIB=$(shell command -v $(RANLIB))
 endif
+# Position-independent like the CWIST objects (-fPIC in COMMON_WARNINGS), so
+# that libcwist.a and its archives can be linked into a shared library, such
+# as a Node.js or Python extension.
+VENDOR_CMAKE_FLAGS = -DCMAKE_POSITION_INDEPENDENT_CODE=ON $(CROSS_CMAKE_FLAGS)
 CC ?= gcc
 CXX ?= g++
 RANLIB ?= ranlib
@@ -1025,6 +1029,10 @@ LIB_NAME = libcwist.a
 .build-sqlite-flags: FORCE
 	@printf '%s' 'fts5=$(CWIST_SQLITE_FTS5)' | cmp -s - $@ || printf '%s' 'fts5=$(CWIST_SQLITE_FTS5)' > $@
 lib/sqlite3/sqlite3.o: .build-sqlite-flags
+# Records the CMake flags of the vendored libraries, so that an archive built
+# with other flags is rebuilt.
+.build-vendor-flags: FORCE
+	@printf '%s' '$(subst ','\'',$(VENDOR_CMAKE_FLAGS))' | cmp -s - $@ || printf '%s' '$(subst ','\'',$(VENDOR_CMAKE_FLAGS))' > $@
 # Records the fat-archive toggle so flipping CWIST_FAT re-archives libcwist.a
 # without forcing a recompile of unchanged objects.
 .build-fat: FORCE
@@ -1224,7 +1232,7 @@ USRSCTP_STAMP = $(USRSCTP_BUILD_DIR)/.usrsctp_built_$(or $(USRSCTP_REV),unversio
 
 $(USRSCTP_LIB): $(USRSCTP_STAMP)
 
-$(USRSCTP_STAMP):
+$(USRSCTP_STAMP): .build-vendor-flags
 	@echo "Building usrsctp..."
 	@mkdir -p $(USRSCTP_BUILD_DIR)
 	cmake -S $(USRSCTP_DIR) -B $(USRSCTP_BUILD_DIR) \
@@ -1232,7 +1240,7 @@ $(USRSCTP_STAMP):
 		-DCMAKE_BUILD_TYPE=Release \
 		-DBUILD_SHARED_LIBS=OFF \
 		-Dsctp_build_programs=OFF \
-		-Dsctp_build_fuzzer=OFF $(CROSS_CMAKE_FLAGS)
+		-Dsctp_build_fuzzer=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(USRSCTP_BUILD_DIR) --target usrsctp
 	@rm -f $(USRSCTP_BUILD_DIR)/.usrsctp_built_*
 	@touch $@
@@ -1364,22 +1372,23 @@ $(CJSON_LIB): Makefile
 	$(AR) rcs $@ $(CJSON_DIR)/cJSON.o
 	@echo "cJSON Ready."
 
-$(URIPARSER_LIB):
+$(URIPARSER_LIB): .build-vendor-flags
 	@echo "Configuring uriparser..."
-	cmake -S $(URIPARSER_DIR) -B $(URIPARSER_BUILD_DIR) -DCMAKE_C_COMPILER=$(CC) $(URIPARSER_CMAKE_FLAGS) $(CROSS_CMAKE_FLAGS)
+	cmake -S $(URIPARSER_DIR) -B $(URIPARSER_BUILD_DIR) -DCMAKE_C_COMPILER=$(CC) $(URIPARSER_CMAKE_FLAGS) $(VENDOR_CMAKE_FLAGS)
 	@echo "Building uriparser..."
 	cmake --build $(URIPARSER_BUILD_DIR) --target uriparser
+	@touch $@
 
 BORINGSSL_REV := $(if $(wildcard $(BORINGSSL_DIR)/.git),$(shell git -C $(BORINGSSL_DIR) rev-parse HEAD 2>/dev/null))
 BORINGSSL_STAMP = $(BORINGSSL_BUILD_DIR)/.boringssl_built_$(or $(BORINGSSL_REV),unversioned)
 
-$(BORINGSSL_STAMP):
+$(BORINGSSL_STAMP): .build-vendor-flags
 	@echo "Building BoringSSL..."
 	@mkdir -p $(BORINGSSL_BUILD_DIR)
 	cmake -S $(BORINGSSL_DIR) -B $(BORINGSSL_BUILD_DIR) \
 		-DCMAKE_C_COMPILER=$(CC) \
 		-DCMAKE_CXX_COMPILER=$(CXX) \
-		-DCMAKE_BUILD_TYPE=Release $(CROSS_CMAKE_FLAGS)
+		-DCMAKE_BUILD_TYPE=Release $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(BORINGSSL_BUILD_DIR) --target ssl crypto
 	@rm -f $(BORINGSSL_BUILD_DIR)/.boringssl_built*
 	@touch $@
@@ -1396,7 +1405,7 @@ MBEDTLS_STAMP = $(MBEDTLS_BUILD_DIR)/.mbedtls_built_$(or $(MBEDTLS_REV),unversio
 
 $(MBEDTLS_TLS_LIB) $(MBEDTLS_X509_LIB) $(MBEDTLS_CRYPTO_LIB): $(MBEDTLS_STAMP)
 
-$(MBEDTLS_STAMP):
+$(MBEDTLS_STAMP): .build-vendor-flags
 	@echo "Building mbedTLS..."
 	@mkdir -p $(MBEDTLS_BUILD_DIR)
 	cmake -S $(MBEDTLS_DIR) -B $(MBEDTLS_BUILD_DIR) \
@@ -1405,7 +1414,7 @@ $(MBEDTLS_STAMP):
 		-DCMAKE_C_FLAGS="$(MBEDTLS_CONFIG_DEFINES)" \
 		-DBUILD_SHARED_LIBS=OFF \
 		-DENABLE_TESTING=OFF \
-		-DENABLE_PROGRAMS=OFF $(CROSS_CMAKE_FLAGS)
+		-DENABLE_PROGRAMS=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(MBEDTLS_BUILD_DIR) --target mbedtls mbedx509 mbedcrypto
 	@rm -f $(MBEDTLS_BUILD_DIR)/.mbedtls_built_*
 	@touch $@
@@ -1449,7 +1458,7 @@ $(LSQUIC_SRC_STAMP): $(LSQUIC_PATCHES) | lib/lsquic/include/lsquic.h
 
 $(LSQUIC_LIB): $(LSQUIC_STAMP)
 
-$(LSQUIC_STAMP): $(LSQUIC_SRC_STAMP) $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB)
+$(LSQUIC_STAMP): .build-vendor-flags $(LSQUIC_SRC_STAMP) $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB)
 	@echo "Building lsquic..."
 	@rm -rf $(LSQUIC_BUILD_DIR)
 	@mkdir -p $(LSQUIC_BUILD_DIR)
@@ -1462,12 +1471,12 @@ $(LSQUIC_STAMP): $(LSQUIC_SRC_STAMP) $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB
 		-DBORINGSSL_LIB_crypto=$(abspath $(BORINGSSL_CRYPTO_LIB)) \
 		-DBORINGSSL_INCLUDE=$(abspath $(BORINGSSL_DIR)/include) \
 		-DLSQUIC_WEBTRANSPORT=ON \
-		-DBUILD_SHARED_LIBS=OFF $(CROSS_CMAKE_FLAGS)
+		-DBUILD_SHARED_LIBS=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(LSQUIC_BUILD_DIR) --target lsquic
 	@rm -f $(LSQUIC_BUILD_DIR)/.lsquic_built_*
 	@touch $@
 
-$(CNATS_LIB):
+$(CNATS_LIB): .build-vendor-flags
 	@echo "Building cnats..."
 	@mkdir -p $(CNATS_DIR)/build
 	cmake -S $(CNATS_DIR) -B $(CNATS_DIR)/build \
@@ -1475,8 +1484,9 @@ $(CNATS_LIB):
 		-DCMAKE_BUILD_TYPE=Release \
 		-DBUILD_SHARED_LIBS=OFF \
 		-DNATS_BUILD_WITH_TLS=OFF \
-		-DNATS_BUILD_STREAMING=OFF $(CROSS_CMAKE_FLAGS)
+		-DNATS_BUILD_STREAMING=OFF $(VENDOR_CMAKE_FLAGS)
 	cmake --build $(CNATS_DIR)/build --target nats_static
+	@touch $@
 
 # --- Test Targets ---
 
@@ -2337,7 +2347,7 @@ test_websocket: $(LIB_NAME) tests/test_websocket.c
 	./test_websocket
 
 test_websocket_async: $(LIB_NAME) tests/test_websocket_async.c
-	$(CC) $(CFLAGS) -o test_websocket_async tests/test_websocket_async.c $(LIB_NAME) $(LIBS)
+	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_alloc) -o test_websocket_async tests/test_websocket_async.c $(LIB_NAME) $(LIBS)
 	./test_websocket_async
 
 test_websocket_app_modes: $(LIB_NAME) tests/test_websocket_app_modes.c
@@ -2635,7 +2645,7 @@ dist:
 clean:
 	@echo "Cleaning up build artifacts..."
 	rm -f $(OBJS) $(LIB_NAME) $(PC_FILE)
-	rm -f .build-flags .build-sqlite-flags .build-fat .build-pc-flags
+	rm -f .build-flags .build-sqlite-flags .build-vendor-flags .build-fat .build-pc-flags
 	rm -rf include/cwist/vendor
 	rm -f $(TEST_TARGETS) http3_migration_server conformance-server cwist-conformance
 	rm -rf $(TUTORIALS_BUILD_DIR)

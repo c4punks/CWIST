@@ -23,7 +23,7 @@ typedef void (*cwist_job_func)(void *arg);
 
 /**
  * @brief Initialize the job queue.
- * @param capacity Maximum concurrent jobs/events.
+ * @param capacity Maximum queued pending jobs (0 = unbounded).
  * @return Pointer to queue handle, or NULL on failure.
  */
 cwist_io_queue *cwist_io_queue_create(size_t capacity);
@@ -33,7 +33,7 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity);
  * @param q Queue handle.
  * @param func Function to execute.
  * @param arg Argument to pass to function.
- * @return true on success, false on failure (queue full/error).
+ * @return true on success, false when the queue is full, stopping, or on error.
  */
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg);
 

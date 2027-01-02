@@ -22,6 +22,7 @@
 #include "http3_global.h"
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,10 +107,20 @@ struct cwist_webtransport_client_session {
 #endif
 
 typedef struct h3c_dgram_node {
-    void *data;
-    size_t len;
     struct h3c_dgram_node *next;
+    size_t len;
+    unsigned char data[];
 } h3c_dgram_node;
+
+static h3c_dgram_node *h3c_dgram_node_new(const void *data, size_t len) {
+    if (len > SIZE_MAX - sizeof(h3c_dgram_node)) return NULL;
+    h3c_dgram_node *node = malloc(sizeof(*node) + len);
+    if (!node) return NULL;
+    node->next = NULL;
+    node->len = len;
+    if (len > 0) memcpy(node->data, data, len);
+    return node;
+}
 
 struct cwist_http3_client {
     SSL_CTX *ssl_ctx;
@@ -459,7 +470,6 @@ static int h3c_dgc_on_dg_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h, 
      * payload that no longer fits (path MTU shrank) is dropped whole. */
     int rc =
         n->len <= max_payload ? consume(stream, n->data, n->len, LSQUIC_HTTP_DG_SEND_DATAGRAM) : -1;
-    free(n->data);
     free(n);
     return rc;
 }
@@ -477,7 +487,6 @@ static void h3c_dgc_free_out(cwist_http3_client *client) {
     pthread_mutex_unlock(&client->dgram_mtx);
     while (n) {
         h3c_dgram_node *next = n->next;
-        free(n->data);
         free(n);
         n = next;
     }
@@ -1207,27 +1216,16 @@ static ssize_t h3c_on_dg_write(lsquic_conn_t *conn, void *buf, size_t len) {
 #define H3C_DGRAM_QUEUE_LIMIT 16
 
 static void h3c_dgram_enqueue(cwist_http3_client *client, const void *buf, size_t len) {
-    h3c_dgram_node *node = malloc(sizeof(*node));
-    if (node) {
-        node->data = malloc(len);
-        if (!node->data) {
-            free(node);
-            node = NULL;
-        }
-    }
+    h3c_dgram_node *node = h3c_dgram_node_new(buf, len);
     if (!node) {
         atomic_fetch_add_explicit(&client->in_dgram.dropped_alloc, 1, memory_order_relaxed);
         return;
     }
-    memcpy(node->data, buf, len);
-    node->len = len;
-    node->next = NULL;
 
     pthread_mutex_lock(&client->dgram_mtx);
     if (client->in_dgram.count >= H3C_DGRAM_QUEUE_LIMIT) {
         client->in_dgram.dropped_full++;
         pthread_mutex_unlock(&client->dgram_mtx);
-        free(node->data);
         free(node);
         return;
     }
@@ -1535,7 +1533,6 @@ static void h3c_dgram_reset(cwist_http3_client *client) {
     pthread_mutex_unlock(&client->dgram_mtx);
     while (node) {
         h3c_dgram_node *next = node->next;
-        free(node->data);
         free(node);
         node = next;
     }
@@ -2102,25 +2099,14 @@ static int h3c_dgc_route(cwist_http3_client *client) {
 static int h3c_dgc_queue(cwist_http3_client *client, const void *data, size_t len) {
     lsquic_stream_t *stream = client->dgc->stream;
     if (len > lsquic_stream_get_max_http_dg_size(stream)) return -1;
+    h3c_dgram_node *node = h3c_dgram_node_new(data, len);
+    if (!node) return -1;
     pthread_mutex_lock(&client->dgram_mtx);
     if (client->dgc_out_count >= H3C_DGRAM_QUEUE_LIMIT) {
-        pthread_mutex_unlock(&client->dgram_mtx);
-        return -1;
-    }
-    h3c_dgram_node *node = malloc(sizeof(*node));
-    if (!node) {
-        pthread_mutex_unlock(&client->dgram_mtx);
-        return -1;
-    }
-    node->data = malloc(len);
-    if (!node->data) {
         pthread_mutex_unlock(&client->dgram_mtx);
         free(node);
         return -1;
     }
-    memcpy(node->data, data, len);
-    node->len = len;
-    node->next = NULL;
     if (client->dgc_out_tail)
         client->dgc_out_tail->next = node;
     else
@@ -2191,7 +2177,6 @@ ssize_t cwist_http3_client_recv_datagram(cwist_http3_client *client, void *buf, 
     client->in_dgram.count--;
     client->in_dgram.dequeued++;
     pthread_mutex_unlock(&client->dgram_mtx);
-    free(node->data);
     free(node);
     return (ssize_t)to_copy;
 }

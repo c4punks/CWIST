@@ -87,6 +87,15 @@ class CheckBindingCoverageTests(unittest.TestCase):
         self.write("bindings/zig/src/socket_test.zig", "const y = c.cw_b;\n")
         self.assertEqual(cbc.wrapped_functions(self.root, "zig"), {"cw_a"})
 
+    def test_js_wrapper_is_the_c_addon(self):
+        self.write("bindings/js/src/cwist.h", "#include <cwist/a.h>\n")
+        self.write("bindings/js/src/addon.c",
+                   '#include "cwist.h"\nvoid f(void) { cw_a (); } /* cw_b(1) */\n'
+                   'const char *s = "cw_b(1) failed";\n')
+        self.write("bindings/js/index.js", "native.cw_b(1);\n")
+        self.assertEqual(cbc.reachable_functions(self.root, "js"), {"cw_a", "cw_b"})
+        self.assertEqual(cbc.wrapped_functions(self.root, "js"), {"cw_a"})
+
     def test_this_repository_passes(self):
         for binding in cbc.BINDINGS:
             if (REPO / cbc.BINDINGS[binding][0]).exists() and (REPO / cbc.BINDINGS[binding][1]).exists():

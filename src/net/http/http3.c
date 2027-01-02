@@ -210,9 +210,9 @@ _Static_assert(offsetof(h3_stream_ctx_t, wt_ctx_guard) == 0, "wt_ctx_guard must 
 /* One queued outgoing datagram (see h3_conn_ctx_t::dgram_head below). */
 typedef struct h3_dgram_node {
     struct h3_dgram_node *next;
-    char *data;
     size_t len;
     int unchecked; /* queued off the engine thread: size not yet checked */
+    unsigned char data[];
 } h3_dgram_node_t;
 
 /* lsquic_conn_set_ctx()'s payload for every connection this stream_if
@@ -326,19 +326,19 @@ static h3_conn_ctx_t *h3_reg_find_locked(const lsquic_conn_t *conn, size_t bucke
     return NULL;
 }
 
-/* Copy @p data into a new queue node (raw malloc: nodes are queued by any
- * thread and freed on the engine thread, so no cwist_alloc scope owns
- * them). */
-static h3_dgram_node_t *h3_dgram_node_new(const void *data, size_t len) {
-    h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node));
-    if (!node) return NULL;
-    node->data = malloc(len);
-    if (!node->data) {
-        free(node);
+/* Copy optional @p prefix followed by @p data into a single-allocation queue
+ * node (raw malloc: nodes are queued by any thread and freed on the engine
+ * thread, so no cwist_alloc scope owns them). */
+static h3_dgram_node_t *h3_dgram_node_new_prefixed(const void *prefix, size_t prefix_len,
+                                                   const void *data, size_t len) {
+    if (len > SIZE_MAX - prefix_len || prefix_len + len > SIZE_MAX - sizeof(h3_dgram_node_t))
         return NULL;
-    }
-    memcpy(node->data, data, len);
-    node->len = len;
+    size_t total = prefix_len + len;
+    h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node) + total);
+    if (!node) return NULL;
+    if (prefix_len > 0) memcpy(node->data, prefix, prefix_len);
+    if (len > 0) memcpy(node->data + prefix_len, data, len);
+    node->len = total;
     node->next = NULL;
     node->unchecked = 0;
     return node;
@@ -348,7 +348,6 @@ static h3_dgram_node_t *h3_dgram_node_new(const void *data, size_t len) {
 static void h3_dgram_free_list(h3_dgram_node_t *n) {
     while (n) {
         h3_dgram_node_t *next = n->next;
-        free(n->data);
         free(n);
         n = next;
     }
@@ -862,7 +861,9 @@ static struct cwist_h3_async_queue *h3_async_queue_create(void) {
     if (pipe(pfds) == 0) {
         for (int i = 0; i < 2; i++) {
             int fl = fcntl(pfds[i], F_GETFL, 0);
-            if (fl >= 0) fcntl(pfds[i], F_SETFL, fl | O_NONBLOCK);
+            if (fl >= 0) (void)fcntl(pfds[i], F_SETFL, fl | O_NONBLOCK);
+            int fd_fl = fcntl(pfds[i], F_GETFD, 0);
+            if (fd_fl >= 0) (void)fcntl(pfds[i], F_SETFD, fd_fl | FD_CLOEXEC);
         }
         q->wake_rd = pfds[0];
         q->wake_wr = pfds[1];
@@ -3157,7 +3158,6 @@ static int h3_dgc_on_dg_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h, s
     if (n->len <= max_payload) {
         rc = consume(stream, n->data, n->len, LSQUIC_HTTP_DG_SEND_DATAGRAM);
     }
-    free(n->data);
     free(n);
     return rc;
 }
@@ -3260,12 +3260,15 @@ static void h3_dgc_detach(lsquic_stream_t *stream) {
  *         queue full or out of memory), 1 no channel: use the raw DATAGRAM
  *         path.
  */
-static int h3_dgc_send_locked(h3_conn_ctx_t *cc, const void *data, size_t len, bool local) {
+static int h3_dgc_send_locked(h3_conn_ctx_t *cc, const void *prefix, size_t prefix_len,
+                              const void *data, size_t len, bool local) {
     lsquic_stream_t *stream = cc->dgc_stream;
     if (!stream) return 1;
-    if (local && len > lsquic_stream_get_max_http_dg_size(stream)) return -1;
-    if (!h3_dgram_room_locked(cc, len)) return -1;
-    h3_dgram_node_t *node = h3_dgram_node_new(data, len);
+    if (len > SIZE_MAX - prefix_len) return -1;
+    size_t total = prefix_len + len;
+    if (local && total > lsquic_stream_get_max_http_dg_size(stream)) return -1;
+    if (!h3_dgram_room_locked(cc, total)) return -1;
+    h3_dgram_node_t *node = h3_dgram_node_new_prefixed(prefix, prefix_len, data, len);
     if (!node) return -1;
     h3_dgram_append_locked(cc, &cc->dgc_head, &cc->dgc_tail, node);
     if (local) lsquic_stream_want_http_dg_write(stream, 1);
@@ -4349,7 +4352,6 @@ static ssize_t cwist_h3_on_dg_write(lsquic_conn_t *conn, void *buf, size_t len) 
     }
     pthread_mutex_unlock(&cc->dgram_lock);
 
-    free(n->data);
     free(n);
     return written;
 }
@@ -5463,7 +5465,7 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     }
 
 #ifdef __linux__
-    int epoll_fd = epoll_create1(0);
+    int epoll_fd = epoll_create1(EPOLL_CLOEXEC);
     if (epoll_fd < 0) {
         free(pkt_buf);
         err.error.err_i16 = -1;
@@ -6300,27 +6302,30 @@ void cwist_http3_set_datagram_conn_callback(cwist_http3_context *ctx,
  * @brief Queue an outgoing H3 datagram on a connection, on its engine thread
  *        (the caller holds no lock; only this thread frees @p cc).
  */
-static int h3_dgram_send_local(h3_conn_ctx_t *cc, const void *data, size_t len) {
+static int h3_dgram_send_local(h3_conn_ctx_t *cc, const void *prefix, size_t prefix_len,
+                               const void *data, size_t len) {
+    if (len > SIZE_MAX - prefix_len) return -1;
+    size_t total = prefix_len + len;
     lsquic_conn_t *c = cc->conn;
     pthread_mutex_lock(&cc->dgram_lock);
 #ifdef CWIST_WT_SESSION_API
-    int routed = h3_dgc_send_locked(cc, data, len, true);
+    int routed = h3_dgc_send_locked(cc, prefix, prefix_len, data, len, true);
     if (routed != 1) {
         pthread_mutex_unlock(&cc->dgram_lock);
         return routed; /* 0 queued on the channel, -1 refused */
     }
 #endif
-    if (!h3_dgram_room_locked(cc, len)) {
+    if (!h3_dgram_room_locked(cc, total)) {
         pthread_mutex_unlock(&cc->dgram_lock);
         return -1;
     }
     size_t previous_min = lsquic_conn_get_min_datagram_size(c);
-    bool raise_min = len > previous_min;
-    if (raise_min && lsquic_conn_set_min_datagram_size(c, len) != 0) {
+    bool raise_min = total > previous_min;
+    if (raise_min && lsquic_conn_set_min_datagram_size(c, total) != 0) {
         pthread_mutex_unlock(&cc->dgram_lock);
         return -1;
     }
-    h3_dgram_node_t *node = h3_dgram_node_new(data, len);
+    h3_dgram_node_t *node = h3_dgram_node_new_prefixed(prefix, prefix_len, data, len);
     if (!node) {
         if (raise_min) lsquic_conn_set_min_datagram_size(c, previous_min);
         pthread_mutex_unlock(&cc->dgram_lock);
@@ -6339,7 +6344,10 @@ static int h3_dgram_send_local(h3_conn_ctx_t *cc, const void *data, size_t len) 
  *        engine thread is woken through its async queue and arms lsquic in
  *        h3_dgram_kick().
  */
-static int h3_dgram_send_remote(h3_conn_ctx_t *cc, const void *data, size_t len) {
+static int h3_dgram_send_remote(h3_conn_ctx_t *cc, const void *prefix, size_t prefix_len,
+                                const void *data, size_t len) {
+    if (len > SIZE_MAX - prefix_len) return -1;
+    size_t total = prefix_len + len;
     struct cwist_h3_async_queue *aq = (struct cwist_h3_async_queue *)__atomic_load_n(
         &cc->h3_ctx->async_queue, __ATOMIC_ACQUIRE);
     if (!aq) return -1; /* no way to wake the engine thread */
@@ -6347,12 +6355,12 @@ static int h3_dgram_send_remote(h3_conn_ctx_t *cc, const void *data, size_t len)
     pthread_mutex_lock(&cc->dgram_lock);
     int rc = 1;
 #ifdef CWIST_WT_SESSION_API
-    rc = h3_dgc_send_locked(cc, data, len, false);
+    rc = h3_dgc_send_locked(cc, prefix, prefix_len, data, len, false);
 #endif
     if (rc == 1) {
         rc = -1;
-        if (h3_dgram_room_locked(cc, len)) {
-            h3_dgram_node_t *node = h3_dgram_node_new(data, len);
+        if (h3_dgram_room_locked(cc, total)) {
+            h3_dgram_node_t *node = h3_dgram_node_new_prefixed(prefix, prefix_len, data, len);
             if (node) {
                 node->unchecked = 1;
                 h3_dgram_append_locked(cc, &cc->dgram_head, &cc->dgram_tail, node);
@@ -6376,6 +6384,28 @@ static int h3_dgram_send_remote(h3_conn_ctx_t *cc, const void *data, size_t len)
     return rc;
 }
 
+static int h3_send_datagram_prefixed(lsquic_conn_t *c, const void *prefix, size_t prefix_len,
+                                     const void *data, size_t len) {
+    if (!c || !data || len == 0 || len > SIZE_MAX - prefix_len) return -1;
+
+    size_t b = h3_reg_bucket(c);
+    pthread_mutex_t *lk = h3_reg_lock_for(b);
+    pthread_mutex_lock(lk);
+    h3_conn_ctx_t *cc = h3_reg_find_locked(c, b);
+    if (!cc) {
+        pthread_mutex_unlock(lk);
+        return -1;
+    }
+    if (pthread_equal(cc->owner, pthread_self())) {
+        /* Only this thread frees cc, so it outlives the lock. */
+        pthread_mutex_unlock(lk);
+        return h3_dgram_send_local(cc, prefix, prefix_len, data, len);
+    }
+    int rc = h3_dgram_send_remote(cc, prefix, prefix_len, data, len);
+    pthread_mutex_unlock(lk);
+    return rc;
+}
+
 /**
  * @brief Queue an outgoing H3 datagram on a connection.
  * @param conn lsquic connection (as seen in cwist_http_request::private_data
@@ -6396,25 +6426,7 @@ static int h3_dgram_send_remote(h3_conn_ctx_t *cc, const void *data, size_t len)
  * refused here. A connection that has closed is refused, not touched.
  */
 int cwist_http3_send_datagram(void *conn, const void *data, size_t len) {
-    lsquic_conn_t *c = (lsquic_conn_t *)conn;
-    if (!c || !data || len == 0) return -1;
-
-    size_t b = h3_reg_bucket(c);
-    pthread_mutex_t *lk = h3_reg_lock_for(b);
-    pthread_mutex_lock(lk);
-    h3_conn_ctx_t *cc = h3_reg_find_locked(c, b);
-    if (!cc) {
-        pthread_mutex_unlock(lk);
-        return -1;
-    }
-    if (pthread_equal(cc->owner, pthread_self())) {
-        /* Only this thread frees cc, so it outlives the lock. */
-        pthread_mutex_unlock(lk);
-        return h3_dgram_send_local(cc, data, len);
-    }
-    int rc = h3_dgram_send_remote(cc, data, len);
-    pthread_mutex_unlock(lk);
-    return rc;
+    return h3_send_datagram_prefixed((lsquic_conn_t *)conn, NULL, 0, data, len);
 }
 
 void *cwist_http3_request_conn(const cwist_http_request *req) {
@@ -6441,10 +6453,11 @@ ssize_t cwist_webtransport_send_datagram(void *session, const void *data, size_t
     if (!session || !data || len == 0) return -1;
     cwist_wt_handle_t *h = cwist_wt_handle_cast(session, CWIST_WT_HANDLE_SESSION);
     if (!h || len > cwist_webtransport_max_datagram_size(session)) return -1;
-    unsigned char buf[H3_WT_DATAGRAM_BUDGET];
-    size_t prefix = h3_wt_varint_write(buf, h->session_id >> 2);
-    memcpy(buf + prefix, data, len);
-    return cwist_http3_send_datagram(h->conn, buf, prefix + len) == 0 ? (ssize_t)len : -1;
+    unsigned char pbuf[8];
+    size_t prefix = h3_wt_varint_write(pbuf, h->session_id >> 2);
+    return h3_send_datagram_prefixed((lsquic_conn_t *)h->conn, pbuf, prefix, data, len) == 0
+               ? (ssize_t)len
+               : -1;
 }
 
 /**
