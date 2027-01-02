@@ -156,6 +156,12 @@ This graph shows which files directly or indirectly include this file:</div>
 Macros</h2></td></tr>
 <tr class="memitem:a5cdad75711aaee041fa430ec50ed2724" id="r_a5cdad75711aaee041fa430ec50ed2724"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a5cdad75711aaee041fa430ec50ed2724">CWIST_RX_PBUF_SIZE</a>&#160;&#160;&#160;4096u</td></tr>
 <tr class="separator:a5cdad75711aaee041fa430ec50ed2724"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa800ef2e2ebcab43550026372a1c05fe" id="r_aa800ef2e2ebcab43550026372a1c05fe"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#aa800ef2e2ebcab43550026372a1c05fe">CWIST_RX_MULTISHOT_LIMIT_DEFAULT</a>&#160;&#160;&#160;(1024u * 1024u)</td></tr>
+<tr class="separator:aa800ef2e2ebcab43550026372a1c05fe"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa923d427c4f3ed27158a58f13bd867cd" id="r_aa923d427c4f3ed27158a58f13bd867cd"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#aa923d427c4f3ed27158a58f13bd867cd">CWIST_RX_MULTISHOT_LIMIT_MIN</a>&#160;&#160;&#160;4096u</td></tr>
+<tr class="separator:aa923d427c4f3ed27158a58f13bd867cd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9ef79905a1ae5f5714deedd61aa7bcec" id="r_a9ef79905a1ae5f5714deedd61aa7bcec"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a9ef79905a1ae5f5714deedd61aa7bcec">CWIST_RX_MULTISHOT_LIMIT_MAX</a>&#160;&#160;&#160;(16u * 1024u * 1024u)</td></tr>
+<tr class="separator:a9ef79905a1ae5f5714deedd61aa7bcec"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
@@ -165,6 +171,8 @@ Typedefs</h2></td></tr>
 <tr class="separator:af3ed9c839bed9b08ab1e23ea53ebf340"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af3e9a64b102263d533ba43146f78975f" id="r_af3e9a64b102263d533ba43146f78975f"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#af3e9a64b102263d533ba43146f78975f">cwist_rx_pbuf_cb_t</a>) (void *conn, int res, char *buf, uint16_t bid, bool has_buf)</td></tr>
 <tr class="separator:af3e9a64b102263d533ba43146f78975f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a4f8ab136c4c7703f4380037db8dd7349" id="r_a4f8ab136c4c7703f4380037db8dd7349"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a4f8ab136c4c7703f4380037db8dd7349">cwist_rx_pbuf_multishot_cb_t</a>) (void *conn, int res, char *buf, uint16_t bid, bool has_buf, bool has_more)</td></tr>
+<tr class="separator:a4f8ab136c4c7703f4380037db8dd7349"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa0ff369796ed2d081cf5a74ec126549d" id="r_aa0ff369796ed2d081cf5a74ec126549d"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#aa0ff369796ed2d081cf5a74ec126549d">cwist_accept_cb_t</a>) (void *ctx, int fd)</td></tr>
 <tr class="separator:aa0ff369796ed2d081cf5a74ec126549d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
@@ -174,6 +182,54 @@ Functions</h2></td></tr>
 <tr class="separator:a747d21361d76d8509dab293c8f79db5c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <h2 class="groupheader">Macro Definition Documentation</h2>
+<a id="aa800ef2e2ebcab43550026372a1c05fe" name="aa800ef2e2ebcab43550026372a1c05fe"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa800ef2e2ebcab43550026372a1c05fe">&#9670;&#160;</a></span>CWIST_RX_MULTISHOT_LIMIT_DEFAULT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_RX_MULTISHOT_LIMIT_DEFAULT&#160;&#160;&#160;(1024u * 1024u)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00264">264</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+
+</div>
+</div>
+<a id="a9ef79905a1ae5f5714deedd61aa7bcec" name="a9ef79905a1ae5f5714deedd61aa7bcec"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9ef79905a1ae5f5714deedd61aa7bcec">&#9670;&#160;</a></span>CWIST_RX_MULTISHOT_LIMIT_MAX</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_RX_MULTISHOT_LIMIT_MAX&#160;&#160;&#160;(16u * 1024u * 1024u)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00266">266</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+
+</div>
+</div>
+<a id="aa923d427c4f3ed27158a58f13bd867cd" name="aa923d427c4f3ed27158a58f13bd867cd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa923d427c4f3ed27158a58f13bd867cd">&#9670;&#160;</a></span>CWIST_RX_MULTISHOT_LIMIT_MIN</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_RX_MULTISHOT_LIMIT_MIN&#160;&#160;&#160;4096u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00265">265</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+
+</div>
+</div>
 <a id="a5cdad75711aaee041fa430ec50ed2724" name="a5cdad75711aaee041fa430ec50ed2724"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a5cdad75711aaee041fa430ec50ed2724">&#9670;&#160;</a></span>CWIST_RX_PBUF_SIZE</h2>
 
@@ -186,7 +242,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00190">190</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00238">238</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>
@@ -203,7 +259,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00232">232</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00313">313</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>
@@ -235,7 +291,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00185">185</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00233">233</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>
@@ -251,7 +307,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00195">195</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00243">243</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+
+</div>
+</div>
+<a id="a4f8ab136c4c7703f4380037db8dd7349" name="a4f8ab136c4c7703f4380037db8dd7349"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4f8ab136c4c7703f4380037db8dd7349">&#9670;&#160;</a></span>cwist_rx_pbuf_multishot_cb_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef void(* cwist_rx_pbuf_multishot_cb_t) (void *conn, int res, char *buf, uint16_t bid, bool has_buf, bool has_more)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00267">267</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>

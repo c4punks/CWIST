@@ -1,5 +1,11 @@
 var NAVTREEINDEX10 =
 {
+"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md964":[6],
+"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md965":[63,0],
+"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md966":[63,0,7],
+"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md967":[63,0,8],
+"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md968":[63,0,9],
+"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md969":[63,0,10],
 "d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md970":[63,0,11],
 "d5/d78/builder_8h.html":[128,0,1,0,0,2,0],
 "d5/d78/builder_8h.html#a311b88491b6b06bc046a1e1639c4e53b":[128,0,1,0,0,2,0,3],
@@ -243,11 +249,5 @@ var NAVTREEINDEX10 =
 "d6/d18/pqc__layer_8c.html#a8b78bd56f1d338e008d35b98bb3f2f42":[128,0,2,1,0,0],
 "d6/d18/pqc__layer_8c_source.html":[128,0,2,1,0],
 "d6/d22/file__confine_8h.html":[128,0,2,4,9],
-"d6/d22/file__confine_8h.html#ae688d728e1acdfe5988c7db45d6f0166":[128,0,2,4,9,0],
-"d6/d22/file__confine_8h_source.html":[128,0,2,4,9],
-"d6/d25/md_docs_2ko_2tutorials_2blog-crud.html":[100],
-"d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md1279":[100,0],
-"d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md1280":[100,1],
-"d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md1281":[100,2],
-"d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md1282":[100,3]
+"d6/d22/file__confine_8h.html#ae688d728e1acdfe5988c7db45d6f0166":[128,0,2,4,9,0]
 };

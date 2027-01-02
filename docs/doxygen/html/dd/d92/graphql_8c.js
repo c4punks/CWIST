@@ -2,6 +2,8 @@ var graphql_8c =
 [
     [ "CWIST_GRAPHQL_MAX_ARGS", "dd/d92/graphql_8c.html#a32c29d4729c5ae19c07d476d15b93b5b", null ],
     [ "CWIST_GRAPHQL_MAX_DUP_NODES", "dd/d92/graphql_8c.html#aa0b09d823a31204ead5b0ec6aacb9d1e", null ],
+    [ "CWIST_GRAPHQL_MAX_JSON_DUP_DEPTH", "dd/d92/graphql_8c.html#a09d5889cf955924462126fa06c9ae10c", null ],
+    [ "CWIST_GRAPHQL_MAX_JSON_DUP_NODES", "dd/d92/graphql_8c.html#a144009930317d8f4c337aae816d25109", null ],
     [ "CWIST_GRAPHQL_MAX_REQUEST_SIZE", "dd/d92/graphql_8c.html#ae4d7227ebd16ccafce8b14ecd33aca27", null ],
     [ "CWIST_GRAPHQL_MAX_TOTAL_FIELDS", "dd/d92/graphql_8c.html#a0abc406e4719cd635f23e42241eceee3", null ],
     [ "CWIST_GRAPHQL_MAX_VALUE_DEPTH", "dd/d92/graphql_8c.html#a86840223ffd3e5839992b2ba606ebc87", null ],
@@ -18,6 +20,7 @@ var graphql_8c =
     [ "cwist_graphql_add_query", "dd/d92/graphql_8c.html#a8d77f5660b9ae4bb9519778028ff385e", null ],
     [ "cwist_graphql_execute", "dd/d92/graphql_8c.html#ad95cc529195e192da4d756c8a3d2ca04", null ],
     [ "cwist_graphql_internal_apply_selection", "dd/d92/graphql_8c.html#a2967cf5d0b8a355d4e14a7e64206a0d6", null ],
+    [ "cwist_graphql_internal_has_duplicate_keys", "dd/d92/graphql_8c.html#a964bbf24e70cc87bdb94051accaa802b", null ],
     [ "cwist_graphql_internal_parse_subscription", "dd/d92/graphql_8c.html#ae31b8c33e08f57bcf919e5b1d88bc7cd", null ],
     [ "cwist_graphql_parse_subscription", "dd/d92/graphql_8c.html#a693bf250b425aac6b6bd211e30a443b9", null ],
     [ "cwist_graphql_schema_create", "dd/d92/graphql_8c.html#adac75f0155455b477bddd6182c4baf59", null ],
