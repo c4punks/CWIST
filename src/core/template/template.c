@@ -42,6 +42,8 @@ typedef struct {
     size_t remaining_steps;
     size_t output_bytes;
     size_t max_output_bytes;
+    size_t block_bytes;
+    size_t max_block_bytes;
 } template_budget;
 
 /** @brief Command named by a {% ... %} tag. */
@@ -112,6 +114,9 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
 
 /** @brief Maximum rendered output bytes across a single render call. */
 #define CWIST_TEMPLATE_MAX_OUTPUT_BYTES (64u * 1024u * 1024u)
+
+/** @brief Maximum cumulative copied block-override bytes across a render call. */
+#define CWIST_TEMPLATE_MAX_BLOCK_BYTES (32u * 1024u * 1024u)
 
 /** @brief Maximum template file size loaded from disk. */
 #define CWIST_TEMPLATE_MAX_FILE_BYTES (16u * 1024u * 1024u)
@@ -1311,6 +1316,18 @@ static void free_block_list(template_block_entry *head) {
     }
 }
 
+static bool budget_consume_block_bytes(const template_source *source, const char *position,
+                                       size_t len) {
+    if (!source || !source->budget) return true;
+    if (source->budget->block_bytes > source->budget->max_block_bytes ||
+        len > source->budget->max_block_bytes - source->budget->block_bytes) {
+        template_report_error(source, position, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+        return false;
+    }
+    source->budget->block_bytes += len;
+    return true;
+}
+
 static bool extract_child_blocks_depth(const char *template_str, const template_source *source,
                                        template_block_entry **out, int depth) {
     template_block_entry *head = NULL;
@@ -1376,6 +1393,10 @@ static bool extract_child_blocks_depth(const char *template_str, const template_
                     const char *block_end = find_block_end(p, opening, TAG_BLOCK, NULL, source);
                     if (!block_end) goto fail;
                     size_t blen = (size_t)(block_end - block_body_start);
+                    if (blen == SIZE_MAX ||
+                        !budget_consume_block_bytes(source, opening, blen + 1)) {
+                        goto fail;
+                    }
                     template_block_entry *entry =
                         (template_block_entry *)cwist_alloc(sizeof(*entry));
                     if (!entry) goto nomem;
@@ -2141,7 +2162,8 @@ cwist_sstring *cwist_template_render(const char *template_str, const cJSON *cont
 cwist_sstring *cwist_template_render_ex(const char *template_str, const cJSON *context,
                                         cwist_template_error_t *error) {
     if (error) memset(error, 0, sizeof(*error));
-    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES, 0,
+                              CWIST_TEMPLATE_MAX_BLOCK_BYTES};
     const template_source source = {
         .text = template_str,
         .text_offset = 0,
@@ -2196,7 +2218,8 @@ cwist_sstring *cwist_template_render_rooted(const char *template_str, const cJSO
     if (error) memset(error, 0, sizeof(*error));
     char root[PATH_MAX];
     if (!canonical_root(include_root, root, error)) return NULL;
-    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES, 0,
+                              CWIST_TEMPLATE_MAX_BLOCK_BYTES};
     const template_source source = {
         .text = template_str,
         .text_offset = 0,
@@ -2580,7 +2603,8 @@ cwist_sstring *cwist_template_render_file(const char *file_path, const cJSON *co
 cwist_sstring *cwist_template_render_file_ex(const char *file_path, const cJSON *context,
                                              cwist_template_error_t *error) {
     if (error) memset(error, 0, sizeof(*error));
-    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES, 0,
+                              CWIST_TEMPLATE_MAX_BLOCK_BYTES};
     const template_source source = {
         .text = NULL,
         .text_offset = 0,
@@ -2624,7 +2648,8 @@ cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJ
     (void)context;
     return NULL;
 #else
-    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES, 0,
+                              CWIST_TEMPLATE_MAX_BLOCK_BYTES};
     const template_source source = {
         .text = NULL,
         .text_offset = 0,
