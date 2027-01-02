@@ -2055,6 +2055,7 @@ static void *proxy_tunnel_run(void *arg) {
     bool up_wr_closed = false;
     bool up_may_have_more = false;
     bool client_wr_want_read = false;
+    bool client_wr_want_write = false;
     bool client_rd_want_write = false;
     proxy_tunnel_buf c2u = {.off = 0, .len = 0};
     proxy_tunnel_buf u2c = {.off = 0, .len = 0};
@@ -2081,6 +2082,8 @@ static void *proxy_tunnel_run(void *arg) {
             {.fd = t->client_fd, .events = 0},
             {.fd = t->up_fd, .events = 0},
         };
+        bool client_wr_tls_retry =
+            t->client_ssl && (client_wr_want_read || client_wr_want_write);
         bool can_read_client = client_rd_open && !up_wr_closed && c2u.len < sizeof(c2u.data);
         bool client_tls_pending =
             t->client_ssl && can_read_client && SSL_pending(t->client_ssl) > 0;
@@ -2092,7 +2095,8 @@ static void *proxy_tunnel_run(void *arg) {
         }
         if (fds[0].events == 0) fds[0].fd = -1;
 
-        bool can_read_up = up_rd_open && !client_wr_closed && u2c.len < sizeof(u2c.data);
+        bool can_read_up =
+            up_rd_open && !client_wr_closed && !client_wr_tls_retry && u2c.len < sizeof(u2c.data);
         if (can_read_up) {
             fds[1].events |= POLLIN;
         }
@@ -2117,17 +2121,22 @@ static void *proxy_tunnel_run(void *arg) {
         if (!client_wr_closed && u2c.len > 0 &&
             (fds[0].revents & ((client_wr_want_read ? POLLIN : POLLOUT) | POLLERR | POLLHUP))) {
             bool wr_want_read = false;
-            if (!proxy_tunnel_flush_client(t, &u2c, &last_active_ms, &wr_want_read, NULL)) {
+            bool wr_want_write = false;
+            if (!proxy_tunnel_flush_client(t, &u2c, &last_active_ms, &wr_want_read,
+                                           &wr_want_write)) {
                 u2c.off = 0;
                 u2c.len = 0;
                 client_wr_closed = true;
                 up_rd_open = false;
                 up_may_have_more = false;
                 client_wr_want_read = false;
+                client_wr_want_write = false;
             } else {
                 client_wr_want_read = wr_want_read;
+                client_wr_want_write = wr_want_write;
             }
         }
+        client_wr_tls_retry = t->client_ssl && (client_wr_want_read || client_wr_want_write);
         if (!up_wr_closed && c2u.len > 0 && (fds[1].revents & (POLLOUT | POLLERR | POLLHUP))) {
             if (!proxy_tunnel_flush_up(t->curl, &c2u, &last_active_ms)) {
                 c2u.off = 0;
@@ -2199,7 +2208,8 @@ static void *proxy_tunnel_run(void *arg) {
             }
         }
 
-        if (up_rd_open && !client_wr_closed && u2c.len < sizeof(u2c.data) &&
+        if (up_rd_open && !client_wr_closed && !client_wr_tls_retry &&
+            u2c.len < sizeof(u2c.data) &&
             (up_may_have_more || (fds[1].revents & (POLLIN | POLLHUP | POLLERR)))) {
             proxy_tunnel_compact(&u2c);
             while (u2c.len < sizeof(u2c.data)) {
@@ -2226,15 +2236,19 @@ static void *proxy_tunnel_run(void *arg) {
             }
             if (u2c.len > 0) {
                 bool wr_want_read = false;
-                if (!proxy_tunnel_flush_client(t, &u2c, &last_active_ms, &wr_want_read, NULL)) {
+                bool wr_want_write = false;
+                if (!proxy_tunnel_flush_client(t, &u2c, &last_active_ms, &wr_want_read,
+                                               &wr_want_write)) {
                     u2c.off = 0;
                     u2c.len = 0;
                     client_wr_closed = true;
                     up_rd_open = false;
                     up_may_have_more = false;
                     client_wr_want_read = false;
+                    client_wr_want_write = false;
                 } else {
                     client_wr_want_read = wr_want_read;
+                    client_wr_want_write = wr_want_write;
                 }
             }
         }
@@ -3697,12 +3711,27 @@ static void *proxy_health_thread(void *arg) {
 
                 curl_easy_reset(curl);
                 curl_easy_setopt(curl, CURLOPT_URL, url);
+#if LIBCURL_VERSION_NUM >= 0x075500 /* CURLOPT_PROTOCOLS_STR is an enum, not a macro */
+                curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+#else
+                curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
                 curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, proxy_upstream_http_version_for(url));
                 curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
                 curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
                 curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, (long)probe_timeout);
                 curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)probe_timeout);
                 curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxy_health_discard_cb);
+                long upstream_tls_min = CURL_SSLVERSION_DEFAULT;
+                bool upstream_pq_only = false;
+                proxy_compute_upstream_tls_for_url(url, 0, false, &upstream_tls_min,
+                                                   &upstream_pq_only);
+                if (upstream_tls_min != CURL_SSLVERSION_DEFAULT) {
+                    curl_easy_setopt(curl, CURLOPT_SSLVERSION, upstream_tls_min);
+                }
+                if (upstream_pq_only) {
+                    curl_easy_setopt(curl, CURLOPT_SSL_EC_CURVES, PROXY_PQ_GROUPS);
+                }
                 if (g_proxy_cfg.upstream_ca_path) {
                     curl_easy_setopt(curl, CURLOPT_CAINFO, g_proxy_cfg.upstream_ca_path);
                 }

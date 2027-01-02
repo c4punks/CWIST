@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #define _POSIX_C_SOURCE 200809L
 
 #include <cwist/core/mem/alloc.h>
@@ -92,6 +95,35 @@ static void proxy_transport_set_nonblock(int fd) {
     if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 }
 
+static void proxy_transport_set_cloexec(int fd) {
+    int fl = fcntl(fd, F_GETFD, 0);
+    if (fl >= 0) (void)fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
+}
+
+static int proxy_transport_socket(int family, int socktype, int protocol) {
+    int fd;
+#if defined(SOCK_CLOEXEC) && SOCK_CLOEXEC != 0
+    fd = socket(family, socktype | SOCK_CLOEXEC, protocol);
+    if (fd >= 0) return fd;
+    if (errno != EINVAL && errno != EPROTOTYPE) return -1;
+#endif
+    fd = socket(family, socktype, protocol);
+    if (fd >= 0) proxy_transport_set_cloexec(fd);
+    return fd;
+}
+
+static int proxy_transport_accept(int listen_fd) {
+    int fd;
+#if defined(__linux__) && defined(SOCK_CLOEXEC) && SOCK_CLOEXEC != 0
+    fd = accept4(listen_fd, NULL, NULL, SOCK_CLOEXEC);
+    if (fd >= 0) return fd;
+    if (errno != ENOSYS && errno != EINVAL) return -1;
+#endif
+    fd = accept(listen_fd, NULL, NULL);
+    if (fd >= 0) proxy_transport_set_cloexec(fd);
+    return fd;
+}
+
 static int proxy_transport_listener(int transport, unsigned short port) {
     char service[8];
     snprintf(service, sizeof(service), "%hu", port);
@@ -104,7 +136,7 @@ static int proxy_transport_listener(int transport, unsigned short port) {
     if (getaddrinfo(NULL, service, &hints, &addrs) != 0) return -1;
     int fd = -1;
     for (struct addrinfo *ai = addrs; ai; ai = ai->ai_next) {
-        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        fd = proxy_transport_socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
         int one = 1;
         (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -141,7 +173,7 @@ static int proxy_transport_upstream(const char *target_host, unsigned short targ
     int fd = -1;
     for (struct addrinfo *ai = addrs; ai; ai = ai->ai_next) {
         if (transport == CWIST_PROXY_TRANSPORT_TCP && proxy_transport_now_ms() >= deadline) break;
-        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        fd = proxy_transport_socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
         proxy_transport_set_nonblock(fd);
         if (transport == CWIST_PROXY_TRANSPORT_UDP) {
@@ -354,7 +386,7 @@ static void *proxy_tcp_listener(void *arg) {
             break;
         }
         if (rc == 0) continue;
-        int client_fd = accept(rule->listen_fd, NULL, NULL);
+        int client_fd = proxy_transport_accept(rule->listen_fd);
         if (client_fd < 0) {
             int err = errno;
             if (err == EBADF || err == EINVAL || err == ENOTSOCK || err == EFAULT) {
