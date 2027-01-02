@@ -186,3 +186,29 @@ export const jwt: {
     subject?: string;
   }): Record<string, unknown> | null;
 };
+
+/** Thrown when a template cannot be rendered. */
+export interface TemplateError extends Error {
+  code: 'INVALID_ARGUMENT' | 'UNCLOSED_TAG' | 'UNCLOSED_BLOCK' | 'DEPTH' | 'IO' | 'NO_MEMORY' |
+    'FORBIDDEN';
+  /** Byte where the tag with the error starts. */
+  offset: number;
+  /** The file with the error, unless it is the string given to `render`. */
+  file?: string;
+}
+
+export interface TemplateOptions {
+  /**
+   * Directory that every `{% include %}` must stay inside. For `render` it is
+   * also where relative includes start.
+   */
+  includeRoot?: string;
+}
+
+/** HTML templates: `{{ name }}` (escaped), `{% if %}`, `{% for %}`, `{% include %}` and more. */
+export const template: {
+  /** Renders the template `source` with the members of `data`. */
+  render(source: string, data?: object, options?: TemplateOptions): string;
+  /** Renders the template in `file`. Reads it, and its includes, each time. */
+  renderFile(file: string, data?: object, options?: TemplateOptions): string;
+};
