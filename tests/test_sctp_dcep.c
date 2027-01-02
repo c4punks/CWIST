@@ -12,7 +12,24 @@
 #define cwist_sctp_conn_drain test_sctp_conn_drain
 #define cwist_sctp_assoc_established test_sctp_assoc_established
 #define cwist_sctp_send test_sctp_send
+#include <sys/types.h>
+#include <usrsctp.h>
+#define usrsctp_sendv test_usrsctp_sendv
+static ssize_t test_usrsctp_sendv(struct socket *so, const void *data, size_t len,
+                                  struct sockaddr *to, int addrcnt, void *info, socklen_t infolen,
+                                  unsigned int infotype, int flags) {
+    (void)so;
+    (void)data;
+    (void)to;
+    (void)addrcnt;
+    (void)info;
+    (void)infolen;
+    (void)infotype;
+    (void)flags;
+    return (ssize_t)len;
+}
 #include "../src/net/webrtc/sctp.c"
+#undef usrsctp_sendv
 
 static int open_calls;
 static int string_calls;
@@ -56,6 +73,11 @@ int main(void) {
     uint8_t valid[13] = {DCEP_OPEN};
     valid[9] = 1;
     valid[12] = 'x';
+    /* Without a live SCTP socket, DCEP_ACK fails and on_channel_open must not fire (#2178). */
+    dispatch_message(&conn, 1, PPID_DCEP, valid, sizeof(valid));
+    assert(open_calls == 0);
+    int dummy_sock = 0;
+    conn.sctp_sock = (struct socket *)&dummy_sock;
     dispatch_message(&conn, 1, PPID_DCEP, valid, sizeof(valid));
     dispatch_message(&conn, 1, PPID_DCEP, valid, sizeof(valid));
     assert(open_calls == 1);

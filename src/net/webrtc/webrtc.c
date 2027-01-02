@@ -842,10 +842,14 @@ static void conn_dtls_input(struct cwist_webrtc_conn *conn, const uint8_t *buf, 
         if (rc == 1) {
             conn_on_dtls_up(conn);
             if (!conn->close_requested) conn->last_rx_ns = conn->ctx->now_ns;
-        } else if (SSL_get_error(conn->ssl, rc) == SSL_ERROR_SSL) {
-            conn->close_requested = true;
         } else {
-            conn_rearm_timer(conn); /* a flight arrived: new retransmit deadline */
+            int err = SSL_get_error(conn->ssl, rc);
+            if (err == SSL_ERROR_SSL || err == SSL_ERROR_ZERO_RETURN ||
+                err == SSL_ERROR_SYSCALL) {
+                conn->close_requested = true;
+            } else {
+                conn_rearm_timer(conn); /* a flight arrived: new retransmit deadline */
+            }
         }
     }
     if (conn->state == CWIST_CONN_ESTABLISHED && !conn->close_requested) {
