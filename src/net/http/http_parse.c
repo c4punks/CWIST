@@ -851,8 +851,19 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         bool host_set = false;
         for (cwist_http_header_node *n = req->headers; n; n = n->next) {
             if (n->key && n->key->data && strcasecmp(n->key->data, "Host") == 0) {
-                cwist_http_priv_sstring_assign_arena(n->value, (cwist_arena_t *)req->arena,
-                                                absolute_authority, absolute_authority_len);
+                bool assign_ok = false;
+                if (n->value) {
+                    cwist_error_t herr = cwist_http_priv_sstring_assign_arena(
+                        n->value, (cwist_arena_t *)req->arena,
+                        absolute_authority, absolute_authority_len);
+                    assign_ok = cwist_error_is_ok(&herr);
+                    cwist_error_dispose(&herr);
+                }
+                if (!assign_ok) {
+                    cwist_http_request_destroy(req);
+                    if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
+                    return NULL;
+                }
                 host_set = true;
                 break;
             }
@@ -1213,12 +1224,19 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
         int pr = poll(&pfd, 1, (int)(remaining_ms > 1000 ? 1000 : remaining_ms));
         if (pr <= 0) {
             if (pr < 0 && errno == EINTR) continue;
-            if (pr < 0) continue; /* transient errors retry within the budget */
+            if (pr < 0) {
+                if (idle) cwist_http_live_idle_leave();
+                return NULL;
+            }
             continue; /* timeout slice expired; re-check the budget */
         }
+        if (pfd.revents & (POLLERR | POLLNVAL)) {
+            if (idle) cwist_http_live_idle_leave();
+            return NULL;
+        }
 
-        ssize_t bytes =
-            recv(client_fd, read_buf + total_received, buf_size - 1 - total_received, 0);
+        ssize_t bytes = recv(client_fd, read_buf + total_received,
+                             buf_size - 1 - total_received, HTTP_RECV_NB_FLAG);
         if (idle) cwist_http_live_idle_leave();
         if (bytes <= 0) {
             if (bytes < 0 && errno == EINTR) continue;

@@ -97,20 +97,51 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
  * @param userp  pointer to response_headers_t accumulator.
  * @return number of bytes consumed; 0 aborts the transfer (header cap hit).
  */
+/* Strictly match HTTP status-line syntax (RFC 9112/9113/9114) so a crafted
+ * header beginning with "HTTP/" cannot reset collected headers (#2166). */
+static bool hc_parse_status_line(const char *line, size_t len, long *status_out) {
+    if (len < 10 || memcmp(line, "HTTP/", 5) != 0) return false;
+    size_t pos = 5;
+    if (line[pos] == '1') {
+        if (pos + 2 >= len || line[pos + 1] != '.' || !isdigit((unsigned char)line[pos + 2]))
+            return false;
+        pos += 3;
+    } else if (line[pos] == '2' || line[pos] == '3') {
+        pos += 1;
+        if (pos + 1 < len && line[pos] == '.') {
+            if (!isdigit((unsigned char)line[pos + 1])) return false;
+            pos += 2;
+        }
+    } else {
+        return false;
+    }
+    if (pos >= len || line[pos] != ' ') return false;
+    pos++;
+    if (pos + 3 > len || !isdigit((unsigned char)line[pos]) ||
+        !isdigit((unsigned char)line[pos + 1]) || !isdigit((unsigned char)line[pos + 2]))
+        return false;
+    long code = (long)(line[pos] - '0') * 100 +
+                (long)(line[pos + 1] - '0') * 10 +
+                (long)(line[pos + 2] - '0');
+    pos += 3;
+    if (code < 100 || code > 599) return false;
+    if (pos < len && line[pos] != ' ' && line[pos] != '\r' && line[pos] != '\n')
+        return false;
+    if (status_out) *status_out = code;
+    return true;
+}
+
 static size_t header_callback(char *ptr, size_t size, size_t nmemb, void *userp) {
     if (size && nmemb > SIZE_MAX / size) return 0;
     size_t total = size * nmemb;
     response_headers_t *rh = (response_headers_t *)userp;
 
+    /* Reject embedded NUL bytes before status-line or header parsing. */
+    if (memchr(ptr, '\0', total) != NULL) return 0;
+
     /* libcurl sends headers as "Name: value\r\n" or "HTTP/1.1 200 OK\r\n" */
-    if (total > 5 && strncasecmp(ptr, "HTTP/", 5) == 0) {
-        /* Status line: parse the three-digit status code within this buffer. */
-        size_t pos = 0;
-        while (pos < total && !isspace((unsigned char)ptr[pos])) pos++;
-        while (pos < total && isspace((unsigned char)ptr[pos])) pos++;
-        long status_code = 0;
-        for (int i = 0; i < 3 && pos < total && isdigit((unsigned char)ptr[pos]); i++, pos++)
-            status_code = status_code * 10 + (ptr[pos] - '0');
+    long status_code = 0;
+    if (hc_parse_status_line(ptr, total, &status_code)) {
         rh->status_code = status_code;
         /* Each status line starts a new response: a followed redirect hop
          * or a 1xx interim reply. Keep only the final response's headers,
@@ -125,8 +156,6 @@ static size_t header_callback(char *ptr, size_t size, size_t nmemb, void *userp)
     if (rh->header_count >= 200) return 0;
 
     /* Find colon separator */
-    if (memchr(ptr, '\0', total) != NULL) return 0;
-
     char *colon = memchr(ptr, ':', total);
     if (!colon) return total;
 
@@ -826,8 +855,13 @@ static bool hc_header_is_sensitive(const char *name) {
     }
     return hc_strcasestr_ascii(name, "auth") || hc_strcasestr_ascii(name, "token") ||
            hc_strcasestr_ascii(name, "secret") || hc_strcasestr_ascii(name, "api-key") ||
-           hc_strcasestr_ascii(name, "apikey") || hc_strcasestr_ascii(name, "credential") ||
-           hc_strcasestr_ascii(name, "cookie");
+           hc_strcasestr_ascii(name, "api_key") || hc_strcasestr_ascii(name, "apikey") ||
+           hc_strcasestr_ascii(name, "access-key") || hc_strcasestr_ascii(name, "access_key") ||
+           hc_strcasestr_ascii(name, "accesskey") || hc_strcasestr_ascii(name, "credential") ||
+           hc_strcasestr_ascii(name, "cookie") || hc_strcasestr_ascii(name, "session") ||
+           hc_strcasestr_ascii(name, "password") || hc_strcasestr_ascii(name, "jwt") ||
+           hc_strcasestr_ascii(name, "signature") || hc_strcasestr_ascii(name, "x-key") ||
+           hc_strcasestr_ascii(name, "x_key");
 }
 
 typedef struct {
