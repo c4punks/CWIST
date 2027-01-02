@@ -2,8 +2,8 @@
   "targets": [
     {
       "target_name": "cwist",
-      "sources": ["src/addon.c", "src/cookie.c", "src/jwt.c", "src/schema.c",
-                  "src/template.c"],
+      "sources": ["src/addon.c", "src/cookie.c", "src/health.c", "src/jwt.c",
+                  "src/schema.c", "src/template.c"],
       "defines": ["NAPI_VERSION=8"],
       "libraries": ["<!@(sh tools/cwist-flags.sh libs)"],
       "conditions": [

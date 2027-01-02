@@ -871,6 +871,32 @@ static napi_value use_http2(napi_env env, napi_callback_info info) {
     return NULL;
 }
 
+/* enableHealth(app): adds GET /healthz, /live and /ready. */
+static napi_value enable_health(napi_env env, napi_callback_info info) {
+    napi_value argv[1];
+    if (!get_args(env, info, 1, argv)) return NULL;
+    js_app *app = get_external(env, argv[0]);
+    if (!app) return NULL;
+    if (app->serving) return throw_error(env, "routes cannot be added while the server runs");
+    cwist_app_enable_healthz(app->app);
+    return NULL;
+}
+
+/* rateLimit(app, requestsPerMinute) */
+static napi_value add_rate_limit(napi_env env, napi_callback_info info) {
+    napi_value argv[2];
+    int32_t limit = 0;
+    if (!get_args(env, info, 2, argv)) return NULL;
+    js_app *app = get_external(env, argv[0]);
+    if (!app) return NULL;
+    if (app->serving) return throw_error(env, "a limit cannot be added while the server runs");
+    NAPI_OK(env, napi_get_value_int32(env, argv[1], &limit));
+    cwist_middleware_func limiter = cwist_mw_rate_limit_ip(limit);
+    if (!limiter) return throw_error(env, "CWIST allows 8 rate limits in a process");
+    cwist_app_use(app->app, limiter);
+    return NULL;
+}
+
 /* listen(app, port, signals, drainTimeout, callback): callback(event, ...)
  * gets "listening" with the port, "request" for each request, and "close" with
  * the result, last. With signals, SIGTERM and SIGINT stop the server. A negative
@@ -994,13 +1020,16 @@ static napi_value init(napi_env env, napi_value exports) {
         {"useHttps", NULL, use_https, NULL, NULL, NULL, napi_enumerable, NULL},
         {"reloadTls", NULL, reload_tls, NULL, NULL, NULL, napi_enumerable, NULL},
         {"useHttp2", NULL, use_http2, NULL, NULL, NULL, napi_enumerable, NULL},
+        {"enableHealth", NULL, enable_health, NULL, NULL, NULL, napi_enumerable, NULL},
+        {"rateLimit", NULL, add_rate_limit, NULL, NULL, NULL, napi_enumerable, NULL},
         {"listen", NULL, start_listening, NULL, NULL, NULL, napi_enumerable, NULL},
         {"shutdown", NULL, request_shutdown, NULL, NULL, NULL, napi_enumerable, NULL},
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},
     };
     if (!define_functions(env, exports, functions, sizeof(functions) / sizeof(functions[0])) ||
-        !register_cookie(env, exports) || !register_jwt(env, exports) ||
-        !register_schema(env, exports) || !register_template(env, exports)) {
+        !register_cookie(env, exports) || !register_health(env, exports) ||
+        !register_jwt(env, exports) || !register_schema(env, exports) ||
+        !register_template(env, exports)) {
         return throw_error(env, "cwist: cannot define the functions of the addon");
     }
     return exports;
