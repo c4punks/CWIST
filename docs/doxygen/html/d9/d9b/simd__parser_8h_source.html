@@ -383,10 +383,10 @@ $(document).ready(function(){initNavTree('d9/d9b/simd__parser_8h_source.html','.
 <div class="line"><a id="l00287" name="l00287"></a><span class="lineno">  287</span>        vuint8m1_t v1 = __riscv_vle8_v_u8m1((<span class="keyword">const</span> uint8_t *)(buf + i + 1), vl);</div>
 <div class="line"><a id="l00288" name="l00288"></a><span class="lineno">  288</span>        vuint8m1_t v2 = __riscv_vle8_v_u8m1((<span class="keyword">const</span> uint8_t *)(buf + i + 2), vl);</div>
 <div class="line"><a id="l00289" name="l00289"></a><span class="lineno">  289</span>        vuint8m1_t v3 = __riscv_vle8_v_u8m1((<span class="keyword">const</span> uint8_t *)(buf + i + 3), vl);</div>
-<div class="line"><a id="l00290" name="l00290"></a><span class="lineno">  290</span>        vbool8_t m = __riscv_vmand_mm(__riscv_vmseq_vx_u8m1_b8(v0, (uint8_t)<span class="charliteral">&#39;\r&#39;</span>, vl),</div>
+<div class="line"><a id="l00290" name="l00290"></a><span class="lineno">  290</span>        vbool8_t m = __riscv_vmand_mm_b8(__riscv_vmseq_vx_u8m1_b8(v0, (uint8_t)<span class="charliteral">&#39;\r&#39;</span>, vl),</div>
 <div class="line"><a id="l00291" name="l00291"></a><span class="lineno">  291</span>                                      __riscv_vmseq_vx_u8m1_b8(v1, (uint8_t)<span class="charliteral">&#39;\n&#39;</span>, vl), vl);</div>
-<div class="line"><a id="l00292" name="l00292"></a><span class="lineno">  292</span>        m = __riscv_vmand_mm(m, __riscv_vmseq_vx_u8m1_b8(v2, (uint8_t)<span class="charliteral">&#39;\r&#39;</span>, vl), vl);</div>
-<div class="line"><a id="l00293" name="l00293"></a><span class="lineno">  293</span>        m = __riscv_vmand_mm(m, __riscv_vmseq_vx_u8m1_b8(v3, (uint8_t)<span class="charliteral">&#39;\n&#39;</span>, vl), vl);</div>
+<div class="line"><a id="l00292" name="l00292"></a><span class="lineno">  292</span>        m = __riscv_vmand_mm_b8(m, __riscv_vmseq_vx_u8m1_b8(v2, (uint8_t)<span class="charliteral">&#39;\r&#39;</span>, vl), vl);</div>
+<div class="line"><a id="l00293" name="l00293"></a><span class="lineno">  293</span>        m = __riscv_vmand_mm_b8(m, __riscv_vmseq_vx_u8m1_b8(v3, (uint8_t)<span class="charliteral">&#39;\n&#39;</span>, vl), vl);</div>
 <div class="line"><a id="l00294" name="l00294"></a><span class="lineno">  294</span>        <span class="keywordtype">long</span> first = __riscv_vfirst_m_b8(m, vl);</div>
 <div class="line"><a id="l00295" name="l00295"></a><span class="lineno">  295</span>        <span class="keywordflow">if</span> (first &gt;= 0) {</div>
 <div class="line"><a id="l00296" name="l00296"></a><span class="lineno">  296</span>            <span class="keywordflow">return</span> buf + i + first;</div>

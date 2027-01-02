@@ -1,5 +1,6 @@
 var graphql__ws_8c =
 [
+    [ "CWIST_GQL_WS_MAX_ID_LEN", "d7/d38/graphql__ws_8c.html#a1ad52f8de774c53ed93f58784f8d3c34", null ],
     [ "GQL_WS_CLOSE_BAD_REQUEST", "d7/d38/graphql__ws_8c.html#aa6b53348a4b6708e0dd9eb1497b77efc", null ],
     [ "GQL_WS_CLOSE_DUPLICATE_ID", "d7/d38/graphql__ws_8c.html#a80d271e1cc72d94d8f5b7b22a4588236", null ],
     [ "GQL_WS_CLOSE_INIT_TIMEOUT", "d7/d38/graphql__ws_8c.html#a5f9228eb38f6c46b370a3247f30edfd6", null ],
@@ -7,6 +8,9 @@ var graphql__ws_8c =
     [ "GQL_WS_CLOSE_UNAUTHORIZED", "d7/d38/graphql__ws_8c.html#aae247960761be8d65aba2f46192b962c", null ],
     [ "GQL_WS_INIT_TIMEOUT_MS", "d7/d38/graphql__ws_8c.html#a9be7c474450f464e2160e8e57c3a24d5", null ],
     [ "GQL_WS_MAX_PENDING_BYTES", "d7/d38/graphql__ws_8c.html#a5f60416001094d518bee80c3bdc881ff", null ],
+    [ "GQL_WS_PING_MAX_BYTES", "d7/d38/graphql__ws_8c.html#a51b14c5dec9f8f46d05e5fce09a0a530", null ],
+    [ "GQL_WS_PING_MAX_DEPTH", "d7/d38/graphql__ws_8c.html#ab0fe0778827e74d5263d246e5334aa06", null ],
+    [ "GQL_WS_PING_MAX_NODES", "d7/d38/graphql__ws_8c.html#a89b114b07be51c18875e75cfed5a100f", null ],
     [ "gql_sub_field_t", "d7/d38/graphql__ws_8c.html#ae61cec4a4a34dd3ce926157889fc056a", null ],
     [ "gql_ws_conn_t", "d7/d38/graphql__ws_8c.html#aef2c4a462e1681ff0e82f5ce20131036", null ],
     [ "gql_ws_flush_t", "d7/d38/graphql__ws_8c.html#aa30aba1917dea0d94356c11bb82792da", null ],
@@ -17,6 +21,7 @@ var graphql__ws_8c =
     [ "cwist_graphql_event_source_create", "d7/d38/graphql__ws_8c.html#add137bbd8e154c3c007cfb8d2cbca0d5", null ],
     [ "cwist_graphql_event_source_destroy", "d7/d38/graphql__ws_8c.html#a1d170e2b98b9bb2a22d7789eb0cfce5b", null ],
     [ "cwist_graphql_internal_apply_selection", "d7/d38/graphql__ws_8c.html#a2967cf5d0b8a355d4e14a7e64206a0d6", null ],
+    [ "cwist_graphql_internal_has_duplicate_keys", "d7/d38/graphql__ws_8c.html#a964bbf24e70cc87bdb94051accaa802b", null ],
     [ "cwist_graphql_internal_parse_subscription", "d7/d38/graphql__ws_8c.html#ae31b8c33e08f57bcf919e5b1d88bc7cd", null ],
     [ "cwist_graphql_publish", "d7/d38/graphql__ws_8c.html#aaeb854b70b085b4aa06250726ed6fb7a", null ],
     [ "cwist_graphql_ws_add_subscription", "d7/d38/graphql__ws_8c.html#a7170a006e65284f9115c6e32e8280fc6", null ],

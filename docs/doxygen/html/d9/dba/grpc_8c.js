@@ -1,6 +1,8 @@
 var grpc_8c =
 [
     [ "_POSIX_C_SOURCE", "d9/dba/grpc_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
+    [ "GRPC_LIVE_STREAM_STACK_SIZE", "d9/dba/grpc_8c.html#a3b937d7e1942e5b312a523cee650f7ea", null ],
+    [ "GRPC_MAX_LIVE_STREAMS_DEFAULT", "d9/dba/grpc_8c.html#a7de207d8ce2a2d5af448b5d1ab6ca3ac", null ],
     [ "GRPC_SESSION_QUEUE_BYTES_DEFAULT", "d9/dba/grpc_8c.html#abf534feea7cbfb1b487db48ee1b73ec4", null ],
     [ "GRPC_SESSION_QUEUE_MAX_MSGS", "d9/dba/grpc_8c.html#a90e5ae116f05d189d2235040947d498e", null ],
     [ "cwist_grpc_h2_conn_ctx", "d9/dba/grpc_8c.html#a8f4ad33e1ecc8ed43795a10e818fa394", null ],

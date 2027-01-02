@@ -350,7 +350,7 @@ Functions</h2></td></tr>
 <p>Initialize the job queue. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">capacity</td><td>Maximum concurrent jobs/events. </td></tr>
+    <tr><td class="paramname">capacity</td><td>Maximum queued pending jobs (0 = unbounded). </td></tr>
   </table>
   </dd>
 </dl>
@@ -358,7 +358,7 @@ Functions</h2></td></tr>
 <p>Initialize the job queue.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">capacity</td><td>Capacity hint accepted for interface parity and currently unused. </td></tr>
+    <tr><td class="paramname">capacity</td><td>Maximum jobs allowed. [ 0=unbounded ] </td></tr>
   </table>
   </dd>
 </dl>
@@ -366,23 +366,23 @@ Functions</h2></td></tr>
 <p>Initialize the job queue.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">capacity</td><td>Requested capacity hint. Currently unused by the select fallback. </td></tr>
+    <tr><td class="paramname">capacity</td><td>Maximum jobs allowed. [ 0 = unbounded ] </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Queue handle, or NULL when allocation or synchronization setup fails.</dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Queue handle, or NULL when initialization or allocation or synchronization setup fails.</dd></dl>
 <p>Initialize the job queue.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">capacity</td><td>Capacity hint accepted for interface parity and currently unused. </td></tr>
+    <tr><td class="paramname">capacity</td><td>Maximum queued pending jobs (0 = unbounded). </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Queue handle, or NULL when kqueue setup fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00230">230</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00231">231</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00544">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00795">cwist_gc_scope_disown()</a>, and <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00022">KQ_WAKE_IDENT</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00544">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00795">cwist_gc_scope_disown()</a>, and <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00023">KQ_WAKE_IDENT</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/dcb/http__client__file_8c_source.html#l00307">cwist_http_client_file_request()</a>, and <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00303">cwist_scheduler_create()</a>.</p>
 
@@ -427,9 +427,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00355">355</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00377">377</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00022">KQ_WAKE_IDENT</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00023">KQ_WAKE_IDENT</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/dcb/http__client__file_8c_source.html#l00307">cwist_http_client_file_request()</a>, <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00303">cwist_scheduler_create()</a>, and <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00376">cwist_scheduler_destroy()</a>.</p>
 
@@ -473,9 +473,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00303">303</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00325">325</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00544">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00805">cwist_gc_scope_flush()</a>, and <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00022">KQ_WAKE_IDENT</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00544">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00805">cwist_gc_scope_flush()</a>, and <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00023">KQ_WAKE_IDENT</a>.</p>
 
 </div>
 </div>
@@ -519,9 +519,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00343">343</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00365">365</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00022">KQ_WAKE_IDENT</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00023">KQ_WAKE_IDENT</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/dcb/http__client__file_8c_source.html#l00307">cwist_http_client_file_request()</a>, and <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00376">cwist_scheduler_destroy()</a>.</p>
 
@@ -568,7 +568,7 @@ Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>true on success, false on failure (queue full/error).</dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>true on success, false when the queue is full, stopping, or on error.</dd></dl>
 <p>Submit a job to be executed asynchronously.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
@@ -578,7 +578,7 @@ Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>true on success, or false when the queue is stopping or OOM.</dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>true on success, or false when the queue is full, stopping, or OOM.</dd></dl>
 <p>Submit a job to be executed asynchronously.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
@@ -588,7 +588,7 @@ Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>true on success, or false when the queue is shutting down or OOM.</dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>true on success, or false when the queue is full, shutting down, or OOM.</dd></dl>
 <p>Submit a job to be executed asynchronously.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
@@ -598,9 +598,9 @@ Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>true on success, false when the queue is stopping, OOM, or event registration fails. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>true on success, false when the queue is full, stopping, OOM, or event registration fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00280">280</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00302">302</a> of file <a class="el" href="../../d1/de4/io__queue_8c_source.html">io_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00544">cwist_full_gc_enabled()</a>, and <a class="el" href="../../d8/d16/gc_8c_source.html#l00795">cwist_gc_scope_disown()</a>.</p>
 

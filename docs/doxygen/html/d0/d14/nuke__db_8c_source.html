@@ -702,33 +702,36 @@ $(document).ready(function(){initNavTree('d0/d14/nuke__db_8c_source.html','../..
 <div class="line"><a id="l00655" name="l00655"></a><span class="lineno">  655</span>        sqlite3_free(data);</div>
 <div class="line"><a id="l00656" name="l00656"></a><span class="lineno">  656</span>        <span class="keywordflow">return</span> -1;</div>
 <div class="line"><a id="l00657" name="l00657"></a><span class="lineno">  657</span>    }</div>
-<div class="line"><a id="l00658" name="l00658"></a><span class="lineno">  658</span>    <span class="comment">/* An image serialized from a WAL-mode database (what cwist_nuke_serialize()</span></div>
-<div class="line"><a id="l00659" name="l00659"></a><span class="lineno">  659</span><span class="comment">     * returns) has file format versions 2 in header bytes 18 and 19. An</span></div>
-<div class="line"><a id="l00660" name="l00660"></a><span class="lineno">  660</span><span class="comment">     * in-memory database cannot use WAL, so reading such an image fails with</span></div>
-<div class="line"><a id="l00661" name="l00661"></a><span class="lineno">  661</span><span class="comment">     * SQLITE_CANTOPEN. The image holds only checkpointed pages; mark it as a</span></div>
-<div class="line"><a id="l00662" name="l00662"></a><span class="lineno">  662</span><span class="comment">     * rollback-journal image. */</span></div>
-<div class="line"><a id="l00663" name="l00663"></a><span class="lineno">  663</span>    <span class="keywordflow">if</span> (data_len &gt;= 20 &amp;&amp; data[18] == 2 &amp;&amp; data[19] == 2) {</div>
-<div class="line"><a id="l00664" name="l00664"></a><span class="lineno">  664</span>        data[18] = 1;</div>
-<div class="line"><a id="l00665" name="l00665"></a><span class="lineno">  665</span>        data[19] = 1;</div>
-<div class="line"><a id="l00666" name="l00666"></a><span class="lineno">  666</span>    }</div>
-<div class="line"><a id="l00667" name="l00667"></a><span class="lineno">  667</span>    <span class="keywordtype">int</span> rc = sqlite3_deserialize(scratch, <span class="stringliteral">&quot;main&quot;</span>, data, data_len, data_len,</div>
-<div class="line"><a id="l00668" name="l00668"></a><span class="lineno">  668</span>                                 SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_RESIZEABLE);</div>
-<div class="line"><a id="l00669" name="l00669"></a><span class="lineno">  669</span>    <span class="keywordflow">if</span> (rc != SQLITE_OK) {</div>
-<div class="line"><a id="l00670" name="l00670"></a><span class="lineno">  670</span>        sqlite3_close_v2(scratch);</div>
-<div class="line"><a id="l00671" name="l00671"></a><span class="lineno">  671</span>        <span class="keywordflow">return</span> -1;</div>
-<div class="line"><a id="l00672" name="l00672"></a><span class="lineno">  672</span>    }</div>
-<div class="line"><a id="l00673" name="l00673"></a><span class="lineno">  673</span> </div>
-<div class="line"><a id="l00674" name="l00674"></a><span class="lineno">  674</span>    pthread_mutex_lock(&amp;g_nuke_lock);</div>
-<div class="line"><a id="l00675" name="l00675"></a><span class="lineno">  675</span>    <span class="keywordtype">int</span> result = -1;</div>
-<div class="line"><a id="l00676" name="l00676"></a><span class="lineno">  676</span>    <span class="keywordflow">if</span> (g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a03778cda85bcd0b4cbeeee31c179b39c">disk_db</a> &amp;&amp; nuke_backup(g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a03778cda85bcd0b4cbeeee31c179b39c">disk_db</a>, scratch) == 0) {</div>
-<div class="line"><a id="l00677" name="l00677"></a><span class="lineno">  677</span>        result = 0;</div>
-<div class="line"><a id="l00678" name="l00678"></a><span class="lineno">  678</span>        <span class="keywordflow">if</span> (g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#ab729b9bd62d36dd083da0e7ea4abd839">mem_db</a> &amp;&amp; !g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a3c0ee79b7c5fd1685d44b9eacb23be09">is_disk_mode</a> &amp;&amp; nuke_backup(g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#ab729b9bd62d36dd083da0e7ea4abd839">mem_db</a>, g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a03778cda85bcd0b4cbeeee31c179b39c">disk_db</a>) != 0)</div>
-<div class="line"><a id="l00679" name="l00679"></a><span class="lineno">  679</span>            result = -1;</div>
-<div class="line"><a id="l00680" name="l00680"></a><span class="lineno">  680</span>    }</div>
-<div class="line"><a id="l00681" name="l00681"></a><span class="lineno">  681</span>    pthread_mutex_unlock(&amp;g_nuke_lock);</div>
-<div class="line"><a id="l00682" name="l00682"></a><span class="lineno">  682</span>    sqlite3_close_v2(scratch);</div>
-<div class="line"><a id="l00683" name="l00683"></a><span class="lineno">  683</span>    <span class="keywordflow">return</span> result;</div>
-<div class="line"><a id="l00684" name="l00684"></a><span class="lineno">  684</span>}</div>
+<div class="line"><a id="l00658" name="l00658"></a><span class="lineno">  658</span>    <span class="comment">/* Harden the scratch handle before exposing it to an untrusted image. */</span></div>
+<div class="line"><a id="l00659" name="l00659"></a><span class="lineno">  659</span>    sqlite3_db_config(scratch, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);</div>
+<div class="line"><a id="l00660" name="l00660"></a><span class="lineno">  660</span>    sqlite3_db_config(scratch, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);</div>
+<div class="line"><a id="l00661" name="l00661"></a><span class="lineno">  661</span>    <span class="comment">/* An image serialized from a WAL-mode database (what cwist_nuke_serialize()</span></div>
+<div class="line"><a id="l00662" name="l00662"></a><span class="lineno">  662</span><span class="comment">     * returns) has file format versions 2 in header bytes 18 and 19. An</span></div>
+<div class="line"><a id="l00663" name="l00663"></a><span class="lineno">  663</span><span class="comment">     * in-memory database cannot use WAL, so reading such an image fails with</span></div>
+<div class="line"><a id="l00664" name="l00664"></a><span class="lineno">  664</span><span class="comment">     * SQLITE_CANTOPEN. The image holds only checkpointed pages; mark it as a</span></div>
+<div class="line"><a id="l00665" name="l00665"></a><span class="lineno">  665</span><span class="comment">     * rollback-journal image. */</span></div>
+<div class="line"><a id="l00666" name="l00666"></a><span class="lineno">  666</span>    <span class="keywordflow">if</span> (data_len &gt;= 20 &amp;&amp; data[18] == 2 &amp;&amp; data[19] == 2) {</div>
+<div class="line"><a id="l00667" name="l00667"></a><span class="lineno">  667</span>        data[18] = 1;</div>
+<div class="line"><a id="l00668" name="l00668"></a><span class="lineno">  668</span>        data[19] = 1;</div>
+<div class="line"><a id="l00669" name="l00669"></a><span class="lineno">  669</span>    }</div>
+<div class="line"><a id="l00670" name="l00670"></a><span class="lineno">  670</span>    <span class="keywordtype">int</span> rc = sqlite3_deserialize(scratch, <span class="stringliteral">&quot;main&quot;</span>, data, data_len, data_len,</div>
+<div class="line"><a id="l00671" name="l00671"></a><span class="lineno">  671</span>                                 SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_RESIZEABLE);</div>
+<div class="line"><a id="l00672" name="l00672"></a><span class="lineno">  672</span>    <span class="keywordflow">if</span> (rc != SQLITE_OK || !nuke_integrity_ok(scratch)) {</div>
+<div class="line"><a id="l00673" name="l00673"></a><span class="lineno">  673</span>        sqlite3_close_v2(scratch);</div>
+<div class="line"><a id="l00674" name="l00674"></a><span class="lineno">  674</span>        <span class="keywordflow">return</span> -1;</div>
+<div class="line"><a id="l00675" name="l00675"></a><span class="lineno">  675</span>    }</div>
+<div class="line"><a id="l00676" name="l00676"></a><span class="lineno">  676</span> </div>
+<div class="line"><a id="l00677" name="l00677"></a><span class="lineno">  677</span>    pthread_mutex_lock(&amp;g_nuke_lock);</div>
+<div class="line"><a id="l00678" name="l00678"></a><span class="lineno">  678</span>    <span class="keywordtype">int</span> result = -1;</div>
+<div class="line"><a id="l00679" name="l00679"></a><span class="lineno">  679</span>    <span class="keywordflow">if</span> (g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a03778cda85bcd0b4cbeeee31c179b39c">disk_db</a> &amp;&amp; nuke_backup(g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a03778cda85bcd0b4cbeeee31c179b39c">disk_db</a>, scratch) == 0) {</div>
+<div class="line"><a id="l00680" name="l00680"></a><span class="lineno">  680</span>        result = 0;</div>
+<div class="line"><a id="l00681" name="l00681"></a><span class="lineno">  681</span>        <span class="keywordflow">if</span> (g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#ab729b9bd62d36dd083da0e7ea4abd839">mem_db</a> &amp;&amp; !g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a3c0ee79b7c5fd1685d44b9eacb23be09">is_disk_mode</a> &amp;&amp; nuke_backup(g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#ab729b9bd62d36dd083da0e7ea4abd839">mem_db</a>, g_nuke.<a class="code hl_variable" href="../../d4/d32/structcwist__nuke__db__t.html#a03778cda85bcd0b4cbeeee31c179b39c">disk_db</a>) != 0)</div>
+<div class="line"><a id="l00682" name="l00682"></a><span class="lineno">  682</span>            result = -1;</div>
+<div class="line"><a id="l00683" name="l00683"></a><span class="lineno">  683</span>    }</div>
+<div class="line"><a id="l00684" name="l00684"></a><span class="lineno">  684</span>    pthread_mutex_unlock(&amp;g_nuke_lock);</div>
+<div class="line"><a id="l00685" name="l00685"></a><span class="lineno">  685</span>    sqlite3_close_v2(scratch);</div>
+<div class="line"><a id="l00686" name="l00686"></a><span class="lineno">  686</span>    <span class="keywordflow">return</span> result;</div>
+<div class="line"><a id="l00687" name="l00687"></a><span class="lineno">  687</span>}</div>
 </div>
 <div class="ttc" id="aalloc_8h_html"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html">alloc.h</a></div><div class="ttdoc">Memory allocation wrappers backed by libttak.</div></div>
 <div class="ttc" id="aalloc_8h_html_a220abeebe2823e72511d1690fc561306"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a></div><div class="ttdeci">void cwist_free(void *ptr)</div><div class="ttdoc">Free memory obtained via cwist_alloc/cwist_strdup/etc.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00052">alloc.c:52</a></div></div>
@@ -736,7 +739,7 @@ $(document).ready(function(){initNavTree('d0/d14/nuke__db_8c_source.html','../..
 <div class="ttc" id="acore_2macros_8h_html"><div class="ttname"><a href="../../da/dec/core_2macros_8h.html">macros.h</a></div><div class="ttdoc">Convenience size-conversion and utility macros shared across CWIST.</div></div>
 <div class="ttc" id="acore_2macros_8h_html_a244569c77892a46876dbec6200c13813"><div class="ttname"><a href="../../da/dec/core_2macros_8h.html#a244569c77892a46876dbec6200c13813">CWIST_UNUSED</a></div><div class="ttdeci">#define CWIST_UNUSED(x)</div><div class="ttdoc">Mark an intentionally unused variable to silence compiler warnings.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dec/core_2macros_8h_source.html#l00023">macros.h:23</a></div></div>
 <div class="ttc" id="acore_2macros_8h_html_aef36010bc28946b5b8dd50b79cae8da5"><div class="ttname"><a href="../../da/dec/core_2macros_8h.html#aef36010bc28946b5b8dd50b79cae8da5">CWIST_MIB</a></div><div class="ttdeci">#define CWIST_MIB(x)</div><div class="ttdoc">Convert binary mebibytes to bytes.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dec/core_2macros_8h_source.html#l00016">macros.h:16</a></div></div>
-<div class="ttc" id="ahttp2_8c_html_a0a1433271fddfed84bc959ae6c202e5a"><div class="ttname"><a href="../../d2/db0/http2_8c.html#a0a1433271fddfed84bc959ae6c202e5a">cond</a></div><div class="ttdeci">pthread_cond_t cond</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00853">http2.c:853</a></div></div>
+<div class="ttc" id="ahttp2_8c_html_a0a1433271fddfed84bc959ae6c202e5a"><div class="ttname"><a href="../../d2/db0/http2_8c.html#a0a1433271fddfed84bc959ae6c202e5a">cond</a></div><div class="ttdeci">pthread_cond_t cond</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00856">http2.c:856</a></div></div>
 <div class="ttc" id="anuke__db_8c_html_a0d51fe7c2f1edae3b320ba9fd8601602"><div class="ttname"><a href="../../d0/d14/nuke__db_8c.html#a0d51fe7c2f1edae3b320ba9fd8601602">cwist_nuke_deserialize</a></div><div class="ttdeci">int cwist_nuke_deserialize(unsigned char *data, sqlite3_int64 data_len)</div><div class="ttdoc">Replace the NUKE database contents with a serialized image.</div><div class="ttdef"><b>Definition</b> <a href="../../d0/d14/nuke__db_8c_source.html#l00646">nuke_db.c:646</a></div></div>
 <div class="ttc" id="anuke__db_8c_html_a81bc1cdef22667aa031f8e070a8e013c"><div class="ttname"><a href="../../d0/d14/nuke__db_8c.html#a81bc1cdef22667aa031f8e070a8e013c">cwist_nuke_get_db</a></div><div class="ttdeci">sqlite3 * cwist_nuke_get_db(void)</div><div class="ttdoc">Return the stable disk-backed SQLite handle for application operations.</div><div class="ttdef"><b>Definition</b> <a href="../../d0/d14/nuke__db_8c_source.html#l00592">nuke_db.c:592</a></div></div>
 <div class="ttc" id="anuke__db_8c_html_a82add313e1aabb27f1cc9c64579debb4"><div class="ttname"><a href="../../d0/d14/nuke__db_8c.html#a82add313e1aabb27f1cc9c64579debb4">cwist_nuke_close</a></div><div class="ttdeci">void cwist_nuke_close(void)</div><div class="ttdoc">Stop the sync thread, flush state, and tear down the global NUKE context.</div><div class="ttdef"><b>Definition</b> <a href="../../d0/d14/nuke__db_8c_source.html#l00362">nuke_db.c:362</a></div></div>

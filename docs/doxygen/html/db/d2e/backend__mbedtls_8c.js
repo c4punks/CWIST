@@ -76,7 +76,7 @@ var backend__mbedtls_8c =
     [ "cwist_mtls_SSL_shutdown", "db/d2e/backend__mbedtls_8c.html#ab8d518ba32241e03169a88069e04fae4", null ],
     [ "cwist_mtls_SSL_version", "db/d2e/backend__mbedtls_8c.html#a91c16e226fc43c741b7322597c5c07c6", null ],
     [ "cwist_mtls_SSL_write", "db/d2e/backend__mbedtls_8c.html#a5b816adf4f05fee73dd90b2d24e8c494", null ],
-    [ "cwist_mtls_ticket_rotate_key", "db/d2e/backend__mbedtls_8c.html#aeb5c98e0cc5b455b2ec0ed47965cf2ca", null ],
+    [ "cwist_mtls_ticket_rotate_key", "db/d2e/backend__mbedtls_8c.html#a46157e24c0c07f0eb89236fcbb0a2e6a", null ],
     [ "cwist_mtls_TLS_client_method", "db/d2e/backend__mbedtls_8c.html#a0276f75e841c7eafbb1dc85167291e64", null ],
     [ "cwist_mtls_TLS_server_method", "db/d2e/backend__mbedtls_8c.html#a70dee28c559d99a3dc353c3c9fb8207c", null ]
 ];

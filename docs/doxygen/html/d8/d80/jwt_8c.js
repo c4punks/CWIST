@@ -1,5 +1,7 @@
 var jwt_8c =
 [
+    [ "CWIST_JWT_MAX_JSON_DEPTH", "d8/d80/jwt_8c.html#a7ee69e4ff285226fd5e723f43153cea7", null ],
+    [ "CWIST_JWT_MAX_TOKEN_SIZE", "d8/d80/jwt_8c.html#a0b9e78e1c9c41ddb93953aa7c7fbc936", null ],
     [ "jwt_alg_t", "d8/d80/jwt_8c.html#a889db178d8714ab67bc994f1d8faad33", [
       [ "JWT_ALG_HS256", "d8/d80/jwt_8c.html#a889db178d8714ab67bc994f1d8faad33aaa9217f4c8f5266d5401402f0ec98604", null ],
       [ "JWT_ALG_ES256", "d8/d80/jwt_8c.html#a889db178d8714ab67bc994f1d8faad33a84f9bf1cb93f6ae622a9de57d9c67472", null ],
