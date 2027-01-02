@@ -5,6 +5,7 @@ const path = require('node:path');
 const { isMainThread } = require('node:worker_threads');
 
 const { formatCookie, parseCookies } = require('./lib/cookie');
+const jwt = require('./lib/jwt');
 const native = require('./lib/native');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
@@ -466,4 +467,4 @@ function createApp() {
   return new App();
 }
 
-module.exports = { App, Request, Response, createApp };
+module.exports = { App, Request, Response, createApp, jwt };

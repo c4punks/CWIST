@@ -87,6 +87,22 @@ app.reloadTls('/etc/ssl/site/fullchain.pem', '/etc/ssl/site/key.pem');
   response that is being written. A client that does not read holds one of them
   until CWIST's write timeout.
 
+## JSON Web Tokens
+
+```js
+const { jwt } = require('cwist');
+
+const token = jwt.sign({ sub: user.id }, secret, { expiresIn: 3600 });
+const claims = jwt.verify(token, secret); // null when the token is not valid
+```
+
+- HS256 takes a secret. ES256, RS256 and EdDSA take PEM keys: the private one to
+  sign, the public one to verify.
+- `verify` accepts only the algorithm it is called with, HS256 by default. It also
+  checks `exp` and `nbf`, and `issuer`, `audience` and `subject` when they are given.
+- `sign` needs `expiresIn` or an `exp` claim. `expiresIn: null` makes a token that
+  never expires.
+
 ## Server behaviour
 
 - One server per process: CWIST keeps the listening socket and the shutdown

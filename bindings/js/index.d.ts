@@ -154,3 +154,35 @@ export class App {
 
 /** Creates an App. */
 export function createApp(): App;
+
+export type JwtAlgorithm = 'HS256' | 'ES256' | 'RS256' | 'EdDSA';
+
+/** JSON Web Tokens. The key is the secret for HS256 and a PEM key for the others. */
+export const jwt: {
+  /**
+   * Signs `payload` with a secret or a PEM private key. One of `expiresIn` and
+   * an `exp` claim in the payload is required, so a token cannot lose its
+   * expiry by accident.
+   */
+  sign(payload: object, key: string, options?: {
+    /** "HS256" by default. */
+    algorithm?: JwtAlgorithm;
+    /** Lifetime in seconds. Null makes a token that never expires. */
+    expiresIn?: number | null;
+    /** The `kid` header. ES256 and EdDSA only. */
+    keyId?: string;
+  }): string;
+  /**
+   * Checks the signature, `exp` and `nbf`, and the claims named in the options.
+   * Returns the payload, or null when a check fails.
+   */
+  verify(token: unknown, key: string, options?: {
+    /** "HS256" by default. A token with another algorithm fails. */
+    algorithm?: JwtAlgorithm;
+    /** Seconds of clock difference to accept. Not for RS256. */
+    leeway?: number;
+    issuer?: string;
+    audience?: string;
+    subject?: string;
+  }): Record<string, unknown> | null;
+};
