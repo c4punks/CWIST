@@ -41,6 +41,8 @@ typedef struct {
     size_t data_len;      ///< Bytes of the current part's data seen so far.
 
     bool body_end;
+    size_t part_count;
+    size_t max_parts;
     cwist_multipart_field **next_field;
     cwist_multipart_result *result;
 } mp_parse_ctx;
@@ -287,6 +289,46 @@ static char *mp_decode_rfc5987(const char *ext) {
     return out;
 }
 
+/* Strip ASCII control bytes and path-traversal components from a parsed
+ * filename in place. Preserves valid UTF-8 bytes and bare internal backslashes
+ * (RFC 9110 quoted-string escapes such as "a\\b.txt"). */
+static void mp_sanitize_filename(char *filename) {
+    if (!filename) return;
+    size_t r = 0, w = 0;
+    while (filename[r] != '\0') {
+        unsigned char c = (unsigned char)filename[r++];
+        if (c < 0x20 || c == 0x7F) continue;
+        filename[w++] = (char)c;
+    }
+    filename[w] = '\0';
+
+    char *base = filename;
+    char *slash = strrchr(base, '/');
+    if (slash) base = slash + 1;
+
+    bool win_path = (base[0] == '\\') ||
+                    (isalpha((unsigned char)base[0]) && base[1] == ':' &&
+                     (base[2] == '\\' || base[2] == '\0')) ||
+                    (strstr(base, "..\\") != NULL) ||
+                    (strstr(base, "\\..") != NULL);
+    if (win_path) {
+        char *bslash = strrchr(base, '\\');
+        if (bslash) {
+            base = bslash + 1;
+        } else if (isalpha((unsigned char)base[0]) && base[1] == ':') {
+            base += 2;
+        }
+    }
+
+    if (strcmp(base, ".") == 0 || strcmp(base, "..") == 0) {
+        filename[0] = '\0';
+        return;
+    }
+    if (base != filename) {
+        memmove(filename, base, strlen(base) + 1);
+    }
+}
+
 /** Finalize one complete header pair without accepting truncated values. */
 static int mp_parse_headers(mp_parse_ctx *ctx) {
     ctx->header_field[ctx->header_field_len] = '\0';
@@ -318,6 +360,7 @@ static int mp_parse_headers(mp_parse_ctx *ctx) {
             cwist_free(ctx->filename);
             ctx->filename = decoded_ext;
         }
+        if (ctx->filename) mp_sanitize_filename(ctx->filename);
         ctx->have_disposition = true;
     } else if (strcasecmp(ctx->header_field, "Content-Type") == 0) {
         if (ctx->have_content_type) return 1;
@@ -349,6 +392,8 @@ static int mp_on_headers_complete(multipart_parser *p) {
  */
 static int mp_on_part_data_begin(multipart_parser *p) {
     mp_parse_ctx *ctx = (mp_parse_ctx *)multipart_parser_get_data(p);
+    if (ctx->max_parts > 0 && ctx->part_count >= ctx->max_parts) return 1;
+    ctx->part_count++;
     if (ctx->have_value && mp_parse_headers(ctx) != 0) return 1;
     ctx->header_field_len = 0;
     ctx->header_value_len = 0;
@@ -644,7 +689,7 @@ cwist_multipart_result *cwist_multipart_parse(const char *body, size_t body_len,
      * checks. The bounded scan avoids reading past 71 bytes on input. */
     size_t blen = 0;
     while (blen <= 70 && boundary[blen] != '\0') blen++;
-    if (blen == 0 || blen > 70) return NULL;
+    if (!mp_boundary_is_valid(boundary, blen)) return NULL;
 
     cwist_multipart_result *result =
         (cwist_multipart_result *)cwist_alloc(sizeof(cwist_multipart_result));
@@ -656,6 +701,7 @@ cwist_multipart_result *cwist_multipart_parse(const char *body, size_t body_len,
     ctx.next_field = &result->fields;
     ctx.body = body;
     ctx.body_len = body_len;
+    ctx.max_parts = CWIST_MULTIPART_STREAM_DEFAULT_MAX_PARTS;
 
     multipart_parser_settings settings = {
         .on_header_field = mp_on_header_field,
@@ -994,6 +1040,7 @@ static int mp_stream_parse_header_line(cwist_multipart_stream_t *s, const char *
             cwist_free(s->cur_filename);
             s->cur_filename = decoded_ext;
         }
+        if (s->cur_filename) mp_sanitize_filename(s->cur_filename);
         if (cwist_full_gc_enabled()) {
             if (s->cur_name) cwist_gc_scope_disown(s->cur_name);
             if (s->cur_filename) cwist_gc_scope_disown(s->cur_filename);

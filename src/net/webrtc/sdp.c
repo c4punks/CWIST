@@ -9,11 +9,56 @@
  */
 #include "webrtc_internal.h"
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <stdarg.h>
 #include <openssl/rand.h>
+
+/** @brief Copy one space-delimited m-line token without truncation or CTLs. */
+static int sdp_next_token(const char **pp, char *dst, size_t cap) {
+    const char *p = *pp;
+    if (!p || *p == '\0' || *p == ' ' || cap == 0) return -1;
+    size_t n = 0;
+    while (*p && *p != ' ') {
+        unsigned char c = (unsigned char)*p;
+        if (c <= 0x20 || c >= 0x7f) return -1;
+        if (n + 1 >= cap) return -1;
+        dst[n++] = *p++;
+    }
+    dst[n] = '\0';
+    *pp = p;
+    return 0;
+}
+
+/** @brief Validate an ICE credential against RFC 8839 ice-char plus '_' for
+ *         compatibility with existing internal test offers. */
+static bool sdp_ice_cred_valid(const char *s, size_t min_len, size_t max_len) {
+    if (!s) return false;
+    size_t len = strlen(s);
+    if (len < min_len || len > max_len) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+/** @brief Validate an a=mid value as a non-empty RFC 4566 token. */
+static bool sdp_mid_valid(const char *s) {
+    if (!s || !*s) return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        unsigned char c = *p;
+        bool ok = c == '!' || (c >= '#' && c <= '\'') || c == '*' || c == '+' ||
+                  c == '-' || c == '.' || (c >= '0' && c <= '9') ||
+                  (c >= 'A' && c <= 'Z') || (c >= '^' && c <= '~');
+        if (!ok) return false;
+    }
+    return true;
+}
 
 /** @brief Copy a recognized attribute value without accepting truncation. */
 static int copy_attr_value(const char *line, const char *prefix, char *dst, size_t cap) {
@@ -85,9 +130,12 @@ int cwist_sdp_parse(const char *sdp, size_t len, cwist_sdp_info *info) {
             if (!(required & SDP_T) || info->section_count == CWIST_SDP_MAX_SECTIONS) return -1;
             current = (int)info->section_count++;
             cwist_sdp_section *section = &info->sections[current];
+            const char *mp = line + 2;
             char port_str[16];
-            if (sscanf(line, "m=%15s %15s %31s %31s", section->media, port_str, section->proto,
-                       section->fmt) != 4)
+            if (sdp_next_token(&mp, section->media, sizeof(section->media)) != 0 || *mp++ != ' ' ||
+                sdp_next_token(&mp, port_str, sizeof(port_str)) != 0 || *mp++ != ' ' ||
+                sdp_next_token(&mp, section->proto, sizeof(section->proto)) != 0 || *mp++ != ' ' ||
+                sdp_next_token(&mp, section->fmt, sizeof(section->fmt)) != 0 || *mp != '\0')
                 return -1;
             unsigned long port = 0;
             for (const char *pp = port_str; *pp; pp++) {
@@ -108,11 +156,13 @@ int cwist_sdp_parse(const char *sdp, size_t len, cwist_sdp_info *info) {
                 return -1;
         } else if (strncmp(line, "a=ice-ufrag:", 12) == 0) {
             char *value = current >= 0 ? info->sections[current].ice_ufrag : info->ice_ufrag;
-            if (copy_attr_value(line, "a=ice-ufrag:", value, CWIST_WEBRTC_ICE_CREDENTIAL_CAP) < 0)
+            if (copy_attr_value(line, "a=ice-ufrag:", value, CWIST_WEBRTC_ICE_CREDENTIAL_CAP) < 0 ||
+                !sdp_ice_cred_valid(value, 4, CWIST_WEBRTC_ICE_CREDENTIAL_MAX))
                 return -1;
         } else if (strncmp(line, "a=ice-pwd:", 10) == 0) {
             char *value = current >= 0 ? info->sections[current].ice_pwd : info->ice_pwd;
-            if (copy_attr_value(line, "a=ice-pwd:", value, CWIST_WEBRTC_ICE_CREDENTIAL_CAP) < 0)
+            if (copy_attr_value(line, "a=ice-pwd:", value, CWIST_WEBRTC_ICE_CREDENTIAL_CAP) < 0 ||
+                !sdp_ice_cred_valid(value, 8, CWIST_WEBRTC_ICE_CREDENTIAL_MAX))
                 return -1;
         } else if (strncmp(line, "a=fingerprint:", 14) == 0) {
             const char *value = line + 14;
@@ -122,9 +172,20 @@ int cwist_sdp_parse(const char *sdp, size_t len, cwist_sdp_info *info) {
             if ((size_t)(algorithm_end - value) == 7 && strncasecmp(value, "sha-256", 7) == 0) {
                 value = algorithm_end + 1;
                 while (*value == ' ' || *value == '\t') value++;
+                char candidate[128];
+                if (copy_attr_value(value, "", candidate, sizeof(candidate)) < 0 ||
+                    candidate[0] == '\0')
+                    return -1;
+                for (const unsigned char *fp = (const unsigned char *)candidate; *fp; fp++) {
+                    if (*fp <= 0x20 || *fp >= 0x7f) return -1;
+                }
                 char *fingerprint =
                     current >= 0 ? info->sections[current].fingerprint : info->fingerprint;
-                if (copy_attr_value(value, "", fingerprint, 128) < 0) return -1;
+                if (fingerprint[0] != '\0') {
+                    if (strcasecmp(fingerprint, candidate) != 0) return -1;
+                } else {
+                    memcpy(fingerprint, candidate, strlen(candidate) + 1);
+                }
             }
         } else if (strncmp(line, "a=setup:", 8) == 0) {
             char *value = current >= 0 ? info->sections[current].setup : info->setup;
@@ -132,9 +193,11 @@ int cwist_sdp_parse(const char *sdp, size_t len, cwist_sdp_info *info) {
             if (copy_attr_value(line, "a=setup:", value, 16) < 0) return -1;
         } else if (strncmp(line, "a=mid:", 6) == 0) {
             char mid[16];
-            if (copy_attr_value(line, "a=mid:", mid, sizeof(mid)) < 0) return -1;
+            if (copy_attr_value(line, "a=mid:", mid, sizeof(mid)) < 0 || !sdp_mid_valid(mid))
+                return -1;
             if (current >= 0) {
                 cwist_sdp_section *section = &info->sections[current];
+                if (section->mid[0] != '\0' && strcmp(section->mid, mid) != 0) return -1;
                 snprintf(section->mid, sizeof(section->mid), "%s", mid);
                 if (section->is_data && info->mid[0] == '\0')
                     snprintf(info->mid, sizeof(info->mid), "%s", mid);
