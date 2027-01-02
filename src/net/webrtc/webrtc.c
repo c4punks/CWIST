@@ -470,36 +470,13 @@ static void offer_unpark(cwist_webrtc_ctx *ctx, struct cwist_webrtc_conn *conn) 
     pthread_mutex_unlock(&extra->mu);
 }
 
-/** @brief Extract the local (recipient) ufrag prefix from USERNAME before MESSAGE-INTEGRITY. */
-static bool stun_get_local_ufrag(const uint8_t *buf, size_t len, char *out, size_t cap) {
-    if (!buf || !out || cap == 0 || len < 20) return false;
-    uint16_t msg_len = (uint16_t)((uint16_t)buf[2] << 8 | buf[3]);
-    if ((size_t)msg_len + 20 > len || (msg_len & 3u) != 0) return false;
-    size_t end = 20 + msg_len;
-    size_t off = 20;
-    bool found = false;
-    bool mi_found = false;
-    const uint8_t *uname = NULL;
-    size_t uname_len = 0;
-    while (off + 4 <= end) {
-        uint16_t type = (uint16_t)((uint16_t)buf[off] << 8 | buf[off + 1]);
-        uint16_t alen = (uint16_t)((uint16_t)buf[off + 2] << 8 | buf[off + 3]);
-        off += 4;
-        if (off + alen > end) return false;
-        if (type == 0x0008u) { /* MESSAGE-INTEGRITY */
-            if (alen != 20) return false;
-            mi_found = true;
-            break;
-        }
-        if (type == 0x0006u) { /* USERNAME */
-            if (found) return false;
-            found = true;
-            uname = buf + off;
-            uname_len = alen;
-        }
-        off += (alen + 3u) & ~3u;
-    }
-    if (!mi_found || !found) return false;
+/** @brief Extract the local (recipient) ufrag prefix from pre-parsed USERNAME before MESSAGE-INTEGRITY. */
+static bool stun_get_local_ufrag_parsed(const cwist_stun_parsed_attrs *attrs, char *out,
+                                        size_t cap) {
+    if (!attrs || !out || cap == 0 || !attrs->has_mi || !attrs->mi_valid || !attrs->has_username)
+        return false;
+    const uint8_t *uname = attrs->username;
+    size_t uname_len = attrs->username_len;
     size_t colon = 0;
     while (colon < uname_len && uname[colon] != ':') colon++;
     if (colon == 0 || colon >= uname_len || colon >= cap) return false;
@@ -1082,10 +1059,15 @@ static void handle_stun(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
     if (cwist_ice_stun_is_binding_request(buf, len)) {
         if (!atomic_load(&ctx->ice_lite_server))
             return; /* no offer answered yet: not an ICE-lite endpoint */
+        cwist_stun_parsed_attrs attrs;
+        if (!cwist_ice_stun_parse_attrs(buf, len, &attrs) ||
+            !cwist_ice_stun_verify_fingerprint(buf, len, &attrs) ||
+            !attrs.has_mi || !attrs.mi_valid)
+            return;
         char ufrag[16];
         char pwd[64];
         char rfrag[CWIST_WEBRTC_ICE_CREDENTIAL_CAP];
-        bool nominate = cwist_ice_stun_has_use_candidate(buf, len);
+        bool nominate = attrs.has_use_candidate;
         struct cwist_webrtc_conn *existing = table_find(ctx, remote);
         struct cwist_webrtc_conn *conn = NULL;
         if (existing) {
@@ -1099,27 +1081,28 @@ static void handle_stun(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
                 }
             }
             if (matched &&
-                cwist_ice_stun_validate_username(buf, len, ufrag, rfrag, sizeof(rfrag)) == 0 &&
+                cwist_ice_stun_validate_username_parsed(&attrs, ufrag, rfrag, sizeof(rfrag)) == 0 &&
                 strcmp(existing->peer_ufrag, rfrag) == 0) {
-                if (!cwist_ice_stun_validate_request(buf, len, pwd))
+                if (!cwist_ice_stun_validate_request_parsed(buf, len, &attrs, pwd))
                     return; /* bad MESSAGE-INTEGRITY: drop (RFC 8445 would send a 400) */
                 conn = existing;
             }
         }
         if (!conn) {
             char local_ufrag[16];
-            if (!stun_get_local_ufrag(buf, len, local_ufrag, sizeof(local_ufrag))) return;
+            if (!stun_get_local_ufrag_parsed(&attrs, local_ufrag, sizeof(local_ufrag))) return;
             webrtc_ctx_extra_t *extra = ctx_extra_get(ctx);
             if (!extra) return;
             uint32_t h = ufrag_hash(local_ufrag);
             for (webrtc_conn_extra_t *ce = extra->ufrag_buckets[h]; ce; ce = ce->ufrag_next) {
                 if (!ce->has_offer_creds || !ce->parked) continue;
                 if (strcmp(ce->ice_ufrag, local_ufrag) != 0) continue;
-                if (cwist_ice_stun_validate_username(buf, len, ce->ice_ufrag, rfrag,
-                                                     sizeof(rfrag)) != 0)
+                if (cwist_ice_stun_validate_username_parsed(&attrs, ce->ice_ufrag, rfrag,
+                                                            sizeof(rfrag)) != 0)
                     continue;
                 if (strcmp(ce->conn->peer_ufrag, rfrag) != 0) continue;
-                if (!cwist_ice_stun_validate_request(buf, len, ce->ice_pwd)) continue;
+                if (!cwist_ice_stun_validate_request_parsed(buf, len, &attrs, ce->ice_pwd))
+                    continue;
                 conn = ce->conn;
                 snprintf(ufrag, sizeof(ufrag), "%s", ce->ice_ufrag);
                 snprintf(pwd, sizeof(pwd), "%s", ce->ice_pwd);

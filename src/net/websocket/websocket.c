@@ -23,6 +23,7 @@
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <errno.h>
 #include <limits.h>
 #include <poll.h>
@@ -952,6 +953,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         if (read_exact(ws, masking_key, 4, frame_deadline) < 0) return NULL;
 
         uint8_t *payload = NULL;
+        bool utf8_checked = false;
         if (payload_len > 0) {
             payload = (uint8_t *)cwist_alloc(payload_len + 1);
             if (!payload) return ws_fail_code(ws, 1011);
@@ -975,7 +977,8 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                     cwist_free(payload);
                     return NULL;
                 }
-                for (uint64_t i = got; i < got + (uint64_t)n; i++) payload[i] ^= masking_key[i % 4];
+                cwist_ws_unmask_copy(payload + got, payload + got, (size_t)n, masking_key,
+                                     (size_t)got);
                 if (text_stream &&
                     !cwist_ws_internal_utf8_stream_feed(&utf8, payload + got, (size_t)n)) {
                     cwist_free(payload);
@@ -984,6 +987,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                 got += (uint64_t)n;
             }
             payload[payload_len] = '\0';
+            if (text_stream && utf8.pend_len == 0) utf8_checked = true;
         }
 
         /* --- Fragmented-message reassembly (RFC 6455 section 5.4) -------------- */
@@ -1073,9 +1077,10 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             cwist_free(payload);
             payload = decompressed;
             payload_len = decompressed_len;
+            utf8_checked = false;
         }
 
-        if (opcode == CWIST_WS_FRAME_TEXT &&
+        if (opcode == CWIST_WS_FRAME_TEXT && !utf8_checked &&
             !cwist_ws_internal_utf8_valid(payload, (size_t)payload_len)) {
             cwist_free(payload);
             return ws_fail_code(ws, 1007);
@@ -1128,22 +1133,36 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
  * the previous single-send() version, which could report success after a
  * short write.
  */
-static int ws_send_all(const cwist_websocket *ws, const uint8_t *buf, size_t len) {
-    void *tls = NULL;
-    const cwist_ws_tls_ops *ops = ws_tls_of(ws, &tls);
-    if (ops) return ops->send_all(tls, buf, len);
-    int fd = ws->fd;
-    size_t off = 0;
+static int ws_send_iov(int fd, const uint8_t *head, size_t head_len, const uint8_t *data,
+                       size_t len) {
+    struct iovec iov[2];
+    int iov_cnt = 0;
+    if (head_len > 0) {
+        iov[iov_cnt].iov_base = (void *)head;
+        iov[iov_cnt].iov_len = head_len;
+        iov_cnt++;
+    }
+    if (len > 0) {
+        iov[iov_cnt].iov_base = (void *)data;
+        iov[iov_cnt].iov_len = len;
+        iov_cnt++;
+    }
+    int iov_idx = 0;
+#ifdef MSG_NOSIGNAL
+    const int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
+#else
+    const int flags = MSG_DONTWAIT;
+#endif
     /* A peer that stops reading (zero window) must not hold this thread:
      * give up after CWIST_WS_SEND_TIMEOUT_SEC without progress (#1577). */
     int64_t limit_ms = ws_send_timeout_ms();
     int64_t last_progress = ws_now_ms();
-    while (off < len) {
-#ifdef MSG_NOSIGNAL
-        ssize_t n = send(fd, buf + off, len - off, MSG_NOSIGNAL | MSG_DONTWAIT);
-#else
-        ssize_t n = send(fd, buf + off, len - off, MSG_DONTWAIT);
-#endif
+    while (iov_idx < iov_cnt) {
+        struct msghdr msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.msg_iov = &iov[iov_idx];
+        msg.msg_iovlen = (size_t)(iov_cnt - iov_idx);
+        ssize_t n = sendmsg(fd, &msg, flags);
         if (n < 0) {
             if (errno == EINTR) continue;
             if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
@@ -1158,7 +1177,15 @@ static int ws_send_all(const cwist_websocket *ws, const uint8_t *buf, size_t len
             continue;
         }
         if (n == 0) return -1;
-        off += (size_t)n;
+        size_t sent = (size_t)n;
+        while (iov_idx < iov_cnt && sent >= iov[iov_idx].iov_len) {
+            sent -= iov[iov_idx].iov_len;
+            iov_idx++;
+        }
+        if (iov_idx < iov_cnt && sent > 0) {
+            iov[iov_idx].iov_base = (uint8_t *)iov[iov_idx].iov_base + sent;
+            iov[iov_idx].iov_len -= sent;
+        }
         last_progress = ws_now_ms();
     }
     return 0;
@@ -1172,17 +1199,23 @@ static int ws_send_frame(cwist_websocket *ws, uint8_t head0, const uint8_t *data
     head[0] = head0;
 
     if (len < 126) {
-        head[1] = len;
+        head[1] = (uint8_t)len;
     } else if (len < 65536) {
         head[1] = 126;
-        head[2] = (len >> 8) & 0xFF;
-        head[3] = len & 0xFF;
+        head[2] = (uint8_t)((len >> 8) & 0xFF);
+        head[3] = (uint8_t)(len & 0xFF);
         head_len += 2;
     } else {
+        uint64_t len64 = (uint64_t)len;
         head[1] = 127;
-        for (int i = 0; i < 8; i++) {
-            head[2 + i] = (len >> ((7 - i) * 8)) & 0xFF;
-        }
+        head[2] = (uint8_t)(len64 >> 56);
+        head[3] = (uint8_t)(len64 >> 48);
+        head[4] = (uint8_t)(len64 >> 40);
+        head[5] = (uint8_t)(len64 >> 32);
+        head[6] = (uint8_t)(len64 >> 24);
+        head[7] = (uint8_t)(len64 >> 16);
+        head[8] = (uint8_t)(len64 >> 8);
+        head[9] = (uint8_t)len64;
         head_len += 8;
     }
 
@@ -1190,7 +1223,17 @@ static int ws_send_frame(cwist_websocket *ws, uint8_t head0, const uint8_t *data
 
     /* A failed or timed-out write may have left part of a frame on the
      * wire: nothing else can be sent on this stream (#1577). */
-    if (ws_send_all(ws, head, head_len) != 0 || (len > 0 && ws_send_all(ws, data, len) != 0)) {
+    void *tls = NULL;
+    const cwist_ws_tls_ops *ops = ws_tls_of(ws, &tls);
+    if (ops) {
+        if (ops->send_all(tls, head, head_len) != 0 ||
+            (len > 0 && ops->send_all(tls, data, len) != 0)) {
+            ws->is_closed = true;
+            return -1;
+        }
+        return 0;
+    }
+    if (ws_send_iov(ws->fd, head, head_len, data, len) != 0) {
         ws->is_closed = true;
         return -1;
     }
