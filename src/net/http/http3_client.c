@@ -60,6 +60,13 @@
 /* Client handle                                                      */
 /* ------------------------------------------------------------------ */
 
+typedef struct h3c_req_header {
+    struct h3c_req_header *next;
+    size_t name_len;
+    size_t value_len;
+    char data[]; /* name\0value\0 */
+} h3c_req_header_t;
+
 typedef struct h3c_stream_ctx {
     /* Must stay the first member and NULL. Once a WebTransport session
      * exists on a connection, lsquic's WT layer installs a connection-wide
@@ -73,7 +80,7 @@ typedef struct h3c_stream_ctx {
     cwist_http_response *res;
     char *req_path;
     cwist_http_method_t req_method;
-    cwist_http_header_node *req_headers;
+    h3c_req_header_t *req_headers;
     char *req_body;
     size_t req_body_len;
     size_t req_body_sent;
@@ -404,8 +411,37 @@ static lsquic_conn_ctx_t *h3c_on_new_conn(void *stream_if_ctx, lsquic_conn_t *co
 }
 
 #ifdef CWIST_WEBTRANSPORT_CLIENT
-static void h3c_dgc_free_out(cwist_http3_client *client);
+static void h3c_dgc_free_nodes(h3c_dgram_node *n);
 #endif
+
+/* Clear cached connection state (and any per-connection WebTransport /
+ * datagram channel state).  When @p expected is non-NULL, clears only if it
+ * still matches client->conn so a closing superseded connection cannot wipe
+ * a newer one.  Lock order: client->mtx -> client->dgram_mtx. */
+static void h3c_clear_conn_if_match(cwist_http3_client *client, lsquic_conn_t *expected) {
+    if (!client) return;
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+    h3c_dgram_node *stale = NULL;
+#endif
+    pthread_mutex_lock(&client->mtx);
+    if (!expected || client->conn == expected) {
+        client->conn = NULL;
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+        client->caps_known = 0;
+        client->caps = 0;
+        client->dgc = NULL;
+        pthread_mutex_lock(&client->dgram_mtx);
+        stale = client->dgc_out_head;
+        client->dgc_out_head = client->dgc_out_tail = NULL;
+        client->dgc_out_count = 0;
+        pthread_mutex_unlock(&client->dgram_mtx);
+#endif
+    }
+    pthread_mutex_unlock(&client->mtx);
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+    h3c_dgc_free_nodes(stale);
+#endif
+}
 
 /**
  * @brief lsquic stream-iface callback: connection is being destroyed.
@@ -416,14 +452,7 @@ static void h3c_dgc_free_out(cwist_http3_client *client);
  */
 static void h3c_on_conn_closed(lsquic_conn_t *conn) {
     cwist_http3_client *client = (cwist_http3_client *)lsquic_conn_get_ctx(conn);
-    if (client && client->conn == conn) {
-        client->conn = NULL;
-#ifdef CWIST_WEBTRANSPORT_CLIENT
-        client->caps_known = 0;
-        client->caps = 0;
-        h3c_dgc_free_out(client);
-#endif
-    }
+    h3c_clear_conn_if_match(client, conn);
 }
 
 #ifdef CWIST_WEBTRANSPORT_CLIENT
@@ -434,8 +463,12 @@ static void h3c_on_conn_closed(lsquic_conn_t *conn) {
 static void h3c_on_http_caps(lsquic_conn_t *conn, const struct lsquic_http_caps *caps) {
     cwist_http3_client *client = (cwist_http3_client *)lsquic_conn_get_ctx(conn);
     if (!client || !caps) return;
-    client->caps = caps->lhc_flags;
-    client->caps_known = 1;
+    pthread_mutex_lock(&client->mtx);
+    if (client->conn == conn) {
+        client->caps = caps->lhc_flags;
+        client->caps_known = 1;
+    }
+    pthread_mutex_unlock(&client->mtx);
 }
 
 static void h3c_dgram_enqueue(cwist_http3_client *client, const void *buf, size_t len);
@@ -479,12 +512,7 @@ static const struct lsquic_http_dg_if h3c_dgc_if = {
     .on_http_dg_read = h3c_dgc_on_dg_read,
 };
 
-static void h3c_dgc_free_out(cwist_http3_client *client) {
-    pthread_mutex_lock(&client->dgram_mtx);
-    h3c_dgram_node *n = client->dgc_out_head;
-    client->dgc_out_head = client->dgc_out_tail = NULL;
-    client->dgc_out_count = 0;
-    pthread_mutex_unlock(&client->dgram_mtx);
+static void h3c_dgc_free_nodes(h3c_dgram_node *n) {
     while (n) {
         h3c_dgram_node *next = n->next;
         free(n);
@@ -820,8 +848,13 @@ static void h3c_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
                     (cwist_http3_client *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
                 if (client && st->res && st->res->status_code >= 200 &&
                     st->res->status_code < 300) {
-                    lsquic_stream_set_http_dg_if(stream, &h3c_dgc_if);
-                    client->dgc = st;
+                    lsquic_conn_t *sconn = lsquic_stream_conn(stream);
+                    pthread_mutex_lock(&client->mtx);
+                    if (client->conn == sconn) {
+                        lsquic_stream_set_http_dg_if(stream, &h3c_dgc_if);
+                        client->dgc = st;
+                    }
+                    pthread_mutex_unlock(&client->mtx);
                 }
                 /* The CONNECT "response" is just its header block; the
                  * stream stays open as the channel. */
@@ -980,16 +1013,12 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
             return;
         }
 
-        cwist_http_header_node *node = st->req_headers;
+        h3c_req_header_t *node = st->req_headers;
         while (node && hdrs.count < hdrs.max) {
-            if (!node->key || !node->key->data || !node->value || !node->value->data) {
-                node = node->next;
-                continue;
-            }
-            const char *name = node->key->data;
-            const char *value = node->value->data;
-            size_t nlen = node->key->size;
-            size_t vlen = node->value->size;
+            const char *name = node->data;
+            const char *value = node->data + node->name_len + 1;
+            size_t nlen = node->name_len;
+            size_t vlen = node->value_len;
             if ((nlen == 7 && strncasecmp(name, ":method", nlen) == 0) ||
                 (nlen == 5 && strncasecmp(name, ":path", nlen) == 0) ||
                 (nlen == 10 && strncasecmp(name, ":authority", nlen) == 0) ||
@@ -1120,8 +1149,54 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     }
 }
 
+static void h3c_free_req_headers(h3c_req_header_t *head) {
+    while (head) {
+        h3c_req_header_t *next = head->next;
+        cwist_free(head);
+        head = next;
+    }
+}
+
+static int h3c_clone_req_headers(const cwist_http_header_node *src, h3c_req_header_t **out) {
+    h3c_req_header_t *head = NULL;
+    h3c_req_header_t *tail = NULL;
+    for (const cwist_http_header_node *it = src; it; it = it->next) {
+        if (!it->key || !it->key->data || !it->value || !it->value->data) continue;
+        size_t nlen = it->key->size;
+        size_t vlen = it->value->size;
+        if (nlen > SIZE_MAX - 1 || vlen > SIZE_MAX - 1 ||
+            nlen + 1 > SIZE_MAX - (vlen + 1) ||
+            sizeof(h3c_req_header_t) > SIZE_MAX - (nlen + 1 + vlen + 1)) {
+            h3c_free_req_headers(head);
+            return -1;
+        }
+        size_t alloc_sz = sizeof(h3c_req_header_t) + nlen + 1 + vlen + 1;
+        h3c_req_header_t *copy = (h3c_req_header_t *)cwist_alloc(alloc_sz);
+        if (!copy) {
+            h3c_free_req_headers(head);
+            return -1;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+        copy->next = NULL;
+        copy->name_len = nlen;
+        copy->value_len = vlen;
+        memcpy(copy->data, it->key->data, nlen);
+        copy->data[nlen] = '\0';
+        memcpy(copy->data + nlen + 1, it->value->data, vlen);
+        copy->data[nlen + 1 + vlen] = '\0';
+        if (tail)
+            tail->next = copy;
+        else
+            head = copy;
+        tail = copy;
+    }
+    *out = head;
+    return 0;
+}
+
 static void h3c_stream_ctx_free(h3c_stream_ctx_t *st) {
     if (st->res) cwist_http_response_destroy(st->res);
+    h3c_free_req_headers(st->req_headers);
     free(st->req_path);
     free(st->req_body);
     free(st->resp_body);
@@ -1153,7 +1228,7 @@ static void h3c_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
      * on_close (see wt_ctx_guard); never leave it pointing at freed memory. */
     lsquic_stream_set_ctx(stream, NULL);
 #ifdef CWIST_WEBTRANSPORT_CLIENT
-    int clear_dgc = 0;
+    h3c_dgram_node *stale_dgc = NULL;
 #endif
     pthread_mutex_lock(&client->mtx);
     st->stream_closed = 1;
@@ -1164,14 +1239,18 @@ static void h3c_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
 #ifdef CWIST_WEBTRANSPORT_CLIENT
     if (client->dgc == st) {
         client->dgc = NULL;
-        clear_dgc = 1;
+        pthread_mutex_lock(&client->dgram_mtx);
+        stale_dgc = client->dgc_out_head;
+        client->dgc_out_head = client->dgc_out_tail = NULL;
+        client->dgc_out_count = 0;
+        pthread_mutex_unlock(&client->dgram_mtx);
     }
 #endif
     pthread_cond_broadcast(&client->cond);
     int defer_free = st->request_waiting;
     pthread_mutex_unlock(&client->mtx);
 #ifdef CWIST_WEBTRANSPORT_CLIENT
-    if (clear_dgc) h3c_dgc_free_out(client);
+    h3c_dgc_free_nodes(stale_dgc);
 #endif
     if (!defer_free) {
         h3c_stream_ctx_free(st);
@@ -1337,14 +1416,35 @@ static bool h3c_conn_usable(enum LSQUIC_CONN_STATUS status) {
  * close in an orderly way within about two seconds is aborted.
  */
 static void h3c_drop_conn(cwist_http3_client *client) {
-    if (!client->conn) return;
-    lsquic_conn_close(client->conn);
-    for (int i = 0; i < 100 && client->conn; ++i) h3c_process_io(client, 20);
-    if (client->conn) {
-        lsquic_conn_abort(client->conn);
-        for (int i = 0; i < 100 && client->conn; ++i) h3c_process_io(client, 20);
+    pthread_mutex_lock(&client->mtx);
+    lsquic_conn_t *conn = client->conn;
+    pthread_mutex_unlock(&client->mtx);
+    if (!conn) {
+        h3c_clear_conn_if_match(client, NULL);
+        return;
     }
-    client->conn = NULL;
+    lsquic_conn_close(conn);
+    for (int i = 0; i < 100; ++i) {
+        pthread_mutex_lock(&client->mtx);
+        lsquic_conn_t *cur = client->conn;
+        pthread_mutex_unlock(&client->mtx);
+        if (!cur) break;
+        h3c_process_io(client, 20);
+    }
+    pthread_mutex_lock(&client->mtx);
+    conn = client->conn;
+    pthread_mutex_unlock(&client->mtx);
+    if (conn) {
+        lsquic_conn_abort(conn);
+        for (int i = 0; i < 100; ++i) {
+            pthread_mutex_lock(&client->mtx);
+            lsquic_conn_t *cur = client->conn;
+            pthread_mutex_unlock(&client->mtx);
+            if (!cur) break;
+            h3c_process_io(client, 20);
+        }
+    }
+    h3c_clear_conn_if_match(client, NULL);
 }
 
 /**
@@ -1516,6 +1616,10 @@ cwist_http3_client *cwist_http3_client_create(void) {
 }
 
 static void h3c_dgram_reset(cwist_http3_client *client) {
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+    h3c_dgram_node *dgc_stale = NULL;
+#endif
+    pthread_mutex_lock(&client->mtx);
     pthread_mutex_lock(&client->dgram_mtx);
     free(client->out_dgram.data);
     client->out_dgram.data = NULL;
@@ -1529,15 +1633,19 @@ static void h3c_dgram_reset(cwist_http3_client *client) {
     client->dgc = NULL;
     client->caps_known = 0;
     client->caps = 0;
+    dgc_stale = client->dgc_out_head;
+    client->dgc_out_head = client->dgc_out_tail = NULL;
+    client->dgc_out_count = 0;
 #endif
     pthread_mutex_unlock(&client->dgram_mtx);
+    pthread_mutex_unlock(&client->mtx);
     while (node) {
         h3c_dgram_node *next = node->next;
         free(node);
         node = next;
     }
 #ifdef CWIST_WEBTRANSPORT_CLIENT
-    h3c_dgc_free_out(client);
+    h3c_dgc_free_nodes(dgc_stale);
 #endif
 }
 
@@ -1813,15 +1921,19 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
     unsigned int max_attempts = (unsigned int)client->max_retries + 1u;
     while (attempt < max_attempts) {
         /* Ensure connection is healthy */
-        if (client->conn) {
+        pthread_mutex_lock(&client->mtx);
+        lsquic_conn_t *conn = client->conn;
+        pthread_mutex_unlock(&client->mtx);
+        if (conn) {
             /* Any other status (failed, closing, going away, aborted) takes
              * no new stream: connect again. */
-            if (!h3c_conn_usable(lsquic_conn_status(client->conn, NULL, 0))) {
-                client->conn = NULL; /* lsquic will clean it up via engine */
+            if (!h3c_conn_usable(lsquic_conn_status(conn, NULL, 0))) {
+                h3c_clear_conn_if_match(client, conn); /* lsquic will clean it up via engine */
+                conn = NULL;
             }
         }
 
-        if (!client->conn) {
+        if (!conn) {
             unsigned char *resume_copy = NULL;
             size_t resume_len = 0;
             /* RFC 8470 section 4: only send 0-RTT early data for safe,
@@ -1841,22 +1953,41 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
                 }
                 pthread_mutex_unlock(&client->mtx);
             }
-            client->conn = lsquic_engine_connect(
+            conn = lsquic_engine_connect(
                 client->engine, N_LSQVER, (struct sockaddr *)&client->local_addr,
                 (struct sockaddr *)&client->peer_addr, client, NULL, client->host, 0, resume_copy,
                 resume_len, NULL, 0);
             cwist_free(resume_copy);
-            if (!client->conn) {
+            if (!conn) {
                 err.error.err_i16 = -1;
                 goto retry_backoff;
             }
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+            h3c_dgram_node *stale = NULL;
+#endif
+            pthread_mutex_lock(&client->mtx);
+            client->conn = conn;
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+            client->caps_known = 0;
+            client->caps = 0;
+            client->dgc = NULL;
+            pthread_mutex_lock(&client->dgram_mtx);
+            stale = client->dgc_out_head;
+            client->dgc_out_head = client->dgc_out_tail = NULL;
+            client->dgc_out_count = 0;
+            pthread_mutex_unlock(&client->dgram_mtx);
+#endif
+            pthread_mutex_unlock(&client->mtx);
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+            h3c_dgc_free_nodes(stale);
+#endif
         }
 
         /* Request a new stream */
         pthread_mutex_lock(&client->mtx);
         client->active_stream = NULL;
         pthread_mutex_unlock(&client->mtx);
-        lsquic_conn_make_stream(client->conn);
+        lsquic_conn_make_stream(conn);
 
         /* I/O loop until stream is created */
         struct timespec stream_deadline;
@@ -1885,11 +2016,14 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
              * verification failure) instead of waiting out the timeout.
              * h3c_on_conn_closed() NULLs client->conn once the engine
              * tears the connection down. */
-            if (!client->conn) break;
-            if (!h3c_conn_usable(lsquic_conn_status(client->conn, NULL, 0))) {
+            pthread_mutex_lock(&client->mtx);
+            conn = client->conn;
+            pthread_mutex_unlock(&client->mtx);
+            if (!conn) break;
+            if (!h3c_conn_usable(lsquic_conn_status(conn, NULL, 0))) {
                 /* The engine owns and may already have destroyed the failed
                  * connection; drop our pointer before the next attempt. */
-                client->conn = NULL;
+                h3c_clear_conn_if_match(client, conn);
                 break;
             }
             struct timespec now;
@@ -1927,7 +2061,22 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
             goto retry_backoff;
         }
         st->req_method = method;
-        st->req_headers = headers;
+        if (headers && h3c_clone_req_headers(headers, &st->req_headers) != 0) {
+            err.error.err_i16 = -1;
+            pthread_mutex_lock(&client->mtx);
+            if (client->active_stream == st) {
+                client->active_stream = NULL;
+            }
+            st->request_waiting = 0;
+            int aborted = st->stream_closed;
+            pthread_mutex_unlock(&client->mtx);
+            if (aborted) {
+                h3c_stream_ctx_free(st);
+            } else {
+                lsquic_stream_close(st->stream);
+            }
+            goto retry_backoff;
+        }
 #ifdef CWIST_WEBTRANSPORT_CLIENT
         for (cwist_http_header_node *header = headers; header; header = header->next) {
             if (header->key && header->value && header->key->data && header->value->data &&
@@ -2077,14 +2226,25 @@ static bool h3c_header_add(cwist_http_header_node **headers, const char *key, co
  * @return 0 use raw DATAGRAM frames, 1 use the channel, -1 neither works.
  */
 static int h3c_dgc_route(cwist_http3_client *client) {
-    for (int waited = 0; !client->caps_known && client->conn; waited += 20) {
+    for (int waited = 0;; waited += 20) {
+        pthread_mutex_lock(&client->mtx);
+        int known = client->caps_known;
+        lsquic_conn_t *conn = client->conn;
+        pthread_mutex_unlock(&client->mtx);
+        if (known || !conn) break;
         if (waited >= client->conn_timeout_ms) return -1;
         h3c_process_io(client, 20);
     }
-    if (!client->conn) return -1;
-    if (!(client->caps & LSQUIC_HTTP_CAP_DATAGRAMS)) return 0;
-    if (client->dgc) return 1;
-    if (!(client->caps & LSQUIC_HTTP_CAP_CONNECT_PROTOCOL)) return -1;
+    pthread_mutex_lock(&client->mtx);
+    lsquic_conn_t *conn = client->conn;
+    int known = client->caps_known;
+    uint32_t caps = client->caps;
+    h3c_stream_ctx_t *dgc = client->dgc;
+    pthread_mutex_unlock(&client->mtx);
+    if (!conn || !known) return -1;
+    if (!(caps & LSQUIC_HTTP_CAP_DATAGRAMS)) return 0;
+    if (dgc) return 1;
+    if (!(caps & LSQUIC_HTTP_CAP_CONNECT_PROTOCOL)) return -1;
 
     cwist_http_header_node *headers = NULL;
     if (!h3c_header_add(&headers, ":protocol", CWIST_HTTP3_DATAGRAM_PROTOCOL)) {
@@ -2097,20 +2257,36 @@ static int h3c_dgc_route(cwist_http3_client *client) {
     cwist_http_header_free_all(headers);
     if (response) cwist_http_response_destroy(response);
     cwist_error_dispose(&err);
-    return client->dgc ? 1 : -1;
+    pthread_mutex_lock(&client->mtx);
+    int has_dgc = (client->dgc != NULL);
+    pthread_mutex_unlock(&client->mtx);
+    return has_dgc ? 1 : -1;
 }
 
 /** @brief Queue @p data on the open datagram channel. Raw malloc like the
  *         client's other datagram queues, which lsquic callbacks drain. */
 static int h3c_dgc_queue(cwist_http3_client *client, const void *data, size_t len) {
+    if (!client || !data || len == 0) return -1;
+    pthread_mutex_lock(&client->mtx);
+    if (!client->conn || !client->dgc || !client->dgc->stream || client->dgc->stream_closed) {
+        pthread_mutex_unlock(&client->mtx);
+        return -1;
+    }
     lsquic_stream_t *stream = client->dgc->stream;
-    if (len > lsquic_stream_get_max_http_dg_size(stream)) return -1;
-    h3c_dgram_node *node = h3c_dgram_node_new(data, len);
-    if (!node) return -1;
+    if (len > lsquic_stream_get_max_http_dg_size(stream)) {
+        pthread_mutex_unlock(&client->mtx);
+        return -1;
+    }
     pthread_mutex_lock(&client->dgram_mtx);
     if (client->dgc_out_count >= H3C_DGRAM_QUEUE_LIMIT) {
         pthread_mutex_unlock(&client->dgram_mtx);
-        free(node);
+        pthread_mutex_unlock(&client->mtx);
+        return -1;
+    }
+    h3c_dgram_node *node = h3c_dgram_node_new(data, len);
+    if (!node) {
+        pthread_mutex_unlock(&client->dgram_mtx);
+        pthread_mutex_unlock(&client->mtx);
         return -1;
     }
     if (client->dgc_out_tail)
@@ -2119,15 +2295,20 @@ static int h3c_dgc_queue(cwist_http3_client *client, const void *data, size_t le
         client->dgc_out_head = node;
     client->dgc_out_tail = node;
     client->dgc_out_count++;
-    pthread_mutex_unlock(&client->dgram_mtx);
     lsquic_stream_want_http_dg_write(stream, 1);
+    pthread_mutex_unlock(&client->dgram_mtx);
+    pthread_mutex_unlock(&client->mtx);
     return 0;
 }
 #endif
 
 int cwist_http3_client_send_datagram(cwist_http3_client *client, const void *data, size_t len) {
-    if (!client || !client->conn || !data || len == 0) return -1;
+    if (!client || !data || len == 0) return -1;
     if (!client->datagram_enabled) return -1;
+    pthread_mutex_lock(&client->mtx);
+    lsquic_conn_t *conn = client->conn;
+    pthread_mutex_unlock(&client->mtx);
+    if (!conn) return -1;
 #ifdef CWIST_WEBTRANSPORT_CLIENT
     if (client->dgc_enabled) {
         int route = h3c_dgc_route(client);
@@ -2136,28 +2317,37 @@ int cwist_http3_client_send_datagram(cwist_http3_client *client, const void *dat
     }
 #endif
 
+    pthread_mutex_lock(&client->mtx);
+    conn = client->conn;
+    if (!conn) {
+        pthread_mutex_unlock(&client->mtx);
+        return -1;
+    }
     pthread_mutex_lock(&client->dgram_mtx);
     if (client->out_dgram.pending) {
         pthread_mutex_unlock(&client->dgram_mtx);
+        pthread_mutex_unlock(&client->mtx);
         return -1;
     }
-    size_t previous_min = lsquic_conn_get_min_datagram_size(client->conn);
-    if (lsquic_conn_set_min_datagram_size(client->conn, len) != 0) {
+    size_t previous_min = lsquic_conn_get_min_datagram_size(conn);
+    if (lsquic_conn_set_min_datagram_size(conn, len) != 0) {
         pthread_mutex_unlock(&client->dgram_mtx);
+        pthread_mutex_unlock(&client->mtx);
         return -1;
     }
     client->out_dgram.data = malloc(len);
     if (!client->out_dgram.data) {
-        lsquic_conn_set_min_datagram_size(client->conn, previous_min);
+        lsquic_conn_set_min_datagram_size(conn, previous_min);
         pthread_mutex_unlock(&client->dgram_mtx);
+        pthread_mutex_unlock(&client->mtx);
         return -1;
     }
     memcpy(client->out_dgram.data, data, len);
     client->out_dgram.len = len;
     client->out_dgram.pending = 1;
+    lsquic_conn_want_datagram_write(conn, 1);
     pthread_mutex_unlock(&client->dgram_mtx);
-
-    lsquic_conn_want_datagram_write(client->conn, 1);
+    pthread_mutex_unlock(&client->mtx);
     return 0;
 }
 
