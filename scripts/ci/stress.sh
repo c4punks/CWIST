@@ -14,6 +14,14 @@ RUNS="${1:-${STRESS_RUNS:-20}}"
 TESTS="${STRESS_TESTS:-test_websocket_async test_websocket_app_modes test_proxy_transport \
 test_proxy test_http2 test_grpc_client_headers test_bdr_privacy test_idle_reap \
 test_https_stalled_peer test_worker_master_death test_http3 test_reactor_drain_chunk}"
+# Each token is passed to make and used in log paths: accept only test names.
+for t in $TESTS; do
+    if [[ ! "$t" =~ ^test_[A-Za-z0-9_]+$ ]]; then
+        echo "stress: invalid test name '$t' in STRESS_TESTS (expected test_[A-Za-z0-9_]+)" >&2
+        exit 2
+    fi
+done
+
 LOGDIR="$(mktemp -d)"
 BURNERS=()
 
@@ -25,7 +33,7 @@ trap cleanup EXIT
 
 # Build each test once (make also runs it once, unloaded).
 for t in $TESTS; do
-    make "$t" >"$LOGDIR/build-$t.log" 2>&1 || {
+    make -- "$t" >"$LOGDIR/build-$t.log" 2>&1 || {
         echo "build or first run of $t failed:"
         tail -20 "$LOGDIR/build-$t.log"
         exit 1
