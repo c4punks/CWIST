@@ -53,9 +53,7 @@
 1	src/net/http/http3.c:free(hset);
 1	src/net/http/http3.c:free(hset_p);
 5	src/net/http/http3.c:free(n);
-3	src/net/http/http3.c:free(n->data);
 1	src/net/http/http3.c:free(next);
-1	src/net/http/http3.c:free(node);
 4	src/net/http/http3.c:free(pkt_buf);
 2	src/net/http/http3.c:free(q);
 2	src/net/http/http3.c:free(st);
@@ -63,10 +61,9 @@
 1	src/net/http/http3.c:free(st->seq_buf);
 1	src/net/http/http3.c:h3_async_node *n = (h3_async_node *)calloc(1, sizeof(*n));
 1	src/net/http/http3.c:h3_conn_ctx_t *cc = (h3_conn_ctx_t *)calloc(1, sizeof(*cc));
-1	src/net/http/http3.c:h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node));
+1	src/net/http/http3.c:h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node) + total);
 1	src/net/http/http3.c:h3_stream_ctx_t *st = calloc(1, sizeof(*st));
 1	src/net/http/http3.c:if (p && atomic_fetch_sub_explicit(&p->refs, 1, memory_order_acq_rel) == 1) free(p);
-1	src/net/http/http3.c:node->data = malloc(len);
 1	src/net/http/http3.c:struct cwist_h3_async_queue *q = (struct cwist_h3_async_queue *)calloc(1, sizeof(*q));
 1	src/net/http/http3.c:struct cwist_h3_pending *p = (struct cwist_h3_pending *)calloc(1, sizeof(*p));
 1	src/net/http/http3.c:struct iovec *batch_iovs = malloc(sizeof(*batch_iovs) * H3_RECV_BATCH);
@@ -89,10 +86,8 @@
 1	src/net/http/http3_client.c:free(client->wt_connecting);
 1	src/net/http/http3_client.c:free(hset_p);
 2	src/net/http/http3_client.c:free(n);
-2	src/net/http/http3_client.c:free(n->data);
 2	src/net/http/http3_client.c:free(name);
-5	src/net/http/http3_client.c:free(node);
-3	src/net/http/http3_client.c:free(node->data);
+4	src/net/http/http3_client.c:free(node);
 1	src/net/http/http3_client.c:free(session);
 1	src/net/http/http3_client.c:free(st);
 1	src/net/http/http3_client.c:free(st->req_body);
@@ -100,10 +95,9 @@
 1	src/net/http/http3_client.c:free(st->resp_body);
 2	src/net/http/http3_client.c:free(value);
 1	src/net/http/http3_client.c:free(ws);
-2	src/net/http/http3_client.c:h3c_dgram_node *node = malloc(sizeof(*node));
+1	src/net/http/http3_client.c:h3c_dgram_node *node = malloc(sizeof(*node) + len);
 1	src/net/http/http3_client.c:h3c_hset_t *hset = malloc(sizeof(*hset));
 1	src/net/http/http3_client.c:h3c_stream_ctx_t *st = calloc(1, sizeof(*st));
-2	src/net/http/http3_client.c:node->data = malloc(len);
 1	src/net/http/http3_client.c:st->req_body = malloc(body_len);
 1	src/net/http/http3_client.c:st->req_path = strdup(path);
 1	src/net/http/http_client.c:char *tmp = realloc(body->data, new_cap);

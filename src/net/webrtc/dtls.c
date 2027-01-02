@@ -120,12 +120,14 @@ int cwist_dtls_fingerprint(X509 *cert, char *out, size_t cap) {
     OPENSSL_free(der_heap);
     if (!ok || dlen == 0) return -1;
     if (dlen > EVP_MAX_MD_SIZE || cap < (size_t)dlen * 3) return -1;
-    size_t off = 0;
+    static const char hex[] = "0123456789ABCDEF";
+    char *q = out;
     for (unsigned int i = 0; i < dlen; i++) {
-        int n = snprintf(out + off, cap - off, "%s%02X", i ? ":" : "", digest[i]);
-        if (n < 0 || (size_t)n >= cap - off) return -1;
-        off += (size_t)n;
+        if (i) *q++ = ':';
+        *q++ = hex[digest[i] >> 4];
+        *q++ = hex[digest[i] & 0x0Fu];
     }
+    *q = '\0';
     return 0;
 }
 
