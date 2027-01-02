@@ -1824,7 +1824,13 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
         if (!client->conn) {
             unsigned char *resume_copy = NULL;
             size_t resume_len = 0;
-            if (client->zero_rtt_enabled) {
+            /* RFC 8470 section 4: only send 0-RTT early data for safe,
+             * bodiless requests (GET, HEAD, OPTIONS with body_len == 0). */
+            int allow_early_data =
+                (method == CWIST_HTTP_GET || method == CWIST_HTTP_HEAD ||
+                 method == CWIST_HTTP_OPTIONS) &&
+                body_len == 0;
+            if (client->zero_rtt_enabled && allow_early_data) {
                 pthread_mutex_lock(&client->mtx);
                 if (client->sess_resume_buf && client->sess_resume_len > 0) {
                     resume_copy = (unsigned char *)cwist_alloc(client->sess_resume_len);
