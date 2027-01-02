@@ -8,6 +8,7 @@
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/mem/gc.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 
@@ -279,6 +280,29 @@ static cwist_health_probe_t probe_unregisters_itself(void *ctx) {
     return (cwist_health_probe_t){.status = CWIST_HEALTH_OK};
 }
 
+/* Removes its own registration and the name cwist_healthz_register() borrowed. */
+static cwist_health_probe_t probe_frees_its_name(void *ctx) {
+    char *name = (char *)ctx;
+    cwist_healthz_unregister(name);
+    memset(name, '#', strlen(name));
+    free(name);
+    return (cwist_health_probe_t){.status = CWIST_HEALTH_OK};
+}
+
+static void test_healthz_borrowed_name(void) {
+    printf("test_healthz_borrowed_name...\n");
+
+    char *name = strdup("borrowed");
+    assert(name);
+    assert(cwist_healthz_register(name, probe_frees_its_name, name));
+
+    char json[128];
+    assert(cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_ALL, json, sizeof(json)));
+    printf("  %s\n", json);
+    assert(strcmp(json, "{\"status\":\"ok\",\"probes\":["
+                        "{\"name\":\"borrowed\",\"status\":\"ok\"}]}") == 0);
+}
+
 static void test_healthz_registered_name(void) {
     printf("test_healthz_registered_name...\n");
 
@@ -324,6 +348,7 @@ int main(void) {
     test_healthz_concurrent_registry();
     test_healthz_kind_filtering();
     test_healthz_registered_name();
+    test_healthz_borrowed_name();
 #ifdef CWIST_TEST_WRAP
     test_healthz_allocation_failure();
 #endif
