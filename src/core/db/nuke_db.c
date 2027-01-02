@@ -182,6 +182,12 @@ static bool nuke_disk_has_tables(sqlite3 *db) {
     return has_tables;
 }
 
+static void nuke_harden_db(sqlite3 *db) {
+    if (!db) return;
+    (void)sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);
+    (void)sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);
+}
+
 /**
  * @brief Run SQLite's integrity check pragma against a database handle.
  * @param db Open SQLite handle to verify.
@@ -493,6 +499,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
         pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;
     }
+    nuke_harden_db(g_nuke.disk_db);
 
     if (!nuke_integrity_ok(g_nuke.disk_db)) {
         fprintf(stderr, "[NukeDB] Integrity check failed for '%s'. Aborting in-memory mode.\n",
@@ -513,6 +520,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
         pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;
     }
+    nuke_harden_db(g_nuke.mem_db);
 
     // 3. Load Disk -> Memory
     pthread_mutex_lock(&g_nuke_lock);
@@ -656,8 +664,7 @@ int cwist_nuke_deserialize(unsigned char *data, sqlite3_int64 data_len) {
         return -1;
     }
     /* Harden the scratch handle before exposing it to an untrusted image. */
-    sqlite3_db_config(scratch, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);
-    sqlite3_db_config(scratch, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);
+    nuke_harden_db(scratch);
     /* An image serialized from a WAL-mode database (what cwist_nuke_serialize()
      * returns) has file format versions 2 in header bytes 18 and 19. An
      * in-memory database cannot use WAL, so reading such an image fails with

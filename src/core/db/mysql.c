@@ -37,6 +37,8 @@
 
 #if defined(CWIST_INTERNAL_MYSQL)
 
+#include <arpa/inet.h>
+
 #define CWIST_MYSQL_MAX_FIELDS 4096U
 #define CWIST_MYSQL_MAX_ROWS 100000U
 #define CWIST_MYSQL_MAX_CELL_BYTES (16U * 1024U * 1024U)
@@ -154,6 +156,25 @@ static bool mysql_streq_ci(const char *a, const char *b) {
         b++;
     }
     return *a == '\0' && *b == '\0';
+}
+
+static bool mysql_addr_is_loopback(const char *host) {
+    struct in_addr v4;
+    if (inet_pton(AF_INET, host, &v4) == 1) {
+        return (ntohl(v4.s_addr) >> 24) == 127U;
+    }
+    struct in6_addr v6;
+    if (inet_pton(AF_INET6, host, &v6) == 1) {
+        return IN6_IS_ADDR_LOOPBACK(&v6) != 0;
+    }
+    return false;
+}
+
+static bool mysql_is_local_target(const char *host, const char *unix_socket) {
+    if (unix_socket && unix_socket[0] != '\0') return true;
+    if (!host || host[0] == '\0') return true;
+    if (mysql_streq_ci(host, "localhost")) return true;
+    return mysql_addr_is_loopback(host);
 }
 
 static bool mysql_parse_ssl_mode(const char *val, cwist_mysql_ssl_mode_t *out_mode) {
@@ -436,6 +457,11 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
     unsigned int local_infile = 0;
     if (mysql_options(mysql->conn, MYSQL_OPT_LOCAL_INFILE, &local_infile) != 0) goto invalid;
 
+    if (ssl_mode == CWIST_MYSQL_SSL_UNSET && !mysql_is_local_target(host, unix_socket)) {
+        /* Require verified TLS by default for non-local TCP connections (#2182). */
+        ssl_mode = CWIST_MYSQL_SSL_REQUIRED;
+    }
+
     if (ssl_mode != CWIST_MYSQL_SSL_UNSET) {
 #if defined(LIBMARIADB) || defined(MARIADB_BASE_VERSION)
         cwist_mysql_bool_t enforce = (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) ? 1 : 0;
@@ -453,7 +479,8 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
         if (ssl_mode == CWIST_MYSQL_SSL_DISABLED) {
             mode = SSL_MODE_DISABLED;
         } else if (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) {
-            mode = SSL_MODE_REQUIRED;
+            /* Map REQUIRED to full CA and hostname verification (#2180). */
+            mode = SSL_MODE_VERIFY_IDENTITY;
         }
         if (mysql_options(mysql->conn, MYSQL_OPT_SSL_MODE, &mode) != 0) goto invalid;
 #else

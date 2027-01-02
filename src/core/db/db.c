@@ -82,12 +82,42 @@ cwist_error_t cwist_db_open(cwist_db **db, const char *path) {
     return err;
 }
 
+static int db_harden_memory_conn(sqlite3 *conn) {
+    int rc = sqlite3_db_config(conn, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);
+    if (rc != SQLITE_OK) return rc;
+    rc = sqlite3_db_config(conn, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);
+    if (rc != SQLITE_OK) return rc;
+    rc = sqlite3_db_config(conn, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, NULL);
+    if (rc != SQLITE_OK) return rc;
+#ifdef SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE
+    rc = sqlite3_db_config(conn, SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE, 0, NULL);
+    if (rc != SQLITE_OK) return rc;
+#endif
+    return SQLITE_OK;
+}
+
+static bool db_integrity_ok(sqlite3 *conn) {
+    if (!conn) return false;
+    sqlite3_stmt *stmt = NULL;
+    bool healthy = false;
+    if (sqlite3_prepare_v2(conn, "PRAGMA integrity_check;", -1, &stmt, NULL) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            const unsigned char *state = sqlite3_column_text(stmt, 0);
+            healthy = (state && strcmp((const char *)state, "ok") == 0);
+        }
+    }
+    if (stmt) sqlite3_finalize(stmt);
+    return healthy;
+}
+
 /**
  * @brief Open a CWIST database from an in-memory SQLite image.
  *
  * The image is copied into SQLite-owned memory (SQLITE_DESERIALIZE_FREEONCLOSE),
- * so the caller keeps ownership of @p buf.  Same connection defaults as
- * cwist_db_open(): FULLMUTEX, no extra pragmas.
+ * so the caller keeps ownership of @p buf.  The handle uses FULLMUTEX,
+ * defensive SQLite hardening (TRUSTED_SCHEMA=0, DEFENSIVE=1,
+ * ENABLE_LOAD_EXTENSION=0, ENABLE_ATTACH_WRITE=0 when supported), header
+ * validation, and PRAGMA integrity_check after deserializing.
  *
  * @param db Receives the handle (NULL on failure).
  * @param buf Serialized SQLite database image.
@@ -97,12 +127,13 @@ cwist_error_t cwist_db_open(cwist_db **db, const char *path) {
  */
 cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, int readonly) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!db || !buf || len == 0 || len > (size_t)INT64_MAX) {
+    if (db) *db = NULL;
+    if (!db || !buf || len < 100 || len > (size_t)INT64_MAX ||
+        memcmp(buf, "SQLite format 3\0", 16) != 0) {
         err.error.err_i16 = -1;
         return err;
     }
 
-    *db = NULL;
     *db = (cwist_db *)cwist_alloc(sizeof(cwist_db));
     if (!*db) {
         err.error.err_i16 = -1;
@@ -113,6 +144,16 @@ cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, i
         sqlite3_open_v2(":memory:", &(*db)->conn,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, NULL);
     if (rc) {
+        cwist_error_t sql_err = make_sqlite_error(rc, (char *)sqlite3_errmsg((*db)->conn));
+        sqlite3_close((*db)->conn);
+        cwist_free(*db);
+        *db = NULL;
+        return sql_err;
+    }
+
+    /* Harden the connection before exposing it to an untrusted image. */
+    rc = db_harden_memory_conn((*db)->conn);
+    if (rc != SQLITE_OK) {
         cwist_error_t sql_err = make_sqlite_error(rc, (char *)sqlite3_errmsg((*db)->conn));
         sqlite3_close((*db)->conn);
         cwist_free(*db);
@@ -146,6 +187,14 @@ cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, i
                              flags);
     if (rc != SQLITE_OK) {
         cwist_error_t sql_err = make_sqlite_error(rc, (char *)sqlite3_errmsg((*db)->conn));
+        sqlite3_close((*db)->conn);
+        cwist_free(*db);
+        *db = NULL;
+        return sql_err;
+    }
+
+    if (!db_integrity_ok((*db)->conn)) {
+        cwist_error_t sql_err = make_sqlite_error(SQLITE_CORRUPT, "SQLite integrity check failed");
         sqlite3_close((*db)->conn);
         cwist_free(*db);
         *db = NULL;
