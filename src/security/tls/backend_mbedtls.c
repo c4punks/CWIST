@@ -1166,7 +1166,7 @@ void cwist_mtls_SSL_CTX_set_tlsext_ticket_key_cb(SSL_CTX *ctx,
 }
 
 void cwist_mtls_ticket_rotate_key(SSL_CTX *ctx, const unsigned char name[16],
-                                  const unsigned char aes_key[32]) {
+                                  const unsigned char aes_key[32], uint64_t generation) {
     if (!ctx || !name || !aes_key) return;
     pthread_mutex_lock(&ctx->lock);
     struct cwist_mtls_ticket *t = ctx->ticket;
@@ -1174,10 +1174,15 @@ void cwist_mtls_ticket_rotate_key(SSL_CTX *ctx, const unsigned char name[16],
     pthread_mutex_unlock(&ctx->lock);
     if (!t) return;
     pthread_mutex_lock(&t->lock);
-    memcpy(t->shared_name, name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES);
-    memcpy(t->shared_aes_key, aes_key, sizeof(t->shared_aes_key));
-    (void)mbedtls_ssl_ticket_rotate(&t->ctx, t->shared_name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
-                                    t->shared_aes_key, sizeof(t->shared_aes_key), t->lifetime);
+    if (generation > t->generation) {
+        memcpy(t->shared_name, name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES);
+        memcpy(t->shared_aes_key, aes_key, sizeof(t->shared_aes_key));
+        t->generation = generation;
+        (void)mbedtls_ssl_ticket_rotate(&t->ctx, t->shared_name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
+                                        t->shared_aes_key, sizeof(t->shared_aes_key), t->lifetime);
+    } else if (generation == t->generation) {
+        (void)cwist_mtls_ticket_sync_locked(t);
+    }
     pthread_mutex_unlock(&t->lock);
     cwist_mtls_ticket_release(t);
 }
