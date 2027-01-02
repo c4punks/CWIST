@@ -1,0 +1,96 @@
+/**
+ * @file util.h
+ * @brief Helpers shared by the sources of the addon: errors and arguments.
+ */
+#ifndef CWIST_JS_UTIL_H
+#define CWIST_JS_UTIL_H
+
+#include <node_api.h>
+
+#include "cwist.h"
+
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Each of these adds the functions of one source file to @p exports. */
+bool register_cookie(napi_env env, napi_value exports);
+
+static inline napi_value throw_error(napi_env env, const char *message) {
+    bool pending = false;
+    napi_is_exception_pending(env, &pending);
+    if (!pending) napi_throw_error(env, NULL, message);
+    return NULL;
+}
+
+#define NAPI_OK(env, call) \
+    do { \
+        if ((call) != napi_ok) return throw_error((env), "cwist: Node-API call failed: " #call); \
+    } while (0)
+
+static inline bool take_error(cwist_error_t err) {
+    bool failed = !cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    return failed;
+}
+
+static inline bool get_args(napi_env env, napi_callback_info info, size_t want, napi_value *argv) {
+    size_t argc = want;
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc < want) {
+        throw_error(env, "cwist: wrong number of arguments");
+        return false;
+    }
+    return true;
+}
+
+static inline void *get_external(napi_env env, napi_value value) {
+    void *data = NULL;
+    if (napi_get_value_external(env, value, &data) != napi_ok || !data) {
+        throw_error(env, "cwist: not a native handle");
+        return NULL;
+    }
+    return data;
+}
+
+/* Copy a string argument; the caller frees it. */
+static inline char *get_string(napi_env env, napi_value value, bool is_latin1) {
+    size_t len = 0;
+    napi_status st = is_latin1 ? napi_get_value_string_latin1(env, value, NULL, 0, &len)
+                               : napi_get_value_string_utf8(env, value, NULL, 0, &len);
+    char *out = st == napi_ok ? malloc(len + 1) : NULL;
+    if (out) {
+        st = is_latin1 ? napi_get_value_string_latin1(env, value, out, len + 1, &len)
+                       : napi_get_value_string_utf8(env, value, out, len + 1, &len);
+        if (st != napi_ok) {
+            free(out);
+            out = NULL;
+        }
+    }
+    if (!out) throw_error(env, "cwist: cannot read a string argument");
+    return out;
+}
+
+/* Like get_string() in UTF-8, and refuses text that C would cut at a NUL. */
+static inline char *get_text(napi_env env, napi_value value) {
+    size_t len = 0;
+    char *out = NULL;
+    if (napi_get_value_string_utf8(env, value, NULL, 0, &len) == napi_ok) {
+        out = get_string(env, value, false);
+        if (out && strlen(out) != len) {
+            free(out);
+            napi_throw_type_error(env, NULL, "the text must not contain a NUL character");
+            return NULL;
+        }
+        return out;
+    }
+    throw_error(env, "cwist: cannot read a string argument");
+    return NULL;
+}
+
+/* Define @p functions on @p exports. */
+static inline bool define_functions(napi_env env, napi_value exports,
+                                    const napi_property_descriptor *functions, size_t count) {
+    return napi_define_properties(env, exports, count, functions) == napi_ok;
+}
+
+#endif
