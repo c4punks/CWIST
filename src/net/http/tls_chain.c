@@ -32,6 +32,7 @@ int cwist_tls_autoload_intermediates(SSL_CTX *ssl_ctx) {
 #include <netdb.h>
 #include <stdio.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
 #include <openssl/bytestring.h>
@@ -45,8 +46,10 @@ int cwist_tls_autoload_intermediates(SSL_CTX *ssl_ctx) {
 #define CWIST_AIA_MAX_RESPONSE_BYTES (1024u * 1024u)
 #define CWIST_AIA_MAX_CHAIN_DEPTH 8
 #define CWIST_AIA_MAX_REDIRECTS 3
+#define CWIST_AIA_MAX_URLS_PER_CERT 4
 #define CWIST_AIA_CONNECT_TIMEOUT_MS 2000L
 #define CWIST_AIA_TIMEOUT_MS 5000L
+#define CWIST_AIA_TOTAL_BUDGET_MS 10000ULL
 
 typedef struct cwist_cert_fetch_buffer {
     uint8_t *data;
@@ -66,6 +69,31 @@ static bool cwist_url_has_http_scheme(const char *url) {
     return url && (strncasecmp(url, "http://", 7) == 0 || strncasecmp(url, "https://", 8) == 0);
 }
 
+static bool cwist_url_has_https_scheme(const char *url) {
+    return url && strncasecmp(url, "https://", 8) == 0;
+}
+
+static uint64_t cwist_aia_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+static uint64_t cwist_aia_deadline_ms(uint64_t budget_ms) {
+    uint64_t now_ms = cwist_aia_now_ms();
+    if (now_ms == 0) return 0;
+    if (UINT64_MAX - now_ms < budget_ms) return UINT64_MAX;
+    return now_ms + budget_ms;
+}
+
+static long cwist_aia_remaining_ms(uint64_t deadline_ms) {
+    if (deadline_ms == 0) return CWIST_AIA_TIMEOUT_MS;
+    uint64_t now_ms = cwist_aia_now_ms();
+    if (now_ms >= deadline_ms) return 0;
+    uint64_t rem = deadline_ms - now_ms;
+    return (rem > (uint64_t)LONG_MAX) ? LONG_MAX : (long)rem;
+}
+
 static bool cwist_ipv4_is_blocked(uint32_t addr_host_order) {
     if ((addr_host_order & 0xFF000000u) == 0x00000000u) return true; /* 0.0.0.0/8 */
     if ((addr_host_order & 0xFF000000u) == 0x0A000000u) return true; /* 10.0.0.0/8 */
@@ -74,8 +102,11 @@ static bool cwist_ipv4_is_blocked(uint32_t addr_host_order) {
     if ((addr_host_order & 0xFFFF0000u) == 0xA9FE0000u) return true; /* 169.254.0.0/16 */
     if ((addr_host_order & 0xFFF00000u) == 0xAC100000u) return true; /* 172.16.0.0/12 */
     if ((addr_host_order & 0xFFFFFF00u) == 0xC0000000u) return true; /* 192.0.0.0/24 */
+    if ((addr_host_order & 0xFFFFFF00u) == 0xC0000200u) return true; /* 192.0.2.0/24 TEST-NET-1 */
     if ((addr_host_order & 0xFFFF0000u) == 0xC0A80000u) return true; /* 192.168.0.0/16 */
     if ((addr_host_order & 0xFFFE0000u) == 0xC6120000u) return true; /* 198.18.0.0/15 */
+    if ((addr_host_order & 0xFFFFFF00u) == 0xC6336400u) return true; /* 198.51.100.0/24 TEST-NET-2 */
+    if ((addr_host_order & 0xFFFFFF00u) == 0xCB007100u) return true; /* 203.0.113.0/24 TEST-NET-3 */
     if ((addr_host_order & 0xF0000000u) == 0xE0000000u) return true; /* 224.0.0.0/4 multicast */
     if ((addr_host_order & 0xF0000000u) == 0xF0000000u) return true; /* 240.0.0.0/4 reserved */
     return false;
@@ -123,6 +154,20 @@ static bool cwist_cert_ip_is_blocked(const struct sockaddr *sa) {
             return cwist_ipv4_is_blocked(v4);
         }
 
+        /* IPv4-translated ::ffff:0:0:0/96 (RFC 2765) */
+        bool v4_translated = true;
+        for (int i = 0; i < 8; i++) {
+            if (b[i] != 0) {
+                v4_translated = false;
+                break;
+            }
+        }
+        if (v4_translated && b[8] == 0xFF && b[9] == 0xFF && b[10] == 0x00 && b[11] == 0x00) {
+            uint32_t v4 = ((uint32_t)b[12] << 24) | ((uint32_t)b[13] << 16) |
+                          ((uint32_t)b[14] << 8) | (uint32_t)b[15];
+            return cwist_ipv4_is_blocked(v4);
+        }
+
         /* NAT64 well-known prefix 64:ff9b::/96 */
         if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B &&
             b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0 &&
@@ -143,6 +188,15 @@ static bool cwist_cert_ip_is_blocked(const struct sockaddr *sa) {
 
         /* Teredo prefix 2001::/32 (RFC 4380) */
         if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return true;
+
+        /* Documentation prefix 2001:db8::/32 (RFC 3849) */
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return true;
+
+        /* Benchmarking prefix 2001:2::/48 (RFC 5180) */
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x02 &&
+            b[4] == 0x00 && b[5] == 0x00) {
+            return true;
+        }
 
         /* Deprecated IPv4-compatible ::a.b.c.d */
         if (v4_mapped && b[10] == 0 && b[11] == 0) {
@@ -220,6 +274,8 @@ static bool cwist_cert_url_parse_host_port(const char *url, char *host_out, size
             port = (int)parsed;
         }
     }
+
+    if (port != default_port) return false;
 
     size_t host_len = (size_t)(host_end - host_start);
     if (host_len == 0 || host_len >= host_cap) return false;
@@ -346,7 +402,8 @@ static size_t cwist_cert_fetch_write_cb(void *ptr, size_t size, size_t nmemb, vo
  * @param out fetch buffer to fill; must not be NULL.
  * @return true on success, false on failure.
  */
-static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) {
+static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out,
+                                 uint64_t deadline_ms) {
     if (!cwist_url_has_http_scheme(url) || !out) return false;
     memset(out, 0, sizeof(*out));
 
@@ -358,6 +415,17 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
 
     for (int hop = 0; hop <= CWIST_AIA_MAX_REDIRECTS; hop++) {
         if (!cwist_url_has_http_scheme(current_url)) break;
+
+        long timeout_ms = CWIST_AIA_TIMEOUT_MS;
+        long connect_timeout_ms = CWIST_AIA_CONNECT_TIMEOUT_MS;
+        if (deadline_ms > 0) {
+            long rem_ms = cwist_aia_remaining_ms(deadline_ms);
+            if (rem_ms <= 0) break;
+            if (rem_ms < timeout_ms) timeout_ms = rem_ms;
+            if (rem_ms < connect_timeout_ms) connect_timeout_ms = rem_ms;
+        }
+
+        bool from_https = cwist_url_has_https_scheme(current_url);
 
         struct curl_slist *resolve = cwist_cert_resolve_and_pin(current_url);
         if (!resolve) break;
@@ -376,8 +444,8 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
         curl_easy_setopt(curl, CURLOPT_NOPROXY, "*");
         curl_easy_setopt(curl, CURLOPT_RESOLVE, resolve);
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
-        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, CWIST_AIA_CONNECT_TIMEOUT_MS);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, CWIST_AIA_TIMEOUT_MS);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connect_timeout_ms);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, timeout_ms);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
         curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-TLS-AIA/1.0");
@@ -397,7 +465,10 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
             if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                 curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirect_url);
                 if (redirect_url && redirect_url[0]) {
-                    char *next_url = cwist_strdup(redirect_url);
+                    bool redirect_allowed =
+                        cwist_url_has_http_scheme(redirect_url) &&
+                        (!from_https || cwist_url_has_https_scheme(redirect_url));
+                    char *next_url = redirect_allowed ? cwist_strdup(redirect_url) : NULL;
                     curl_easy_cleanup(curl);
                     curl_slist_free_all(resolve);
                     cwist_free(current_url);
@@ -735,9 +806,9 @@ static char *cwist_dup_aia_uri(const ACCESS_DESCRIPTION *desc) {
  * @param subject certificate whose issuer is sought.
  * @return newly referenced issuer certificate (caller frees), or NULL.
  */
-static X509 *cwist_fetch_issuer_from_url(const char *url, X509 *subject) {
+static X509 *cwist_fetch_issuer_from_url(const char *url, X509 *subject, uint64_t deadline_ms) {
     cwist_cert_fetch_buffer buf = {0};
-    if (!cwist_fetch_cert_url(url, &buf)) return NULL;
+    if (!cwist_fetch_cert_url(url, &buf, deadline_ms)) return NULL;
 
     STACK_OF(X509) *certs = cwist_parse_certificates(buf.data, buf.len);
     cwist_free(buf.data);
@@ -756,15 +827,17 @@ static X509 *cwist_fetch_issuer_from_url(const char *url, X509 *subject) {
  * @brief Fetch an issuer certificate via the subject's AIA caIssuers URLs.
  *
  * Iterates the subject's Authority Information Access extension and tries
- * each http/https caIssuers URI in order until a valid issuer is found.
+ * up to CWIST_AIA_MAX_URLS_PER_CERT http/https caIssuers URIs in order
+ * within the remaining wall-clock budget until a valid issuer is found.
  * OpenSSL error state is cleared if no AIA extension is present. On
  * success the returned X509 owns one new reference that the caller must
  * free.
  *
  * @param subject certificate whose AIA extension should be consulted.
+ * @param deadline_ms monotonic deadline in milliseconds (0 = no deadline).
  * @return newly referenced issuer certificate (caller frees), or NULL.
  */
-static X509 *cwist_fetch_issuer_from_aia(X509 *subject) {
+static X509 *cwist_fetch_issuer_from_aia(X509 *subject, uint64_t deadline_ms) {
     if (!subject) return NULL;
 
     AUTHORITY_INFO_ACCESS *aia =
@@ -775,12 +848,17 @@ static X509 *cwist_fetch_issuer_from_aia(X509 *subject) {
     }
 
     X509 *issuer = NULL;
+    size_t attempts = 0;
     for (size_t i = 0; i < sk_ACCESS_DESCRIPTION_num(aia); i++) {
+        if (attempts >= CWIST_AIA_MAX_URLS_PER_CERT) break;
+        if (deadline_ms > 0 && cwist_aia_remaining_ms(deadline_ms) <= 0) break;
+
         ACCESS_DESCRIPTION *desc = sk_ACCESS_DESCRIPTION_value(aia, i);
         char *url = cwist_dup_aia_uri(desc);
         if (!url) continue;
 
-        issuer = cwist_fetch_issuer_from_url(url, subject);
+        attempts++;
+        issuer = cwist_fetch_issuer_from_url(url, subject, deadline_ms);
         cwist_free(url);
         if (issuer) break;
     }
@@ -839,12 +917,15 @@ unsigned long cwist_tls_sess_cache_size(void) {
 int cwist_tls_autoload_intermediates(SSL_CTX *ssl_ctx) {
     if (!ssl_ctx) return -1;
 
+    uint64_t deadline_ms = cwist_aia_deadline_ms(CWIST_AIA_TOTAL_BUDGET_MS);
     int added = 0;
     for (int depth = 0; depth < CWIST_AIA_MAX_CHAIN_DEPTH; depth++) {
+        if (deadline_ms > 0 && cwist_aia_remaining_ms(deadline_ms) <= 0) break;
+
         X509 *tail = cwist_ctx_chain_tail(ssl_ctx);
         if (!tail || cwist_x509_is_self_signed(tail)) break;
 
-        X509 *issuer = cwist_fetch_issuer_from_aia(tail);
+        X509 *issuer = cwist_fetch_issuer_from_aia(tail, deadline_ms);
         if (!issuer) break;
 
         if (cwist_x509_is_self_signed(issuer)) {
