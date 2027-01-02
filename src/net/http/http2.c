@@ -496,6 +496,7 @@ typedef struct cwist_h2_stream {
     size_t sse_buf_sent;
     bool sse_eof;
     struct cwist_h2_stream *next;
+    struct cwist_h2_stream *hash_next;
 } h2_stream;
 
 /* HPACK dynamic table entry (RFC 7541 section 4), one allocation holding
@@ -1082,9 +1083,17 @@ static bool h2w_submit(h2_job *j) {
     return true;
 }
 
+/* Power-of-two chained hash bucket count for O(1) stream lookup by ID. */
+#define H2_STREAM_BUCKETS 128u
+
+static inline size_t h2_stream_bucket_index(uint32_t stream_id) {
+    return (size_t)((stream_id >> 1) & (H2_STREAM_BUCKETS - 1u));
+}
+
 typedef struct h2_conn {
     cwist_https_connection *conn;
     h2_stream *streams;
+    h2_stream *stream_buckets[H2_STREAM_BUCKETS];
     uint32_t peer_max_frame_size;
     uint32_t peer_initial_window_size;
     uint32_t peer_max_concurrent_streams;
@@ -1385,6 +1394,8 @@ static void h2_conn_destroy(h2_conn *hc) {
         cwist_free(s);
         s = next;
     }
+    hc->streams = NULL;
+    memset(hc->stream_buckets, 0, sizeof(hc->stream_buckets));
     if (hc->hooks && hc->hooks->on_conn_close) hc->hooks->on_conn_close(hc->hook_ctx);
     cwist_free(hc->cont_buf);
     cwist_free(hc->rx_payload);
@@ -1556,10 +1567,10 @@ static bool h2_conn_consume_window_update_budget(h2_conn *hc) {
  * @return Matching stream, or NULL when no such stream is open.
  */
 static h2_stream *h2_stream_find(h2_conn *hc, uint32_t stream_id) {
-    h2_stream *s = hc->streams;
+    h2_stream *s = hc->stream_buckets[h2_stream_bucket_index(stream_id)];
     while (s) {
         if (s->stream_id == stream_id) return s;
-        s = s->next;
+        s = s->hash_next;
     }
     return NULL;
 }
@@ -1594,6 +1605,9 @@ static h2_stream *h2_stream_create(h2_conn *hc, uint32_t stream_id) {
     s->fc.send_window = hc->peer_initial_window_size;
     s->next = hc->streams;
     hc->streams = s;
+    size_t b = h2_stream_bucket_index(stream_id);
+    s->hash_next = hc->stream_buckets[b];
+    hc->stream_buckets[b] = s;
     if (stream_id & 1u)
         hc->active_client_streams++;
     else
@@ -1640,36 +1654,50 @@ static void h2_job_cancel(cwist_h2_async_queue *q, uint32_t stream_id) {
 }
 
 static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
+    size_t b = h2_stream_bucket_index(stream_id);
+    h2_stream **bp = &hc->stream_buckets[b];
+    h2_stream *s = NULL;
+    while (*bp) {
+        if ((*bp)->stream_id == stream_id) {
+            s = *bp;
+            *bp = s->hash_next;
+            s->hash_next = NULL;
+            break;
+        }
+        bp = &(*bp)->hash_next;
+    }
+    if (!s) return;
+
     h2_stream **pp = &hc->streams;
     while (*pp) {
-        h2_stream *s = *pp;
-        if (s->stream_id == stream_id) {
+        if (*pp == s) {
             *pp = s->next;
-            if (s->dispatched && hc->async_q) h2_job_cancel(hc->async_q, stream_id);
-            if (stream_id & 1u) {
-                if (hc->active_client_streams > 0) hc->active_client_streams--;
-            } else {
-                if (hc->active_server_streams > 0) hc->active_server_streams--;
-            }
-            hc->body_buffered -= s->body_charged;
-            s->body_charged = 0;
-            h2_stream_drain_waiters(hc, s);
-            h2_stream_cleanup_sse(s);
-            if (s->hook_ctx && hc->hooks && hc->hooks->on_close)
-                hc->hooks->on_close(hc->hook_ctx, s->hook_ctx);
-            h2_stream_response_discard(s);
-            if (s->req) cwist_http_request_destroy(s->req);
-            cwist_seq_assembler_destroy(s->body_assembler);
-            if (hc->stream_pool_count < 16) {
-                s->next = hc->stream_pool;
-                hc->stream_pool = s;
-                hc->stream_pool_count++;
-            } else {
-                cwist_free(s);
-            }
-            return;
+            break;
         }
-        pp = &s->next;
+        pp = &(*pp)->next;
+    }
+
+    if (s->dispatched && hc->async_q) h2_job_cancel(hc->async_q, stream_id);
+    if (stream_id & 1u) {
+        if (hc->active_client_streams > 0) hc->active_client_streams--;
+    } else {
+        if (hc->active_server_streams > 0) hc->active_server_streams--;
+    }
+    hc->body_buffered -= s->body_charged;
+    s->body_charged = 0;
+    h2_stream_drain_waiters(hc, s);
+    h2_stream_cleanup_sse(s);
+    if (s->hook_ctx && hc->hooks && hc->hooks->on_close)
+        hc->hooks->on_close(hc->hook_ctx, s->hook_ctx);
+    h2_stream_response_discard(s);
+    if (s->req) cwist_http_request_destroy(s->req);
+    cwist_seq_assembler_destroy(s->body_assembler);
+    if (hc->stream_pool_count < 16) {
+        s->next = hc->stream_pool;
+        hc->stream_pool = s;
+        hc->stream_pool_count++;
+    } else {
+        cwist_free(s);
     }
 }
 
@@ -2060,11 +2088,19 @@ static int h2_out_flush_raw(h2_conn *hc) {
     return 0;
 }
 
-static int h2_out_append_raw(h2_conn *hc, const void *buf, size_t len) {
+static int h2_out_append_noflush_raw(h2_conn *hc, const void *buf, size_t len) {
     if (len == 0) return 0;
-    if (hc->out_len + len > hc->out_cap) {
+    if (len > SIZE_MAX - hc->out_len) return -1;
+    size_t need = hc->out_len + len;
+    if (need > hc->out_cap) {
         size_t cap = hc->out_cap ? hc->out_cap : 16384;
-        while (cap < hc->out_len + len) cap *= 2;
+        while (cap < need) {
+            if (cap > SIZE_MAX / 2) {
+                cap = need;
+                break;
+            }
+            cap *= 2;
+        }
         unsigned char *nb = (unsigned char *)cwist_realloc(hc->out_buf, cap);
         if (!nb) return -1;
         hc->out_buf = nb;
@@ -2072,6 +2108,11 @@ static int h2_out_append_raw(h2_conn *hc, const void *buf, size_t len) {
     }
     memcpy(hc->out_buf + hc->out_len, buf, len);
     hc->out_len += len;
+    return 0;
+}
+
+static int h2_out_append_raw(h2_conn *hc, const void *buf, size_t len) {
+    if (h2_out_append_noflush_raw(hc, buf, len) != 0) return -1;
     if (hc->out_len >= h2_batch_threshold()) return h2_out_flush_raw(hc);
     return 0;
 }
@@ -2112,9 +2153,10 @@ static int h2_write_frame(h2_conn *hc, uint8_t type, uint8_t flags, uint32_t str
     h2_out_lock(hc);
     bool prefix = h2_headers_need_size_update(hc, type);
     h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
-    int rc = h2_out_append_raw(hc, frame, sizeof(frame));
-    if (rc == 0 && prefix) rc = h2_out_append_raw(hc, &h2_hpack_size_update_zero, 1);
-    if (rc == 0 && len > 0 && payload) rc = h2_out_append_raw(hc, payload, len);
+    int rc = h2_out_append_noflush_raw(hc, frame, sizeof(frame));
+    if (rc == 0 && prefix) rc = h2_out_append_noflush_raw(hc, &h2_hpack_size_update_zero, 1);
+    if (rc == 0 && len > 0 && payload) rc = h2_out_append_noflush_raw(hc, payload, len);
+    if (rc == 0 && hc->out_len >= h2_batch_threshold()) rc = h2_out_flush_raw(hc);
     h2_out_unlock(hc);
     return rc;
 }
@@ -3492,31 +3534,62 @@ static bool h2_status_forbids_body(int status_code) {
  * @param head The response answers a HEAD request.
  * @return Bytes written, or 0 when @p dst_cap is too small.
  */
+/* RFC 9110 section 5.6.2 token character (tchar) lookup table. */
+static const uint8_t h2_tchar_lut[256] = {
+    /* 0x00-0x1f */ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    /* 0x20-0x2f */ 0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0,
+    /* 0x30-0x3f */ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    /* 0x40-0x4f */ 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    /* 0x50-0x5f */ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1,
+    /* 0x60-0x6f */ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    /* 0x70-0x7f */ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0,
+};
+
 static bool h2_response_header_name_is_valid(const char *name, size_t len) {
     if (!name || len == 0) return false;
     for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)name[i];
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
-        switch (c) {
-            case '!':
-            case '#':
-            case '$':
-            case '%':
-            case '&':
-            case '\'':
-            case '*':
-            case '+':
-            case '-':
-            case '.':
-            case '^':
-            case '_':
-            case '`':
-            case '|':
-            case '~': break;
-            default: return false;
-        }
+        if (!h2_tchar_lut[(unsigned char)name[i]]) return false;
     }
     return true;
+}
+
+/* Format unsigned 64-bit integer as base-10 ASCII into dst (capacity >= 21).
+ * Returns length excluding the trailing NUL byte. */
+static size_t h2_fmt_u64(uint64_t val, char *dst) {
+    static const char digits[200] =
+        "0001020304050607080910111213141516171819"
+        "2021222324252627282930313233343536373839"
+        "4041424344454647484950515253545556575859"
+        "6061626364656667686970717273747576777879"
+        "8081828384858687888990919293949596979899";
+    char tmp[24];
+    char *p = tmp + sizeof(tmp);
+    *--p = '\0';
+    while (val >= 100u) {
+        uint64_t idx = (val % 100u) * 2u;
+        val /= 100u;
+        p -= 2;
+        memcpy(p, digits + idx, 2);
+    }
+    if (val >= 10u) {
+        uint64_t idx = val * 2u;
+        p -= 2;
+        memcpy(p, digits + idx, 2);
+    } else {
+        *--p = (char)('0' + val);
+    }
+    size_t len = (size_t)((tmp + sizeof(tmp) - 1) - p);
+    memcpy(dst, p, len + 1);
+    return len;
+}
+
+static size_t h2_fmt_int(int val, char *dst) {
+    if (val < 0) {
+        *dst++ = '-';
+        return 1u + h2_fmt_u64((uint64_t)(-(int64_t)val), dst);
+    }
+    return h2_fmt_u64((uint64_t)val, dst);
 }
 
 static bool h2_response_header_value_is_valid(const char *value, size_t len) {
@@ -3678,7 +3751,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             break;
         default: {
             char status_str[16];
-            snprintf(status_str, sizeof(status_str), "%d", res->status_code);
+            size_t status_len = h2_fmt_int(res->status_code, status_str);
             if (pos + 1 > dst_cap) return 0;
             dst[pos] = 0x00;
             size_t n = h2_encode_integer(dst + pos, dst_cap - pos, 0, 4);
@@ -3690,7 +3763,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             n = h2_encode_string(dst + pos, dst_cap - pos, status_str);
             if (n == 0) return 0;
             pos += n;
-            list_size = h2_header_list_add(list_size, 7, strlen(status_str));
+            list_size = h2_header_list_add(list_size, 7, status_len);
             break;
         }
     }
@@ -3722,7 +3795,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
 
     if (!grpc_mode && (!bodyless || (res->status_code == 304 && have_app_length))) {
         char cl_str[32];
-        snprintf(cl_str, sizeof(cl_str), "%zu", have_app_length ? app_length : body_len);
+        size_t cl_len = h2_fmt_u64((uint64_t)(have_app_length ? app_length : body_len), cl_str);
         int name_idx = 28; /* RFC 7541 static table: content-length */
         if (name_idx > 0) {
             if (pos + 1 > dst_cap) return 0;
@@ -3743,7 +3816,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
         size_t n = h2_encode_string(dst + pos, dst_cap - pos, cl_str);
         if (n == 0) return 0;
         pos += n;
-        list_size = h2_header_list_add(list_size, 14, strlen(cl_str));
+        list_size = h2_header_list_add(list_size, 14, cl_len);
     }
 
     bool have_date = false;
@@ -3882,12 +3955,26 @@ static int h2_send_header_block(h2_conn *hc, cwist_https_connection *conn, uint3
     return rc;
 }
 
-/* Encode response headers into a heap buffer that doubles until the block
- * fits (up to 1 MiB).  The old fixed 8 KiB stack buffer made any response
- * with a large header set (big cookies, JWTs) abort the whole connection,
- * which browsers surface as ERR_INVALID_RESPONSE. */
-static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t *out_len,
-                                               uint64_t *out_list_size, bool grpc_mode, bool head) {
+/* Encode response headers into stack_buf if provided and large enough,
+ * falling back to a heap buffer that doubles until the block fits (up to
+ * 1 MiB).  The old fixed 8 KiB stack buffer made any response with a large
+ * header set (big cookies, JWTs) abort the whole connection, which browsers
+ * surface as ERR_INVALID_RESPONSE. */
+static unsigned char *h2_encode_response_block_buf(cwist_http_response *res,
+                                                   unsigned char *stack_buf, size_t stack_cap,
+                                                   size_t *out_len, uint64_t *out_list_size,
+                                                   bool grpc_mode, bool head) {
+    if (stack_buf && stack_cap > 0) {
+        uint64_t list_size = 0;
+        size_t n =
+            h2_encode_response_headers(res, stack_buf, stack_cap, grpc_mode, head, &list_size);
+        if (n > 0) {
+            *out_len = n;
+            if (out_list_size) *out_list_size = list_size;
+            return stack_buf;
+        }
+        if (res->stream_mode) return NULL;
+    }
     size_t cap = 16384;
     unsigned char *buf = NULL;
     while (cap <= (1u << 20)) {
@@ -3904,10 +3991,16 @@ static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t 
             if (out_list_size) *out_list_size = list_size;
             return buf;
         }
+        if (res->stream_mode) break;
         cap *= 2;
     }
     cwist_free(buf);
     return NULL;
+}
+
+static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t *out_len,
+                                               uint64_t *out_list_size, bool grpc_mode, bool head) {
+    return h2_encode_response_block_buf(res, NULL, 0, out_len, out_list_size, grpc_mode, head);
 }
 
 /* Encode literal (never-indexed, non-huffman) header pairs; used for
@@ -4138,9 +4231,12 @@ static int h2_stream_write_frame_prefixed_locked(h2_conn *hc, uint8_t type, uint
                                                  uint32_t len, bool prefix) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
     h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
-    if (h2_out_append_raw(hc, frame, sizeof(frame)) != 0) return -1;
-    if (prefix && h2_out_append_raw(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
-    if (len > 0 && payload) return h2_out_append_raw(hc, payload, len);
+    if (h2_out_append_noflush_raw(hc, frame, sizeof(frame)) != 0) return -1;
+    if (prefix && h2_out_append_noflush_raw(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
+    if (len > 0 && payload) {
+        if (h2_out_append_noflush_raw(hc, payload, len) != 0) return -1;
+    }
+    if (hc->out_len >= h2_batch_threshold()) return h2_out_flush_raw(hc);
     return 0;
 }
 
@@ -4568,13 +4664,14 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
             body_len = 0;
             if (!grpc_mode) header_flags |= CWIST_HTTP2_FLAG_END_STREAM;
         }
+        unsigned char stack_block[4096];
         size_t block_len = 0;
         uint64_t list_size = 0;
-        unsigned char *block =
-            h2_encode_response_block(res, &block_len, &list_size, grpc_mode, head);
+        unsigned char *block = h2_encode_response_block_buf(
+            res, stack_block, sizeof(stack_block), &block_len, &list_size, grpc_mode, head);
         if (!block) return -1;
         if (h2_exceeds_peer_header_list_size(hc, list_size)) {
-            cwist_free(block);
+            if (block != stack_block) cwist_free(block);
             CWIST_LOG_WARN("[HTTP/2] stream %u response headers (%llu bytes) exceed peer "
                            "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
                            stream_id, (unsigned long long)list_size);
@@ -4582,7 +4679,7 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
         }
         int rc = h2_send_header_block(hc, hc->conn, stream_id, block, block_len, max_frame,
                                       header_flags);
-        cwist_free(block);
+        if (block != stack_block) cwist_free(block);
         if (rc != 0) return -1;
         s->response_headers_sent = true;
     }
