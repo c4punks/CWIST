@@ -862,7 +862,9 @@ static struct cwist_h3_async_queue *h3_async_queue_create(void) {
     if (pipe(pfds) == 0) {
         for (int i = 0; i < 2; i++) {
             int fl = fcntl(pfds[i], F_GETFL, 0);
-            if (fl >= 0) fcntl(pfds[i], F_SETFL, fl | O_NONBLOCK);
+            if (fl >= 0) (void)fcntl(pfds[i], F_SETFL, fl | O_NONBLOCK);
+            int fd_fl = fcntl(pfds[i], F_GETFD, 0);
+            if (fd_fl >= 0) (void)fcntl(pfds[i], F_SETFD, fd_fl | FD_CLOEXEC);
         }
         q->wake_rd = pfds[0];
         q->wake_wr = pfds[1];
@@ -5463,7 +5465,7 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     }
 
 #ifdef __linux__
-    int epoll_fd = epoll_create1(0);
+    int epoll_fd = epoll_create1(EPOLL_CLOEXEC);
     if (epoll_fd < 0) {
         free(pkt_buf);
         err.error.err_i16 = -1;

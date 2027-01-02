@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -44,6 +45,10 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
         perror("kqueue");
         cwist_free(q);
         return NULL;
+    }
+    {
+        int kq_fl = fcntl(q->kq_fd, F_GETFD, 0);
+        if (kq_fl >= 0) (void)fcntl(q->kq_fd, F_SETFD, kq_fl | FD_CLOEXEC);
     }
 
     /* The stop wake. No EV_CLEAR: once stop triggers it, it stays active and
