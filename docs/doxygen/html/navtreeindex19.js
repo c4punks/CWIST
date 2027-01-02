@@ -1,5 +1,6 @@
 var NAVTREEINDEX19 =
 {
+"da/dc5/md_docs_2api_2grpc.html#autotoc_md187":[6,3,2],
 "da/dc5/md_docs_2api_2grpc.html#autotoc_md188":[6,4],
 "da/dc7/net_2graphql_2graphql__ws_8h.html":[128,0,1,0,2,1,1],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#a1d170e2b98b9bb2a22d7789eb0cfce5b":[128,0,1,0,2,1,1,8],
@@ -248,6 +249,5 @@ var NAVTREEINDEX19 =
 "db/d2e/backend__mbedtls_8c.html#a954fb9946cd0472c34be22eafdc2ee1a":[128,0,2,3,2,1,11],
 "db/d2e/backend__mbedtls_8c.html#a96e1b0080476062da35b03117ca4225d":[128,0,2,3,2,1,8],
 "db/d2e/backend__mbedtls_8c.html#a98fe4c30fb1b76c7f518f5a6a6eacf4c":[128,0,2,3,2,1,33],
-"db/d2e/backend__mbedtls_8c.html#a9965527113e3fab02cd02b8e74a798e9":[128,0,2,3,2,1,36],
-"db/d2e/backend__mbedtls_8c.html#a9a363bc25a9d270a0790faf64904bd4c":[128,0,2,3,2,1,56]
+"db/d2e/backend__mbedtls_8c.html#a9965527113e3fab02cd02b8e74a798e9":[128,0,2,3,2,1,36]
 };
