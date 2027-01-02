@@ -2,9 +2,10 @@
   "targets": [
     {
       "target_name": "cwist",
-      "sources": ["src/addon.c", "src/client.c", "src/cookie.c", "src/db.c",
-                  "src/health.c", "src/jwt.c", "src/messaging.c", "src/platform.c",
-                  "src/schema.c", "src/security.c", "src/template.c"],
+      "sources": ["src/addon.c", "src/app_realtime.c", "src/client.c", "src/cookie.c",
+                  "src/core_extra.c", "src/db.c", "src/health.c", "src/http3.c", "src/jwt.c",
+                  "src/messaging.c", "src/platform.c", "src/realtime.c", "src/schema.c",
+                  "src/security.c", "src/server_extra.c", "src/template.c"],
       "defines": ["NAPI_VERSION=8"],
       "libraries": ["<!@(sh tools/cwist-flags.sh libs)"],
       "conditions": [

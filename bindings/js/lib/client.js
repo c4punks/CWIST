@@ -124,6 +124,15 @@ class HttpClient {
     return this;
   }
 
+  setClientCert(certPath, keyPath) {
+    native.httpClientSetClientCert(
+      this.#handle,
+      certPath ? checkText(certPath, 'certPath') : '',
+      keyPath ? checkText(keyPath, 'keyPath') : '',
+    );
+    return this;
+  }
+
   setFileRoot(rootDir) {
     return native.httpClientSetFileRoot(this.#handle, rootDir ? checkText(rootDir, 'rootDir') : '');
   }

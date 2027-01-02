@@ -226,6 +226,11 @@ static js_db_pool *require_open_pool(napi_env env, napi_value value) {
     return p;
 }
 
+cwist_db_pool_t *unwrap_db_pool(napi_env env, napi_value value) {
+    js_db_pool *p = get_external(env, value);
+    return p ? p->pool : NULL;
+}
+
 static napi_value wrap_db(napi_env env, js_db *h) {
     napi_value handle = NULL;
     if (napi_create_external(env, h, db_finalize, NULL, &handle) != napi_ok) {
@@ -379,15 +384,42 @@ static napi_value db_pool_create(napi_env env, napi_callback_info info) {
     return handle;
 }
 
-/* dbPoolDestroy(pool) */
+/* dbPoolDestroy(pool[, timeoutMs]) -> boolean */
 static napi_value db_pool_destroy(napi_env env, napi_callback_info info) {
-    napi_value argv[1];
-    if (!get_args(env, info, 1, argv)) return NULL;
+    napi_value argv[2], out = NULL;
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok || argc < 1) {
+        return throw_error(env, "cwist: wrong number of arguments");
+    }
     js_db_pool *p = get_external(env, argv[0]);
     if (!p) return NULL;
+    bool use_timeout = false;
+    int32_t timeout_ms = -1;
+    if (argc >= 2) {
+        napi_valuetype type = napi_undefined;
+        if (napi_typeof(env, argv[1], &type) != napi_ok) {
+            return throw_error(env, "cwist: cannot inspect timeout argument");
+        }
+        if (type != napi_undefined && type != napi_null) {
+            NAPI_OK(env, napi_get_value_int32(env, argv[1], &timeout_ms));
+            use_timeout = true;
+        }
+    }
+    bool destroyed = false;
     p->closing = true;
-    pool_maybe_destroy(p);
-    return NULL;
+    if (use_timeout) {
+        if (p->pool) {
+            destroyed = cwist_db_pool_destroy_timeout(p->pool, (int)timeout_ms);
+            if (destroyed) p->pool = NULL;
+        } else {
+            destroyed = true;
+        }
+    } else {
+        pool_maybe_destroy(p);
+        destroyed = (p->pool == NULL);
+    }
+    NAPI_OK(env, napi_get_boolean(env, destroyed, &out));
+    return out;
 }
 
 /* dbPoolAcquire(pool, timeoutMs) -> db handle or null on timeout/error */
