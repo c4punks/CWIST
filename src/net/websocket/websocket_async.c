@@ -112,6 +112,7 @@ struct cwist_websocket_async {
     ws_async_park_node *park_head;
     ws_async_park_node *park_tail;
     size_t parked_bytes;
+    size_t parked_nodes;
     uint32_t park_deadline_sec;
 
     uint32_t last_active_sec; /* Monotonic timestamp of last frame activity (idle reaping). */
@@ -215,6 +216,7 @@ static void ws_async_park_clear(cwist_websocket_async *ws) {
     }
     ws->park_head = ws->park_tail = NULL;
     ws->parked_bytes = 0;
+    ws->parked_nodes = 0;
 }
 
 /**
@@ -339,6 +341,7 @@ static void ws_async_terminate(cwist_websocket_async *ws) {
 }
 
 #define WS_ASYNC_MAX_PARKED_BYTES_DEFAULT (16 * 1024 * 1024 + 10)
+#define WS_ASYNC_MAX_PARKED_NODES 4096u
 
 static size_t ws_async_park_limit(void) {
     static _Atomic long cached = -1;
@@ -538,6 +541,11 @@ static bool ws_async_close_drained(const cwist_websocket_async *ws) {
     return ws->closed && !ws->closing && ws->park_head == NULL && !ws_async_write_armed(ws);
 }
 
+static bool ws_async_close_expired(const cwist_websocket_async *ws, uint32_t now) {
+    return ws->closed && !ws->closing && ws->park_head != NULL && ws->park_deadline_sec > 0 &&
+           now > ws->park_deadline_sec;
+}
+
 /* Keepalive Ping (#1577 follow-up): the async counterpart of the Ping the
  * blocking path sends while a read waits. A connection that received
  * nothing, and was not pinged, for CWIST_WS_PING_INTERVAL_SEC gets a Ping;
@@ -579,7 +587,8 @@ static void ws_async_sweep_post_cb(void *ctx) {
         cwist_websocket_async *victim = NULL;
         for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next) {
             if ((timeout_sec > 0 && ws_async_idle_expired(ws, now, timeout_sec)) ||
-                ws->ping_failed || ws_async_close_drained(ws)) {
+                ws->ping_failed || ws_async_close_drained(ws) ||
+                ws_async_close_expired(ws, now)) {
                 victim = ws;
                 break;
             }
@@ -868,6 +877,7 @@ static int ws_async_park_drain(cwist_websocket_async *ws, bool *made_progress) {
             if (node->off == node->len) {
                 ws->park_head = node->next;
                 if (!ws->park_head) ws->park_tail = NULL;
+                if (ws->parked_nodes > 0) ws->parked_nodes--;
                 cwist_free(node->buf);
                 cwist_free(node);
             }
@@ -947,7 +957,8 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     if (!frame) return -1;
 
     size_t limit = ws_async_park_limit();
-    if (frame_len > limit || ws->parked_bytes > limit - frame_len) {
+    if (ws->parked_nodes >= WS_ASYNC_MAX_PARKED_NODES || frame_len > limit ||
+        ws->parked_bytes > limit - frame_len) {
         cwist_free(frame);
         return 1;
     }
@@ -970,6 +981,7 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
         ws->park_head = node;
     ws->park_tail = node;
     ws->parked_bytes += frame_len;
+    ws->parked_nodes++;
 
     bool made_progress = false;
     int drain_rc = ws_async_park_drain(ws, &made_progress);
@@ -1137,11 +1149,19 @@ static void ws_async_schedule_close(cwist_websocket_async *ws) {
     if (!cwist_reactor_timer_arm(ws->reactor, &ws->close_timer, 0)) ws_async_sweep_kick(ws);
 }
 
-void cwist_websocket_async_close(cwist_websocket_async *ws) {
-    if (!ws || ws->closed) return;
-    ws->closed = true;
-    /* Best-effort CLOSE frame; failure still tears the connection down. */
-    if (ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, NULL, 0) != 0) {
+static void ws_async_schedule_close_deadline(cwist_websocket_async *ws) {
+    uint32_t now = cwist_fast_monotonic_sec();
+    uint64_t delay_sec = WS_ASYNC_PARK_DEADLINE_SEC;
+    if (ws->park_deadline_sec > now)
+        delay_sec = (uint64_t)(ws->park_deadline_sec - now) + 1u;
+    else if (ws->park_deadline_sec > 0)
+        delay_sec = 0;
+    if (!cwist_reactor_timer_arm(ws->reactor, &ws->close_timer, delay_sec * 1000000ull))
+        ws_async_sweep_kick(ws);
+}
+
+static void ws_async_close_finish(cwist_websocket_async *ws, int queue_rc) {
+    if (queue_rc != 0) {
         if (!ws_async_write_armed(ws))
             ws_async_schedule_close(ws);
         else
@@ -1154,8 +1174,29 @@ void cwist_websocket_async_close(cwist_websocket_async *ws) {
          * actual free via terminate_pending; outside a read turn the close
          * timer does. */
         ws_async_schedule_close(ws);
+        return;
     }
-    /* Otherwise the parked-write completion terminates after draining. */
+    /* On multi-slot TLS, a parked write that returned WANT_READ/WANT_WRITE
+     * may piggyback on the armed read slot without setting write_in_armed /
+     * write_out_armed (#2171). Ensure readiness is armed and bound the close
+     * wait with close_timer so teardown cannot stall indefinitely. */
+    if (!ws_async_write_armed(ws) && !ws->read_armed && !ws->read_post_armed &&
+        !cwist_reactor_timer_armed(&ws->read_timer)) {
+        int drain_rc = ws->write_want_out ? 1 : 2;
+        if (!ws_async_arm_write(ws, ws->fd, drain_rc)) {
+            ws_async_schedule_close(ws);
+            return;
+        }
+    }
+    ws_async_schedule_close_deadline(ws);
+}
+
+void cwist_websocket_async_close(cwist_websocket_async *ws) {
+    if (!ws || ws->closed) return;
+    ws->closed = true;
+    /* Best-effort CLOSE frame; failure still tears the connection down. */
+    int rc = ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, NULL, 0);
+    ws_async_close_finish(ws, rc);
 }
 
 /**
@@ -1186,18 +1227,8 @@ void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code) 
     if (!ws || ws->closed || !cwist_ws_internal_close_code_valid(code)) return;
     ws->closed = true;
     uint8_t body[2] = {(uint8_t)(code >> 8), (uint8_t)(code & 0xFF)};
-    if (ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body)) != 0) {
-        if (!ws_async_write_armed(ws))
-            ws_async_schedule_close(ws);
-        else
-            ws->terminate_pending = true;
-        return;
-    }
-    if (ws->parked_bytes == 0) {
-        /* CLOSE frame drained: the enclosing reactor turn performs the free
-         * via terminate_pending, mirroring cwist_websocket_async_close(). */
-        ws_async_schedule_close(ws);
-    }
+    int rc = ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+    ws_async_close_finish(ws, rc);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1429,8 +1460,13 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
     if (opcode == CWIST_WS_FRAME_PING && !ws->closed) {
         /* RFC 6455 section 5.5.3: respond to every PING with a PONG carrying
          * the same payload (up to 125 bytes per section 5.5). After our Close
-         * nothing else is sent (section 5.5.1). */
-        ws_async_queue_frame(ws, CWIST_WS_FRAME_PONG, payload, payload_len);
+         * nothing else is sent (section 5.5.1). Close on queue overflow to
+         * prevent heap amplification via empty PING floods (#2170). */
+        int pong_rc = ws_async_queue_frame(ws, CWIST_WS_FRAME_PONG, payload, payload_len);
+        if (pong_rc != 0) {
+            cwist_free(payload);
+            return ws_async_fail(ws, pong_rc == 1 ? 1008 : 1011);
+        }
     }
     if (opcode == CWIST_WS_FRAME_PONG && payload_len == CWIST_WS_KEEPALIVE_PAYLOAD_LEN &&
         memcmp(payload, CWIST_WS_KEEPALIVE_PAYLOAD, CWIST_WS_KEEPALIVE_PAYLOAD_LEN) == 0) {
@@ -1840,6 +1876,7 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->part_utf8.pend_len = 0;
     ws->park_head = ws->park_tail = NULL;
     ws->parked_bytes = 0;
+    ws->parked_nodes = 0;
     ws->park_deadline_sec = 0;
     ws->last_active_sec = cwist_fast_monotonic_sec();
     ws->last_ping_sec = 0;

@@ -83,81 +83,159 @@ static uint64_t g_sctp_clock_ms;
 /** Guards the one-time usrsctp initialisation. */
 static pthread_once_t g_sctp_once = PTHREAD_ONCE_INIT;
 
-/** Per-stream channel reliability/ordering config negotiated via DCEP_OPEN.
- *  Stored only for non-default streams (channel_type != 0 || reliability != 0);
- *  guarded by g_sctp_lock and freed on cwist_sctp_conn_close(). */
-typedef struct sctp_ch_cfg {
-    const struct cwist_webrtc_conn *conn;
-    uint16_t sid;
-    uint8_t channel_type;
-    uint32_t reliability;
-    struct sctp_ch_cfg *next;
-} sctp_ch_cfg_t;
+/** Per-connection channel reliability/ordering config negotiated via DCEP_OPEN.
+ *  Stored only for connections with non-default streams (normalized
+ *  channel_type != 0 || reliability != 0), sharded across per-bucket mutexes
+ *  to avoid global g_sctp_lock contention and O(N) list scans (#2169). */
+#define SCTP_CFG_BUCKETS 64u
 
-static sctp_ch_cfg_t *g_sctp_ch_cfgs;
+typedef struct sctp_stream_cfg {
+    uint32_t reliability;
+    uint8_t channel_type;
+} sctp_stream_cfg_t;
+
+typedef struct sctp_conn_cfg {
+    const struct cwist_webrtc_conn *conn;
+    sctp_stream_cfg_t *streams;
+    uint32_t len;
+    uint32_t nondefault_count;
+    struct sctp_conn_cfg *next;
+} sctp_conn_cfg_t;
+
+typedef struct sctp_cfg_bucket {
+    pthread_mutex_t lock;
+    sctp_conn_cfg_t *head;
+} sctp_cfg_bucket_t;
+
+#define SCTP_CFG_INIT_1 {PTHREAD_MUTEX_INITIALIZER, NULL}
+#define SCTP_CFG_INIT_4 SCTP_CFG_INIT_1, SCTP_CFG_INIT_1, SCTP_CFG_INIT_1, SCTP_CFG_INIT_1
+#define SCTP_CFG_INIT_16 SCTP_CFG_INIT_4, SCTP_CFG_INIT_4, SCTP_CFG_INIT_4, SCTP_CFG_INIT_4
+#define SCTP_CFG_INIT_64 SCTP_CFG_INIT_16, SCTP_CFG_INIT_16, SCTP_CFG_INIT_16, SCTP_CFG_INIT_16
+
+static sctp_cfg_bucket_t g_sctp_cfg_buckets[SCTP_CFG_BUCKETS] = {SCTP_CFG_INIT_64};
+
+static uint32_t sctp_conn_hash(const struct cwist_webrtc_conn *conn) {
+    uint64_t v = (uint64_t)(uintptr_t)conn;
+    v ^= v >> 32;
+    v *= 0x9E3779B97F4A7C15ull;
+    v ^= v >> 29;
+    return (uint32_t)v & (SCTP_CFG_BUCKETS - 1u);
+}
+
+static void sctp_ch_cfg_normalize(uint8_t channel_type, uint32_t *reliability) {
+    /* RFC 8832 section 5.1: reliability parameter is ignored for RELIABLE. */
+    if ((channel_type & DCEP_CH_TYPE_RELIABILITY_MASK) == DCEP_CH_TYPE_RELIABLE) {
+        *reliability = 0;
+    }
+}
 
 static int sctp_ch_cfg_set(const struct cwist_webrtc_conn *conn, uint16_t sid,
                            uint8_t channel_type, uint32_t reliability) {
-    pthread_mutex_lock(&g_sctp_lock);
-    sctp_ch_cfg_t **pp = &g_sctp_ch_cfgs;
-    while (*pp) {
-        if ((*pp)->conn == conn && (*pp)->sid == sid) break;
-        pp = &(*pp)->next;
-    }
+    if (!conn || sid >= CWIST_SCTP_STREAMS) return -1;
+    sctp_ch_cfg_normalize(channel_type, &reliability);
+    sctp_cfg_bucket_t *b = &g_sctp_cfg_buckets[sctp_conn_hash(conn)];
+    pthread_mutex_lock(&b->lock);
+    sctp_conn_cfg_t **pp = &b->head;
+    while (*pp && (*pp)->conn != conn) pp = &(*pp)->next;
     if (channel_type == DCEP_CH_TYPE_RELIABLE && reliability == 0) {
-        if (*pp) {
-            sctp_ch_cfg_t *victim = *pp;
-            *pp = victim->next;
-            cwist_free(victim);
+        if (*pp && sid < (*pp)->len) {
+            sctp_stream_cfg_t *sc = &(*pp)->streams[sid];
+            if (sc->channel_type != DCEP_CH_TYPE_RELIABLE || sc->reliability != 0) {
+                sc->channel_type = DCEP_CH_TYPE_RELIABLE;
+                sc->reliability = 0;
+                if ((*pp)->nondefault_count > 0) (*pp)->nondefault_count--;
+            }
+            if ((*pp)->nondefault_count == 0) {
+                sctp_conn_cfg_t *victim = *pp;
+                *pp = victim->next;
+                cwist_free(victim->streams);
+                cwist_free(victim);
+            }
         }
-        pthread_mutex_unlock(&g_sctp_lock);
+        pthread_mutex_unlock(&b->lock);
         return 0;
     }
-    if (*pp) {
-        (*pp)->channel_type = channel_type;
-        (*pp)->reliability = reliability;
-        pthread_mutex_unlock(&g_sctp_lock);
-        return 0;
+    sctp_conn_cfg_t *cc = *pp;
+    bool created = false;
+    if (!cc) {
+        cc = cwist_alloc(sizeof(*cc));
+        if (!cc) {
+            pthread_mutex_unlock(&b->lock);
+            return -1;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(cc);
+        cc->conn = conn;
+        cc->streams = NULL;
+        cc->len = 0;
+        cc->nondefault_count = 0;
+        created = true;
     }
-    sctp_ch_cfg_t *entry = cwist_alloc(sizeof(*entry));
-    if (!entry) {
-        pthread_mutex_unlock(&g_sctp_lock);
-        return -1;
+    if (sid >= cc->len) {
+        uint32_t new_len = cc->len ? cc->len : 8u;
+        while (sid >= new_len) new_len *= 2u;
+        if (new_len > CWIST_SCTP_STREAMS) new_len = CWIST_SCTP_STREAMS;
+        sctp_stream_cfg_t *streams = cwist_alloc_array(new_len, sizeof(*streams));
+        if (!streams) {
+            if (created) cwist_free(cc);
+            pthread_mutex_unlock(&b->lock);
+            return -1;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(streams);
+        if (cc->len) memcpy(streams, cc->streams, cc->len * sizeof(*streams));
+        cwist_free(cc->streams);
+        cc->streams = streams;
+        cc->len = new_len;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
-    entry->conn = conn;
-    entry->sid = sid;
-    entry->channel_type = channel_type;
-    entry->reliability = reliability;
-    entry->next = g_sctp_ch_cfgs;
-    g_sctp_ch_cfgs = entry;
-    pthread_mutex_unlock(&g_sctp_lock);
+    if (created) {
+        cc->next = b->head;
+        b->head = cc;
+    }
+    sctp_stream_cfg_t *sc = &cc->streams[sid];
+    bool was_default = (sc->channel_type == DCEP_CH_TYPE_RELIABLE && sc->reliability == 0);
+    sc->channel_type = channel_type;
+    sc->reliability = reliability;
+    if (was_default) cc->nondefault_count++;
+    pthread_mutex_unlock(&b->lock);
     return 0;
 }
 
-static void sctp_ch_cfg_get_locked(const struct cwist_webrtc_conn *conn, uint16_t sid,
-                                   uint8_t *out_type, uint32_t *out_reliability) {
+static void sctp_ch_cfg_get(const struct cwist_webrtc_conn *conn, uint16_t sid,
+                            uint8_t *out_type, uint32_t *out_reliability) {
     *out_type = DCEP_CH_TYPE_RELIABLE;
     *out_reliability = 0;
-    for (const sctp_ch_cfg_t *e = g_sctp_ch_cfgs; e; e = e->next) {
-        if (e->conn == conn && e->sid == sid) {
-            *out_type = e->channel_type;
-            *out_reliability = e->reliability;
-            return;
+    if (!conn || sid >= CWIST_SCTP_STREAMS) return;
+    sctp_cfg_bucket_t *b = &g_sctp_cfg_buckets[sctp_conn_hash(conn)];
+    pthread_mutex_lock(&b->lock);
+    for (const sctp_conn_cfg_t *cc = b->head; cc; cc = cc->next) {
+        if (cc->conn == conn) {
+            if (sid < cc->len) {
+                *out_type = cc->streams[sid].channel_type;
+                *out_reliability = cc->streams[sid].reliability;
+            }
+            break;
         }
     }
+    pthread_mutex_unlock(&b->lock);
 }
 
-static void sctp_ch_cfg_clear_conn_locked(const struct cwist_webrtc_conn *conn) {
-    sctp_ch_cfg_t **pp = &g_sctp_ch_cfgs;
+static void sctp_ch_cfg_clear_conn(const struct cwist_webrtc_conn *conn) {
+    if (!conn) return;
+    sctp_cfg_bucket_t *b = &g_sctp_cfg_buckets[sctp_conn_hash(conn)];
+    sctp_conn_cfg_t *victim = NULL;
+    pthread_mutex_lock(&b->lock);
+    sctp_conn_cfg_t **pp = &b->head;
     while (*pp) {
         if ((*pp)->conn == conn) {
-            sctp_ch_cfg_t *victim = *pp;
+            victim = *pp;
             *pp = victim->next;
-            cwist_free(victim);
-        } else {
-            pp = &(*pp)->next;
+            break;
         }
+        pp = &(*pp)->next;
+    }
+    pthread_mutex_unlock(&b->lock);
+    if (victim) {
+        cwist_free(victim->streams);
+        cwist_free(victim);
     }
 }
 
@@ -308,6 +386,10 @@ static void dispatch_message(struct cwist_webrtc_conn *conn, uint16_t sid, uint3
                              const uint8_t *msg, size_t datalen) {
     if (ppid == PPID_DCEP && datalen >= 1) {
         if (msg[0] == DCEP_OPEN) {
+            if (sid >= CWIST_SCTP_STREAMS) return;
+            /* RFC 8832 section 6: DTLS client opens even streams, server opens odd. */
+            uint16_t expected_peer_parity = conn->is_server_role ? 0u : 1u;
+            if ((sid & 1u) != expected_peer_parity) return;
             if (datalen < 12) return;
             uint8_t channel_type = msg[1];
             uint8_t rel_mode = channel_type & DCEP_CH_TYPE_RELIABILITY_MASK;
@@ -317,22 +399,36 @@ static void dispatch_message(struct cwist_webrtc_conn *conn, uint16_t sid, uint3
             }
             uint32_t reliability = ((uint32_t)msg[4] << 24) | ((uint32_t)msg[5] << 16) |
                                    ((uint32_t)msg[6] << 8) | (uint32_t)msg[7];
+            sctp_ch_cfg_normalize(channel_type, &reliability);
             uint16_t label_len = (uint16_t)((uint16_t)msg[8] << 8 | msg[9]);
             uint16_t protocol_len = (uint16_t)((uint16_t)msg[10] << 8 | msg[11]);
             if ((size_t)label_len + protocol_len != datalen - 12) return;
+            if (ch_get(conn, sid, CH_BIT_PEER_OPEN) || ch_get(conn, sid, CH_BIT_LOCAL_OPEN)) return;
             char *label = cwist_alloc((size_t)label_len + 1);
             if (!label) return;
             memcpy(label, msg + 12, label_len);
             label[label_len] = '\0';
-            if (!ch_get(conn, sid, CH_BIT_PEER_OPEN) && ch_set(conn, sid, CH_BIT_PEER_OPEN) == 0) {
-                (void)sctp_ch_cfg_set(conn, sid, channel_type, reliability);
-                int ack_rc = dcep_send(conn, sid, DCEP_ACK, NULL);
-                if (ack_rc == 1 && !ch_get(conn, sid, CH_BIT_ACK_PENDING) &&
-                    ch_set(conn, sid, CH_BIT_ACK_PENDING) == 0) {
-                    conn->dcep_ack_pending++;
-                }
-                cwist_webrtc_conn_on_channel_open(conn, sid, label);
+            if (ch_set(conn, sid, CH_BIT_PEER_OPEN) != 0) {
+                cwist_free(label);
+                return;
             }
+            if (sctp_ch_cfg_set(conn, sid, channel_type, reliability) != 0) {
+                ch_clear(conn, sid, CH_BIT_PEER_OPEN);
+                cwist_free(label);
+                return;
+            }
+            int ack_rc = dcep_send(conn, sid, DCEP_ACK, NULL);
+            if (ack_rc < 0) {
+                (void)sctp_ch_cfg_set(conn, sid, DCEP_CH_TYPE_RELIABLE, 0);
+                ch_clear(conn, sid, CH_BIT_PEER_OPEN);
+                cwist_free(label);
+                return;
+            }
+            if (ack_rc == 1 && !ch_get(conn, sid, CH_BIT_ACK_PENDING) &&
+                ch_set(conn, sid, CH_BIT_ACK_PENDING) == 0) {
+                conn->dcep_ack_pending++;
+            }
+            cwist_webrtc_conn_on_channel_open(conn, sid, label);
             cwist_free(label);
         }
         /* ACK (0x02): the channel we opened is confirmed; nothing to do. */
@@ -436,8 +532,8 @@ fail:
 
 void cwist_sctp_conn_close(struct cwist_webrtc_conn *conn) {
     if (!conn) return;
+    sctp_ch_cfg_clear_conn(conn);
     pthread_mutex_lock(&g_sctp_lock);
-    sctp_ch_cfg_clear_conn_locked(conn);
     if (!conn->sctp_sock && !conn->sctp_acc) {
         pthread_mutex_unlock(&g_sctp_lock);
         return;
@@ -637,10 +733,10 @@ int cwist_sctp_send(struct cwist_webrtc_conn *conn, uint16_t channel, const uint
     } else {
         spa.sendv_sndinfo.snd_ppid = htonl(is_string ? PPID_STRING : PPID_BINARY);
     }
-    pthread_mutex_lock(&g_sctp_lock);
     uint8_t ch_type = DCEP_CH_TYPE_RELIABLE;
     uint32_t ch_rel = 0;
-    sctp_ch_cfg_get_locked(conn, channel, &ch_type, &ch_rel);
+    sctp_ch_cfg_get(conn, channel, &ch_type, &ch_rel);
+    pthread_mutex_lock(&g_sctp_lock);
     if (ch_type & DCEP_CH_TYPE_UNORDERED_BIT) {
         spa.sendv_sndinfo.snd_flags |= SCTP_UNORDERED;
     }
