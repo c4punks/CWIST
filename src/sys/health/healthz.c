@@ -228,8 +228,10 @@ static const char *status_str(cwist_health_status_t s) {
     }
 }
 
-/* One evaluation of the registry. The entries stay pinned, so the names and
- * contexts of cwist_healthz_register_ex() stay valid, until healthz_release(). */
+/* One evaluation of the registry. Until healthz_release() the entries stay
+ * pinned, so the names and contexts of cwist_healthz_register_ex() stay valid.
+ * The name of an entry without a hold is a copy: its owner may free the
+ * original as soon as the probe is unregistered. */
 typedef struct healthz_evaluation {
     cwist_healthz_entry_t entries[CWIST_HEALTHZ_MAX_PROBES];
     cwist_health_probe_t probes[CWIST_HEALTHZ_MAX_PROBES];
@@ -255,7 +257,9 @@ static void healthz_evaluate(int kind_mask, healthz_evaluation *run) {
     for (int i = 0; i < g_entry_count; ++i) {
         if (g_entries[i].active && (g_entries[i].flags & kind_mask) != 0) {
             if (g_entries[i].hold) g_entries[i].hold->refs++;
-            run->entries[run->count++] = g_entries[i];
+            cwist_healthz_entry_t *entry = &run->entries[run->count++];
+            *entry = g_entries[i];
+            if (!entry->hold) entry->name = cwist_strdup(entry->name);
         }
     }
     pthread_mutex_unlock(&g_entries_lock);
@@ -281,6 +285,9 @@ static void healthz_release(const healthz_evaluation *run) {
     }
     pthread_mutex_unlock(&g_entries_lock);
     for (size_t i = 0; i < done_count; ++i) healthz_hold_finish(done[i]);
+    for (size_t i = 0; i < run->count; ++i) {
+        if (!run->entries[i].hold) cwist_free((char *)run->entries[i].name);
+    }
 }
 
 void cwist_healthz_run(cwist_health_probe_t *out_probes, size_t max_probes, size_t *out_count,
