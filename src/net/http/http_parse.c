@@ -1375,11 +1375,11 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
 
 /** Grow the recv stash.  Returns false when the hard cap is reached. */
 bool cwist_http_priv_async_stash_grow(cwist_http_async_conn_t *conn, size_t need) {
-    /* RX-uring invariant: the stash buffer must not move while a RECV SQE
-     * references it.  Growth only happens while serving (in-flight RECV
-     * cleared), so this is defensive: fail closed rather than relocate the
-     * buffer under the kernel's DMA. */
-    if (conn->rx_recv_inflight) return false;
+    /* RX-uring invariant: the stash buffer must not move while a non-pbuf RECV
+     * SQE references it.  Provided-buffer multishot SQEs read into the reactor
+     * buffer ring, never conn->rbuf, so growing conn->rbuf during multishot is
+     * safe. */
+    if (conn->rx_recv_inflight && !HTTP_CONN_PBUF_IS_MULTISHOT(conn)) return false;
     if (need > CWIST_ASYNC_STASH_MAX) return false;
     if (conn->cap >= need) return true;
     /* Doubling base: a virgin stash starts at the protocol's idle floor,
@@ -1645,10 +1645,15 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
 #if defined(MSG_DONTWAIT)
                 flags |= MSG_DONTWAIT;
 #endif
+                bool continue_deferred = false;
                 if (cwist_http_coalesce_append(conn, k_continue, k_continue_len) != 0) {
                     /* obuf is at the 256 KiB cap: try draining first; if still
                      * full, allow a one-time +25-byte growth for the interim
-                     * status line so turn-exit flush parks it in order. */
+                     * status line so turn-exit flush parks it in order. When a
+                     * write returns CWIST_WRITE_PENDING, leave conn->obuf
+                     * untouched (do not append, realloc, or reissue SSL_write)
+                     * so OpenSSL's (buf, len) retry invariant stays intact
+                     * (#2159). */
                     if (conn->olen > 0) {
                         struct iovec ob_iov = {.iov_base = conn->obuf, .iov_len = conn->olen};
                         size_t ob_sent = 0;
@@ -1656,9 +1661,12 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                             cwist_http_priv_async_write_speculative(conn, &ob_iov, 1, flags, &ob_sent);
                         if (obst == CWIST_WRITE_DONE) {
                             conn->olen = 0;
-                        } else if (obst == CWIST_WRITE_PENDING && ob_sent > 0) {
-                            memmove(conn->obuf, conn->obuf + ob_sent, conn->olen - ob_sent);
-                            conn->olen -= ob_sent;
+                        } else if (obst == CWIST_WRITE_PENDING) {
+                            if (ob_sent > 0) {
+                                memmove(conn->obuf, conn->obuf + ob_sent, conn->olen - ob_sent);
+                                conn->olen -= ob_sent;
+                            }
+                            continue_deferred = true;
                         } else if (obst == CWIST_WRITE_ERR) {
                             conn->olen = 0;
                             if (st)
@@ -1669,7 +1677,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                             return CWIST_RECV_FATAL;
                         }
                     }
-                    if (cwist_http_coalesce_append(conn, k_continue, k_continue_len) != 0) {
+                    if (!continue_deferred &&
+                        cwist_http_coalesce_append(conn, k_continue, k_continue_len) != 0) {
                         size_t need = conn->olen + k_continue_len;
                         char *nb = cwist_alloc(need);
                         if (!nb) {
@@ -1689,25 +1698,28 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                         conn->olen = need;
                     }
                 }
-                struct iovec c_iov = {.iov_base = conn->obuf, .iov_len = conn->olen};
-                size_t c_sent = 0;
-                cwist_write_status_t cst =
-                    cwist_http_priv_async_write_speculative(conn, &c_iov, 1, flags, &c_sent);
-                if (cst == CWIST_WRITE_DONE) {
-                    conn->olen = 0;
-                } else if (cst == CWIST_WRITE_PENDING) {
-                    if (c_sent > 0) {
-                        memmove(conn->obuf, conn->obuf + c_sent, conn->olen - c_sent);
-                        conn->olen -= c_sent;
+                if (!continue_deferred) {
+                    struct iovec c_iov = {.iov_base = conn->obuf, .iov_len = conn->olen};
+                    size_t c_sent = 0;
+                    cwist_write_status_t cst =
+                        cwist_http_priv_async_write_speculative(conn, &c_iov, 1, flags, &c_sent);
+                    if (cst == CWIST_WRITE_DONE) {
+                        conn->olen = 0;
+                    } else if (cst == CWIST_WRITE_PENDING) {
+                        if (c_sent > 0) {
+                            memmove(conn->obuf, conn->obuf + c_sent, conn->olen - c_sent);
+                            conn->olen -= c_sent;
+                        }
+                    } else {
+                        conn->olen = 0;
+                        if (st)
+                            cwist_http_priv_nb_state_free(st);
+                        else
+                            cwist_http_request_destroy(req);
+                        if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                        return CWIST_RECV_FATAL;
                     }
-                } else {
-                    conn->olen = 0;
-                    if (st)
-                        cwist_http_priv_nb_state_free(st);
-                    else
-                        cwist_http_request_destroy(req);
-                    if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
-                    return CWIST_RECV_FATAL;
+                    conn->expect_continue_sent = true;
                 }
             } else {
                 /* Classic/unit-test path (no reactor) or pool shutdown. */
@@ -1717,8 +1729,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 } else {
                     cwist_http_priv_send_100_continue(conn->fd);
                 }
+                conn->expect_continue_sent = true;
             }
-            conn->expect_continue_sent = true;
         }
     }
 

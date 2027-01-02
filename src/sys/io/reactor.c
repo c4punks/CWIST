@@ -382,9 +382,16 @@ struct cwist_reactor {
     uint32_t pbuf_next_bid;
 #endif
 #ifdef REACTOR_HAS_PBUF_MULTISHOT
-    _Atomic bool rx_multishot_attempted;
     _Atomic bool rx_multishot_disabled;
 #endif
+    /* Pending RX cancel SQEs whose immediate submit failed (SQ full / enter
+     * error). Protected by pool_lock; count is atomic for lock-free fast path. */
+    struct {
+        uint64_t key;
+        bool by_fd;
+    } *rx_cancel_retry;
+    _Atomic uint32_t rx_cancel_retry_n;
+    uint32_t rx_cancel_retry_cap;
     /* Persistent multishot-accept registrations (bit-1-tagged ACCEPT SQEs);
      * freed on terminal completion or at destroy. */
     reactor_accept_slot_t *accept_slots;
@@ -1177,7 +1184,6 @@ bool cwist_reactor_recv_pbuf_multishot_arm(cwist_reactor_t *reactor, int fd, voi
     sqe.ioprio = IORING_RECV_MULTISHOT;
     sqe.optlen = limit;
     sqe.user_data = (uint64_t)(uintptr_t)conn | 1u;
-    atomic_store_explicit(&reactor->rx_multishot_attempted, true, memory_order_relaxed);
     if (armed_ns && latency_probe_enabled()) {
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -1901,6 +1907,9 @@ void cwist_reactor_destroy(cwist_reactor_t *reactor) {
 #endif
     cwist_free(reactor->fd_buckets);
     cwist_free(reactor->timer_heap);
+#ifdef __linux__
+    cwist_free(reactor->rx_cancel_retry);
+#endif
     reactor_slot_chunk_t *chunk = reactor->chunks;
     while (chunk) {
         reactor_slot_chunk_t *next = chunk->next;
@@ -1953,6 +1962,119 @@ static bool uring_submit(cwist_reactor_t *reactor, struct io_uring_sqe *out_sqe)
 #endif
 
 #ifdef __linux__
+static bool rx_cancel_retry_push(cwist_reactor_t *r, uint64_t key, bool by_fd) {
+    bool ok = false;
+    pthread_mutex_lock(&r->pool_lock);
+    uint32_t n = atomic_load_explicit(&r->rx_cancel_retry_n, memory_order_relaxed);
+    for (uint32_t i = 0; i < n; i++) {
+        if (r->rx_cancel_retry[i].key == key && r->rx_cancel_retry[i].by_fd == by_fd) {
+            pthread_mutex_unlock(&r->pool_lock);
+            return true;
+        }
+    }
+    if (n == r->rx_cancel_retry_cap) {
+        uint32_t cap = r->rx_cancel_retry_cap ? r->rx_cancel_retry_cap * 2u : 16u;
+        void *nb = cwist_alloc((size_t)cap * sizeof(*r->rx_cancel_retry));
+        if (!nb) {
+            pthread_mutex_unlock(&r->pool_lock);
+            return false;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
+        if (n > 0) memcpy(nb, r->rx_cancel_retry, (size_t)n * sizeof(*r->rx_cancel_retry));
+        cwist_free(r->rx_cancel_retry);
+        r->rx_cancel_retry = nb;
+        r->rx_cancel_retry_cap = cap;
+    }
+    r->rx_cancel_retry[n].key = key;
+    r->rx_cancel_retry[n].by_fd = by_fd;
+    atomic_store_explicit(&r->rx_cancel_retry_n, n + 1u, memory_order_release);
+    ok = true;
+    pthread_mutex_unlock(&r->pool_lock);
+    return ok;
+}
+
+static void rx_cancel_retry_remove_ud(cwist_reactor_t *r, uint64_t target_ud) {
+    if (atomic_load_explicit(&r->rx_cancel_retry_n, memory_order_acquire) == 0) return;
+    pthread_mutex_lock(&r->pool_lock);
+    uint32_t n = atomic_load_explicit(&r->rx_cancel_retry_n, memory_order_relaxed);
+    for (uint32_t i = 0; i < n; ) {
+        if (!r->rx_cancel_retry[i].by_fd && r->rx_cancel_retry[i].key == target_ud) {
+            r->rx_cancel_retry[i] = r->rx_cancel_retry[--n];
+            continue;
+        }
+        i++;
+    }
+    atomic_store_explicit(&r->rx_cancel_retry_n, n, memory_order_release);
+    pthread_mutex_unlock(&r->pool_lock);
+}
+
+static void reactor_flush_rx_cancel_retries(cwist_reactor_t *r) {
+    if (atomic_load_explicit(&r->rx_cancel_retry_n, memory_order_acquire) == 0) return;
+    pthread_mutex_lock(&r->pool_lock);
+    uint32_t n = atomic_load_explicit(&r->rx_cancel_retry_n, memory_order_relaxed);
+    uint32_t cap = r->rx_cancel_retry_cap;
+    void *entries_raw = r->rx_cancel_retry;
+    r->rx_cancel_retry = NULL;
+    r->rx_cancel_retry_cap = 0;
+    atomic_store_explicit(&r->rx_cancel_retry_n, 0, memory_order_release);
+    pthread_mutex_unlock(&r->pool_lock);
+
+    if (!entries_raw || n == 0) {
+        cwist_free(entries_raw);
+        return;
+    }
+    struct {
+        uint64_t key;
+        bool by_fd;
+    } *entries = entries_raw;
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        struct io_uring_sqe sqe;
+        memset(&sqe, 0, sizeof(sqe));
+        sqe.opcode = IORING_OP_ASYNC_CANCEL;
+        if (entries[i].by_fd) {
+            sqe.fd = (int32_t)entries[i].key;
+            sqe.cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
+        } else {
+            sqe.addr = entries[i].key;
+        }
+        sqe.user_data = 0;
+        if (uring_submit(r, &sqe)) continue;
+        entries[kept++] = entries[i];
+    }
+    if (kept == 0) {
+        cwist_free(entries);
+        return;
+    }
+    pthread_mutex_lock(&r->pool_lock);
+    if (!r->rx_cancel_retry &&
+        atomic_load_explicit(&r->rx_cancel_retry_n, memory_order_relaxed) == 0) {
+        r->rx_cancel_retry = entries_raw;
+        r->rx_cancel_retry_cap = cap;
+        atomic_store_explicit(&r->rx_cancel_retry_n, kept, memory_order_release);
+        pthread_mutex_unlock(&r->pool_lock);
+        return;
+    }
+    pthread_mutex_unlock(&r->pool_lock);
+    for (uint32_t i = 0; i < kept; i++) {
+        (void)rx_cancel_retry_push(r, entries[i].key, entries[i].by_fd);
+    }
+    cwist_free(entries);
+}
+
+static void reactor_dispatch_dropped_rx(cwist_reactor_t *reactor, uint64_t user_data) {
+    if (!(user_data & 1u)) return;
+    rx_cancel_retry_remove_ud(reactor, user_data);
+    void *conn = (void *)(uintptr_t)(user_data & ~(uint64_t)1u);
+    if (reactor->rx_pbuf_mshot_cb) {
+        reactor->rx_pbuf_mshot_cb(conn, -ECANCELED, NULL, 0, false, false);
+    } else if (reactor->rx_pbuf_cb) {
+        reactor->rx_pbuf_cb(conn, -ECANCELED, NULL, 0, false);
+    } else if (reactor->rx_cb) {
+        reactor->rx_cb(conn, -ECANCELED);
+    }
+}
+
 /* Flush the deferred SQE queue with a single io_uring_enter for the whole
  * batch.  On batch failure (SQ momentarily full from concurrent cross-thread
  * submissions) fall back to per-SQE submits with a short retry; a final
@@ -1972,8 +2094,12 @@ static bool uring_submit_batch_checked(cwist_reactor_t *reactor, struct io_uring
                 continue;
             }
             if (keep != i) {
+                struct io_uring_sqe stale_sqe = batch[keep];
+                uint32_t stale_gen = gens[keep];
                 batch[keep] = batch[i];
+                batch[i] = stale_sqe;
                 gens[keep] = gens[i];
+                gens[i] = stale_gen;
                 if (ctxs) {
                     reactor_event_ctx_t *stale_ctx = ctxs[keep];
                     ctxs[keep] = ev_ctx;
@@ -2064,14 +2190,23 @@ static bool uring_submit_checked(cwist_reactor_t *reactor, struct io_uring_sqe *
 static void flush_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
     if (n == 0) return;
+    uint64_t dropped_rx[1024];
+    uint32_t dropped_rx_n = 0;
     uint32_t kept_n = n;
     bool ok = uring_submit_batch_checked(reactor, reactor->deferred_sqes, reactor->deferred_ctxs,
                                          reactor->deferred_gens, n, &kept_n);
     for (uint32_t i = kept_n; i < n; i++) {
-        if (reactor->deferred_ctxs[i]) free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
+        if (reactor->deferred_ctxs[i]) {
+            free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
+        } else if (reactor->deferred_sqes[i].user_data & 1u) {
+            dropped_rx[dropped_rx_n++] = reactor->deferred_sqes[i].user_data;
+        }
     }
     if (ok) {
         reactor->deferred_n = 0;
+        for (uint32_t i = 0; i < dropped_rx_n; i++) {
+            reactor_dispatch_dropped_rx(reactor, dropped_rx[i]);
+        }
         return;
     }
     uint32_t kept = 0;
@@ -2083,7 +2218,11 @@ static void flush_deferred(cwist_reactor_t *reactor) {
             continue;
         }
         if (entry_stale) {
-            if (ev_ctx) free_reactor_ctx(reactor, ev_ctx);
+            if (ev_ctx) {
+                free_reactor_ctx(reactor, ev_ctx);
+            } else if (reactor->deferred_sqes[i].user_data & 1u) {
+                dropped_rx[dropped_rx_n++] = reactor->deferred_sqes[i].user_data;
+            }
             continue;
         }
         if (kept != i) {
@@ -2097,6 +2236,9 @@ static void flush_deferred(cwist_reactor_t *reactor) {
         fprintf(stderr, "[reactor] %u deferred submits failed; retrying next round\n", kept);
     }
     reactor->deferred_n = kept;
+    for (uint32_t i = 0; i < dropped_rx_n; i++) {
+        reactor_dispatch_dropped_rx(reactor, dropped_rx[i]);
+    }
 }
 
 /* Copy the deferred SQEs into the SQ without an io_uring_enter: the run
@@ -2107,6 +2249,8 @@ static void queue_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
     if (n == 0) return;
     uint32_t dropped_n = 0;
+    uint64_t dropped_rx[1024];
+    uint32_t dropped_rx_n = 0;
     pthread_mutex_lock(&reactor->impl.sq_lock);
     bool check_gen = atomic_load_explicit(&g_arm_gen_used, memory_order_acquire);
     uint32_t tail = *reactor->impl.sq_tail;
@@ -2118,7 +2262,11 @@ static void queue_deferred(cwist_reactor_t *reactor) {
             if (check_gen &&
                 (int32_t)(reactor->deferred_gens[i] - fd_arm_gen(reactor->deferred_sqes[i].fd)) <
                     0) {
-                if (ev_ctx) reactor->deferred_ctxs[dropped_n++] = ev_ctx;
+                if (ev_ctx) {
+                    reactor->deferred_ctxs[dropped_n++] = ev_ctx;
+                } else if (reactor->deferred_sqes[i].user_data & 1u) {
+                    dropped_rx[dropped_rx_n++] = reactor->deferred_sqes[i].user_data;
+                }
                 continue;
             }
             uint32_t index = (tail + queued) & *reactor->impl.sq_ring_mask;
@@ -2136,6 +2284,9 @@ static void queue_deferred(cwist_reactor_t *reactor) {
     pthread_mutex_unlock(&reactor->impl.sq_lock);
     for (uint32_t i = 0; i < dropped_n; i++) {
         free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
+    }
+    for (uint32_t i = 0; i < dropped_rx_n; i++) {
+        reactor_dispatch_dropped_rx(reactor, dropped_rx[i]);
     }
     if (reactor->deferred_n) flush_deferred(reactor);
 }
@@ -2444,8 +2595,47 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
 bool cwist_reactor_rx_cancel(cwist_reactor_t *reactor, int fd) {
     if (!reactor || fd < 0 || reactor->impl.use_epoll) return false;
     bool dropped_rx = false;
-    (void)reactor_del_common(reactor, fd, &dropped_rx);
-    return !dropped_rx;
+    bool submitted = reactor_del_common(reactor, fd, &dropped_rx);
+    if (dropped_rx) return false;
+    if (submitted) return true;
+    /* Retry on submit failure so callers waiting for !has_more do not stall. */
+    return rx_cancel_retry_push(reactor, (uint64_t)(unsigned)fd, true);
+}
+
+int cwist_reactor_rx_cancel_conn(cwist_reactor_t *reactor, void *conn) {
+    if (!reactor || reactor->impl.use_epoll || !conn) return 0;
+    if (((uintptr_t)conn & 1u) != 0) return 0;
+    uint64_t target_ud = (uint64_t)(uintptr_t)conn | 1u;
+    if (reactor_on_run_thread(reactor)) {
+        uint32_t kept = 0;
+        bool dropped = false;
+        for (uint32_t i = 0; i < reactor->deferred_n; i++) {
+            reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
+            if (!ev_ctx && reactor->deferred_sqes[i].user_data == target_ud) {
+                dropped = true;
+                continue;
+            }
+            reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
+            reactor->deferred_ctxs[kept] = ev_ctx;
+            reactor->deferred_gens[kept] = reactor->deferred_gens[i];
+            kept++;
+        }
+        reactor->deferred_n = kept;
+        if (dropped) {
+            rx_cancel_retry_remove_ud(reactor, target_ud);
+            return 0;
+        }
+    }
+    struct io_uring_sqe sqe;
+    memset(&sqe, 0, sizeof(sqe));
+    sqe.opcode = IORING_OP_ASYNC_CANCEL;
+    /* cancel_flags == 0 targets the single request matching user_data in addr
+     * without canceling unrelated ops on a transferred or reused fd (#2126). */
+    sqe.addr = target_ud;
+    sqe.user_data = 0;
+    if (uring_submit(reactor, &sqe)) return 1;
+    if (rx_cancel_retry_push(reactor, target_ud, false)) return 2;
+    return -1;
 }
 #endif
 
@@ -2647,8 +2837,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
             reactor_drain_posts(reactor);
             reactor_run_timers(reactor);
             /* SQEs a failed flush kept back go out with this round's submit
-             * enter. */
+             * enter; retry any failed RX cancel SQEs before waiting. */
             queue_deferred(reactor);
+            reactor_flush_rx_cancel_retries(reactor);
             /* Submit the re-arms queued by the previous dispatch batch under
              * the SQ lock, then wait in a separate call.  The submit enter
              * MUST hold the lock: uring_submit/uring_submit_batch roll the
@@ -2684,7 +2875,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                     reactor->sq_unsubmitted += to_submit - (uint32_t)sret;
                 }
             }
-            need_submit_retry = (reactor->sq_unsubmitted > 0);
+            need_submit_retry = (reactor->sq_unsubmitted > 0) ||
+                                (atomic_load_explicit(&reactor->rx_cancel_retry_n,
+                                                      memory_order_relaxed) > 0);
             pthread_mutex_unlock(&reactor->impl.sq_lock);
             /* CQ grace: completions that land while the previous batch is
              * dispatching would otherwise force a fresh wake. After the
@@ -2785,17 +2978,7 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                     bool has_more = (cqe->flags & IORING_CQE_F_MORE) != 0;
                     uint16_t bid =
                         has_buf ? (uint16_t)(cqe->flags >> IORING_CQE_BUFFER_SHIFT) : 0;
-#ifdef REACTOR_HAS_PBUF_MULTISHOT
-                    if (!has_more && !has_buf &&
-                        (cqe->res == -EINVAL || cqe->res == -EOPNOTSUPP) &&
-                        atomic_load_explicit(&reactor->rx_multishot_attempted,
-                                             memory_order_relaxed) &&
-                        !atomic_load_explicit(&reactor->rx_multishot_disabled,
-                                              memory_order_relaxed)) {
-                        atomic_store_explicit(&reactor->rx_multishot_disabled, true,
-                                              memory_order_relaxed);
-                    }
-#endif
+                    if (!has_more) rx_cancel_retry_remove_ud(reactor, user_data);
                     if (reactor->rx_pbuf_mshot_cb) {
                         char *pbuf = has_buf ? reactor_pbuf_lookup(reactor, bid) : NULL;
                         reactor->rx_pbuf_mshot_cb(conn, cqe->res, pbuf, bid, has_buf, has_more);
@@ -2809,6 +2992,7 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                         cwist_reactor_rx_pbuf_return(reactor, bid);
                     }
 #else
+                    rx_cancel_retry_remove_ud(reactor, user_data);
                     if (reactor->rx_pbuf_mshot_cb) {
                         reactor->rx_pbuf_mshot_cb(conn, cqe->res, NULL, 0, false, false);
                     } else if (reactor->rx_pbuf_cb) {

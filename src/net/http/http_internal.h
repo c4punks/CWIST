@@ -179,6 +179,17 @@ void cwist_http_priv_send_100_continue(int fd);
 /* Shared stash growth helper defined in http_parse.c */
 bool cwist_http_priv_async_stash_grow(cwist_http_async_conn_t *conn, size_t need);
 
+/* Targeted single-op RX SQE cancel defined in src/sys/io/reactor.c */
+#ifdef __linux__
+int cwist_reactor_rx_cancel_conn(cwist_reactor_t *reactor, void *conn);
+#else
+static inline int cwist_reactor_rx_cancel_conn(cwist_reactor_t *reactor, void *conn) {
+    (void)reactor;
+    (void)conn;
+    return 0;
+}
+#endif
+
 #endif /* !CWIST_PLATFORM_NO_SOCKETS */
 
 #endif /* CWIST_HTTP_INTERNAL_H */
