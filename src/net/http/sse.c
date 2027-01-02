@@ -117,8 +117,13 @@ static int append_field(cwist_sstring *out, const char *name, const char *value)
  * @return Newly allocated frame on success, NULL on allocation or
  *         formatting failure (the frame is destroyed in that case).
  */
+static bool sse_has_crlf(const char *value) {
+    return value && strpbrk(value, "\r\n") != NULL;
+}
+
 static cwist_sstring *format_event(const char *event, const char *id, int retry_ms,
                                    const char *data, int is_comment) {
+    if (!is_comment && (sse_has_crlf(id) || sse_has_crlf(event))) return NULL;
     cwist_sstring *frame = cwist_sstring_create();
     if (!frame) return NULL;
     int failed = is_comment ? append_field(frame, "", data) : 0;
@@ -217,20 +222,17 @@ cwist_error_t cwist_sse_response_write(cwist_http_response *res, const cwist_sse
 static int sse_send_all(int fd, const char *data, size_t len, size_t *out_sent) {
     if (out_sent) *out_sent = 0;
     if (fd < 0) return -1;
-    struct timespec wait_start = {0, 0};
-    bool waiting = false;
+    if (len == 0) return 0;
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
     while (len) {
         ssize_t n = send(fd, data, len, MSG_NOSIGNAL);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             struct timespec now;
             clock_gettime(CLOCK_MONOTONIC, &now);
-            if (!waiting) {
-                wait_start = now;
-                waiting = true;
-            }
-            long elapsed_ms = (now.tv_sec - wait_start.tv_sec) * 1000L +
-                              (now.tv_nsec - wait_start.tv_nsec) / 1000000L;
+            long elapsed_ms = (now.tv_sec - start.tv_sec) * 1000L +
+                              (now.tv_nsec - start.tv_nsec) / 1000000L;
             long remaining_ms = (long)CWIST_SSE_SEND_TIMEOUT_MS - elapsed_ms;
             if (remaining_ms <= 0) return -1;
             struct pollfd pfd = {.fd = fd, .events = POLLOUT};
@@ -243,7 +245,6 @@ static int sse_send_all(int fd, const char *data, size_t len, size_t *out_sent) 
         data += n;
         len -= (size_t)n;
         if (out_sent) *out_sent += (size_t)n;
-        waiting = false;
     }
     return 0;
 }

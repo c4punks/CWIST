@@ -217,6 +217,9 @@ static void ws_async_park_clear(cwist_websocket_async *ws) {
     ws->park_head = ws->park_tail = NULL;
     ws->parked_bytes = 0;
     ws->parked_nodes = 0;
+    ws->park_deadline_sec = 0;
+    ws->write_want_read = false;
+    ws->write_want_out = false;
 }
 
 /**
@@ -975,6 +978,7 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     node->off = 0;
     node->len = frame_len;
     node->next = NULL;
+    bool was_empty = (ws->park_head == NULL);
     if (ws->park_tail)
         ws->park_tail->next = node;
     else
@@ -986,15 +990,18 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     bool made_progress = false;
     int drain_rc = ws_async_park_drain(ws, &made_progress);
     if (drain_rc < 0) {
-        if (!ws_async_write_armed(ws)) ws_async_park_clear(ws);
+        ws_async_park_clear(ws);
+        if (ws_async_write_armed(ws)) ws->terminate_pending = true;
         return -1;
     }
     if (drain_rc == 0) {
+        ws->park_deadline_sec = 0;
         ws_async_touch(ws);
         return 0;
     }
 
-    ws->park_deadline_sec = ws_async_park_deadline();
+    if (was_empty || made_progress || ws->park_deadline_sec == 0)
+        ws->park_deadline_sec = ws_async_park_deadline();
     bool want_out = (drain_rc == 1);
     if (ws_async_write_armed_for(ws, want_out) ||
         (want_out ? ws->write_want_out : ws->write_want_read)) {
@@ -1005,7 +1012,8 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     else
         ws->write_want_out = false;
     if (!ws_async_arm_write(ws, ws->fd, drain_rc)) {
-        if (!ws_async_write_armed(ws)) ws_async_park_clear(ws);
+        ws_async_park_clear(ws);
+        if (ws_async_write_armed(ws)) ws->terminate_pending = true;
         return -1;
     }
     return 0;
@@ -1048,6 +1056,7 @@ static void ws_async_write_ready(int fd, void *ctx) {
         ws_async_terminate(ws);
         return;
     }
+    ws->park_deadline_sec = 0;
 
     /* The queue drained: a Close we sent is now on the wire, so the
      * connection ends here instead of waiting for the peer (#1586). */
@@ -1331,6 +1340,14 @@ static int ws_async_fail(cwist_websocket_async *ws, uint16_t code) {
  * @retval -1 Protocol violation or allocation failure (the connection must
  *         fail).
  */
+static size_t ws_async_max_compressed_bytes(const cwist_websocket_async *ws) {
+    size_t limit = ws_deflate_max_inflated_bytes();
+    if (ws->max_message_bytes > 0 && ws->max_message_bytes < limit)
+        limit = ws->max_message_bytes;
+    size_t overhead = limit / 16u + 1024u;
+    return limit > SIZE_MAX - overhead ? SIZE_MAX : limit + overhead;
+}
+
 static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1,
                                   cwist_ws_opcode_t opcode, uint8_t *payload,
                                   size_t payload_len) {
@@ -1360,12 +1377,25 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
         }
 
         if (ws->frag_active) {
+            if (frame_compressed) {
+                size_t max_comp = ws_async_max_compressed_bytes(ws);
+                if (ws->frag_len > max_comp || payload_len > max_comp - ws->frag_len) {
+                    cwist_free(payload);
+                    cwist_free(ws->frag_buf);
+                    ws->frag_buf = NULL;
+                    ws->frag_len = ws->frag_cap = 0;
+                    ws->frag_compressed = false;
+                    ws->frag_active = false;
+                    return ws_async_fail(ws, 1009);
+                }
+            }
             size_t old_len = ws->frag_len;
             if (!ws_async_frag_append(ws, payload, payload_len)) {
                 cwist_free(payload);
                 cwist_free(ws->frag_buf);
                 ws->frag_buf = NULL;
                 ws->frag_len = ws->frag_cap = 0;
+                ws->frag_compressed = false;
                 ws->frag_active = false;
                 return ws_async_fail(ws, 1009);
             }
@@ -1582,11 +1612,23 @@ static int ws_async_feed(cwist_websocket_async *ws) {
         }
 
         /* Reject frames that would force a huge allocation before any
-         * payload is read (OOM DoS vector). */
+         * payload is read (OOM DoS vector). Also bound compressed input
+         * before buffering/inflating to prevent empty-block CPU DoS (#2175). */
         bool is_control_early = (opcode >= 0x8);
-        if (!is_control_early &&
-            (payload_len > WS_ASYNC_MAX_PAYLOAD_BYTES || payload_len > ws->max_message_bytes))
-            return ws_async_fail(ws, 1009);
+        if (!is_control_early) {
+            if (payload_len > WS_ASYNC_MAX_PAYLOAD_BYTES || payload_len > ws->max_message_bytes)
+                return ws_async_fail(ws, 1009);
+            bool compressed_early =
+                rsv1 || (opcode == CWIST_WS_FRAME_CONTINUATION && ws->frag_active &&
+                         ws->frag_compressed);
+            if (compressed_early) {
+                size_t max_comp = ws_async_max_compressed_bytes(ws);
+                if (payload_len > max_comp ||
+                    (opcode == CWIST_WS_FRAME_CONTINUATION &&
+                     ws->frag_len > max_comp - payload_len))
+                    return ws_async_fail(ws, 1009);
+            }
+        }
 
         /* RFC 6455 section 5.5: control frames MUST NOT carry more than 125
          * bytes and MUST NOT be fragmented. */
@@ -1706,9 +1748,12 @@ static void ws_async_read_ready(int fd, void *ctx) {
                 return;
             }
             if (drain_rc == 2) return; /* write slot now owns POLLIN */
-        } else if (ws->terminate_pending || ws->closed) {
-            ws_async_terminate(ws);
-            return;
+        } else {
+            ws->park_deadline_sec = 0;
+            if (ws->terminate_pending || ws->closed) {
+                ws_async_terminate(ws);
+                return;
+            }
         }
     }
 

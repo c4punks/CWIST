@@ -667,8 +667,17 @@ size_t ws_deflate_max_inflated_bytes(void) {
     return (size_t)v;
 }
 
+#define WS_DEFLATE_INFLATE_CHUNK_IN 16384u
+#define WS_DEFLATE_EMPTY_BLOCK_SLACK 4096u
+
+static size_t ws_deflate_max_input_bytes(size_t max_out) {
+    size_t overhead = max_out / 16u + 1024u;
+    return max_out > SIZE_MAX - overhead ? SIZE_MAX : max_out + overhead;
+}
+
 static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_t len,
-                                        size_t max_out, size_t *out_len, bool *too_big);
+                                        size_t max_out, size_t max_in, size_t *out_len,
+                                        bool *too_big);
 
 uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, size_t max_out,
                                size_t *out_len, bool *too_big) {
@@ -677,16 +686,22 @@ uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, s
     *out_len = 0;
     size_t limit = ws_deflate_max_inflated_bytes();
     if (max_out == 0 || max_out > limit) max_out = limit;
+    size_t max_in = ws_deflate_max_input_bytes(max_out);
+    if (len > max_in) {
+        if (too_big) *too_big = true;
+        return NULL;
+    }
 
     ws_zpool_node *zn = ws_zpool_get_inflate(d->client_window_bits);
     if (!zn) return NULL;
-    uint8_t *res = ws_deflate_inflate_with(&zn->z, data, len, max_out, out_len, too_big);
+    uint8_t *res = ws_deflate_inflate_with(&zn->z, data, len, max_out, max_in, out_len, too_big);
     ws_zpool_put_inflate(d->client_window_bits, zn);
     return res;
 }
 
 static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_t len,
-                                        size_t max_out, size_t *out_len, bool *too_big) {
+                                        size_t max_out, size_t max_in, size_t *out_len,
+                                        bool *too_big) {
     /* RFC 7692 section 7.2.2: append 0x00 0x00 0xff 0xff to the payload.
      * The input is fed in place and the tail afterwards, so the compressed
      * message is not copied (#1506). */
@@ -696,6 +711,13 @@ static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_
     bool input_drained = (len == 0);
     bool tail_fed = false;
     size_t used_before_tail = 0;
+    size_t total_in = 0;
+    size_t iters = 0;
+    size_t max_iters = max_in / WS_DEFLATE_INFLATE_CHUNK_IN;
+    if (max_iters > SIZE_MAX - 256u)
+        max_iters = SIZE_MAX;
+    else
+        max_iters += 256u;
 
     size_t cap = len > (SIZE_MAX - 64) / 2 ? max_out : len * 2 + 64;
     if (cap < 256) cap = 256;
@@ -707,6 +729,10 @@ static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_
 
     size_t used = 0;
     for (;;) {
+        if (++iters > max_iters) {
+            cwist_free(out);
+            return NULL; /* excessive inflate work */
+        }
         if (in_left == 0 && input_drained && !tail_fed) {
             in = tail;
             in_left = sizeof(tail);
@@ -714,7 +740,8 @@ static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_
             used_before_tail = used;
         }
         size_t room = cap + 1 - used;
-        uInt chunk_in = in_left > (size_t)UINT_MAX ? UINT_MAX : (uInt)in_left;
+        size_t in_step = in_left > WS_DEFLATE_INFLATE_CHUNK_IN ? WS_DEFLATE_INFLATE_CHUNK_IN : in_left;
+        uInt chunk_in = in_step > (size_t)UINT_MAX ? UINT_MAX : (uInt)in_step;
         uInt chunk_out = room > (size_t)UINT_MAX ? UINT_MAX : (uInt)room;
         zs->next_in = (Bytef *)in;
         zs->avail_in = chunk_in;
@@ -724,10 +751,21 @@ static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_
         size_t consumed = chunk_in - zs->avail_in;
         in += consumed;
         in_left -= consumed;
+        if (!tail_fed) total_in += consumed;
         used += chunk_out - zs->avail_out;
         if (rc != Z_OK && rc != Z_BUF_ERROR && rc != Z_STREAM_END) {
             cwist_free(out);
             return NULL; /* invalid DEFLATE data */
+        }
+        if (!tail_fed) {
+            size_t max_allowed_in =
+                used > (SIZE_MAX - WS_DEFLATE_EMPTY_BLOCK_SLACK) / 2u
+                    ? SIZE_MAX
+                    : used * 2u + WS_DEFLATE_EMPTY_BLOCK_SLACK;
+            if (total_in > max_allowed_in) {
+                cwist_free(out);
+                return NULL; /* empty-block / excessive-input inflate DoS */
+            }
         }
         if (used > cap) {
             if (cap >= max_out) {

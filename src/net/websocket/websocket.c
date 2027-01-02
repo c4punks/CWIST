@@ -1156,10 +1156,10 @@ static int ws_send_iov(int fd, const uint8_t *head, size_t head_len, const uint8
 #else
     const int flags = MSG_DONTWAIT;
 #endif
-    /* A peer that stops reading (zero window) must not hold this thread:
-     * give up after CWIST_WS_SEND_TIMEOUT_SEC without progress (#1577). */
+    /* A slow-draining or stalled peer must not hold this thread indefinitely:
+     * bound the entire send call with a monotonic deadline (#1577, #2176). */
     int64_t limit_ms = ws_send_timeout_ms();
-    int64_t last_progress = ws_now_ms();
+    int64_t deadline_ms = limit_ms > 0 ? ws_now_ms() + limit_ms : 0;
     while (iov_idx < iov_cnt) {
         struct msghdr msg;
         memset(&msg, 0, sizeof(msg));
@@ -1170,13 +1170,15 @@ static int ws_send_iov(int fd, const uint8_t *head, size_t head_len, const uint8
             if (errno == EINTR) continue;
             if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
             int wait = -1;
-            if (limit_ms > 0) {
-                int64_t left = last_progress + limit_ms - ws_now_ms();
+            if (deadline_ms > 0) {
+                int64_t left = deadline_ms - ws_now_ms();
                 if (left <= 0) return -1;
                 wait = ws_clamp_wait(left);
             }
             struct pollfd p = {.fd = fd, .events = POLLOUT};
-            if (poll(&p, 1, wait) < 0 && errno != EINTR) return -1;
+            int pr = poll(&p, 1, wait);
+            if (pr < 0 && errno != EINTR) return -1;
+            if (pr == 0) return -1;
             continue;
         }
         if (n == 0) return -1;
@@ -1189,7 +1191,6 @@ static int ws_send_iov(int fd, const uint8_t *head, size_t head_len, const uint8
             iov[iov_idx].iov_base = (uint8_t *)iov[iov_idx].iov_base + sent;
             iov[iov_idx].iov_len -= sent;
         }
-        last_progress = ws_now_ms();
     }
     return 0;
 }
@@ -1409,7 +1410,12 @@ uint8_t *cwist_websocket_receive_sequenced(cwist_websocket *ws, size_t *out_len)
         if (frame->opcode == CWIST_WS_FRAME_BINARY && frame->payload && frame->payload_len > 0) {
             cwist_seq_chunk_t chunk;
             if (cwist_seq_chunk_parse(frame->payload, frame->payload_len, &chunk)) {
-                cwist_seq_assembler_feed(a, &chunk);
+                if (!cwist_seq_assembler_feed(a, &chunk)) {
+                    cwist_websocket_frame_destroy(frame);
+                    cwist_seq_assembler_reset(a);
+                    (void)ws_fail_code(ws, 1002);
+                    break;
+                }
             }
         }
 
