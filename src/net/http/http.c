@@ -2616,31 +2616,106 @@ static cwist_error_t cwist_http_header_add_static(cwist_http_header_node **head,
     return err;
 }
 
+/* RFC 9110 tchar LUT: A-Z, a-z, 0-9, !#$%&'*+-.^_`|~ */
+static const unsigned char cwist_http_tchar_lut[256] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+
+/* RFC 9110 field-value LUT: allow 0x09, 0x20..0x7E, 0x80..0xFF; reject 0x00..0x08, 0x0A..0x1F, 0x7F. */
+static const unsigned char cwist_http_field_val_lut[256] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+};
+
+static const char http_digit_pairs[200] =
+    "0001020304050607080910111213141516171819"
+    "2021222324252627282930313233343536373839"
+    "4041424344454647484950515253545556575859"
+    "6061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
+
+static inline bool http_ascii_ieq_len(const char *a, const char *b, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        unsigned char ca = (unsigned char)a[i];
+        unsigned char cb = (unsigned char)b[i];
+        if ((unsigned int)(ca - 'A') <= (unsigned int)('Z' - 'A')) ca |= 0x20u;
+        if ((unsigned int)(cb - 'A') <= (unsigned int)('Z' - 'A')) cb |= 0x20u;
+        if (ca != cb) return false;
+    }
+    return true;
+}
+
+static inline char *http_format_u64_dec(uint64_t v, char buf[20], size_t *out_len) {
+    char *p = buf + 20;
+    while (v >= 100u) {
+        uint64_t idx = (v % 100u) * 2u;
+        v /= 100u;
+        p -= 2;
+        p[0] = http_digit_pairs[idx];
+        p[1] = http_digit_pairs[idx + 1];
+    }
+    if (v < 10u) {
+        *--p = (char)('0' + v);
+    } else {
+        uint64_t idx = v * 2u;
+        p -= 2;
+        p[0] = http_digit_pairs[idx];
+        p[1] = http_digit_pairs[idx + 1];
+    }
+    *out_len = (size_t)((buf + 20) - p);
+    return p;
+}
+
+static inline size_t http_format_chunk_hdr(size_t len, char out[24]) {
+    static const char hex[16] = "0123456789abcdef";
+    char tmp[16];
+    char *p = tmp + sizeof(tmp);
+    do {
+        *--p = hex[len & 0x0Fu];
+        len >>= 4;
+    } while (len != 0);
+    size_t hlen = (size_t)((tmp + sizeof(tmp)) - p);
+    memcpy(out, p, hlen);
+    out[hlen] = '\r';
+    out[hlen + 1] = '\n';
+    return hlen + 2;
+}
+
 /** @brief True when @p name is a non-empty RFC 9110 field-name token (no ':', whitespace, or CTLs).
  */
 static bool cwist_http_header_name_is_safe_len(const char *name, size_t len) {
     if (!name || len == 0) return false;
     for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)name[i];
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
-        switch (c) {
-            case '!':
-            case '#':
-            case '$':
-            case '%':
-            case '&':
-            case '\'':
-            case '*':
-            case '+':
-            case '-':
-            case '.':
-            case '^':
-            case '_':
-            case '`':
-            case '|':
-            case '~': break;
-            default: return false;
-        }
+        if (!cwist_http_tchar_lut[(unsigned char)name[i]]) return false;
     }
     return true;
 }
@@ -2653,8 +2728,7 @@ static bool cwist_http_header_name_is_safe(const char *name) {
 static bool cwist_http_header_value_is_safe_len(const char *value, size_t len) {
     if (!value) return len == 0;
     for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)value[i];
-        if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
+        if (!cwist_http_field_val_lut[(unsigned char)value[i]]) return false;
     }
     return true;
 }
@@ -2774,7 +2848,7 @@ char *cwist_http_header_get(cwist_http_header_node *head, const char *key) {
     cwist_http_header_node *curr = head;
     while (curr) {
         if (curr->key && curr->key->data && curr->key->size == klen) {
-            if (strcasecmp(curr->key->data, key) == 0) {
+            if (http_ascii_ieq_len(curr->key->data, key, klen)) {
                 return curr->value ? curr->value->data : NULL;
             }
         }
@@ -2918,12 +2992,12 @@ void cwist_http_header_free_all(cwist_http_header_node *head) {
  *       recompute needs no lock: at a second boundary every worker recomputes
  *       its own copy once and concurrent one-time recomputes yield the same value.
  */
-bool cwist_get_cached_date_header(char out_buf[36]) {
+static const char *cwist_get_cached_date_ptr(void) {
     static _Thread_local time_t cached_sec = (time_t)-1;
     static _Thread_local char date_str[36];
 
     time_t now = time(NULL);
-    if (now == (time_t)-1) return false;
+    if (now == (time_t)-1) return NULL;
     if (now != cached_sec) {
         struct tm gmt;
 #if defined(_WIN32)
@@ -2934,7 +3008,20 @@ bool cwist_get_cached_date_header(char out_buf[36]) {
         cwist_http_format_tm(&gmt, date_str, sizeof(date_str));
         cached_sec = now;
     }
-    memcpy(out_buf, date_str, 30);
+    return date_str;
+}
+
+static inline bool cwist_copy_cached_date_header(char *dst) {
+    const char *cached = cwist_get_cached_date_ptr();
+    if (!cached) return false;
+    memcpy(dst, cached, 29);
+    return true;
+}
+
+bool cwist_get_cached_date_header(char out_buf[36]) {
+    const char *cached = cwist_get_cached_date_ptr();
+    if (!cached) return false;
+    memcpy(out_buf, cached, 30);
     out_buf[29] = '\0';
     return true;
 }
@@ -3035,29 +3122,100 @@ static bool http_date_weekday(const char *name, bool full) {
  * @param str HTTP-date string.
  * @return Parsed timestamp, or (time_t)-1 on failure.
  */
+static inline bool http_parse_2digits(const char *p, int *out) {
+    unsigned int d0 = (unsigned int)(unsigned char)p[0] - (unsigned int)'0';
+    unsigned int d1 = (unsigned int)(unsigned char)p[1] - (unsigned int)'0';
+    if (d0 > 9u || d1 > 9u) return false;
+    *out = (int)(d0 * 10u + d1);
+    return true;
+}
+
+static inline bool http_parse_4digits(const char *p, int *out) {
+    unsigned int d0 = (unsigned int)(unsigned char)p[0] - (unsigned int)'0';
+    unsigned int d1 = (unsigned int)(unsigned char)p[1] - (unsigned int)'0';
+    unsigned int d2 = (unsigned int)(unsigned char)p[2] - (unsigned int)'0';
+    unsigned int d3 = (unsigned int)(unsigned char)p[3] - (unsigned int)'0';
+    if (d0 > 9u || d1 > 9u || d2 > 9u || d3 > 9u) return false;
+    *out = (int)(d0 * 1000u + d1 * 100u + d2 * 10u + d3);
+    return true;
+}
+
+static inline bool http_date_weekday3_exact(const char *p) {
+    switch (p[0]) {
+        case 'S': return (p[1] == 'u' && p[2] == 'n') || (p[1] == 'a' && p[2] == 't');
+        case 'M': return p[1] == 'o' && p[2] == 'n';
+        case 'T': return (p[1] == 'u' && p[2] == 'e') || (p[1] == 'h' && p[2] == 'u');
+        case 'W': return p[1] == 'e' && p[2] == 'd';
+        case 'F': return p[1] == 'r' && p[2] == 'i';
+        default: return false;
+    }
+}
+
+static inline int http_date_month3_exact(const char *p) {
+    switch (p[0]) {
+        case 'J':
+            if (p[1] == 'a' && p[2] == 'n') return 0;
+            if (p[1] == 'u' && p[2] == 'n') return 5;
+            if (p[1] == 'u' && p[2] == 'l') return 6;
+            return -1;
+        case 'F': return (p[1] == 'e' && p[2] == 'b') ? 1 : -1;
+        case 'M':
+            if (p[1] == 'a' && p[2] == 'r') return 2;
+            if (p[1] == 'a' && p[2] == 'y') return 4;
+            return -1;
+        case 'A':
+            if (p[1] == 'p' && p[2] == 'r') return 3;
+            if (p[1] == 'u' && p[2] == 'g') return 7;
+            return -1;
+        case 'S': return (p[1] == 'e' && p[2] == 'p') ? 8 : -1;
+        case 'O': return (p[1] == 'c' && p[2] == 't') ? 9 : -1;
+        case 'N': return (p[1] == 'o' && p[2] == 'v') ? 10 : -1;
+        case 'D': return (p[1] == 'e' && p[2] == 'c') ? 11 : -1;
+        default: return -1;
+    }
+}
+
 time_t cwist_http_parse_date(const char *str) {
     if (!str) return (time_t)-1;
-    char wday[12], mon[4], zone[4];
-    int day = 0, year = 0, hh = 0, mm = 0, ss = 0, used = -1;
-    if (sscanf(str, "%11[A-Za-z], %2d %3[A-Za-z] %4d %2d:%2d:%2d %3[A-Z]%n", wday, &day, mon, &year,
-               &hh, &mm, &ss, zone, &used) == 8 &&
-        str[used] == '\0' && strcmp(zone, "GMT") == 0 && http_date_weekday(wday, false)) {
-        /* IMF-fixdate */
-    } else if (used = -1, sscanf(str, "%11[A-Za-z], %2d-%3[A-Za-z]-%2d %2d:%2d:%2d %3[A-Z]%n", wday,
-                                 &day, mon, &year, &hh, &mm, &ss, zone, &used) == 8 &&
-                              str[used] == '\0' && strcmp(zone, "GMT") == 0 &&
-                              http_date_weekday(wday, true)) {
-        /* RFC 850: two-digit year; RFC 9110 reads years more than 50 years
-         * ahead as the past, which with a 1970 epoch means < 70 is 20xx. */
-        year += year < 70 ? 2000 : 1900;
-    } else if (used = -1, sscanf(str, "%3[A-Za-z] %3[A-Za-z] %2d %2d:%2d:%2d %4d%n", wday, mon,
-                                 &day, &hh, &mm, &ss, &year, &used) == 7 &&
-                              str[used] == '\0' && http_date_weekday(wday, false)) {
-        /* asctime */
-    } else {
-        return (time_t)-1;
+    int day = 0, year = 0, hh = 0, mm = 0, ss = 0, month = -1;
+    bool parsed = false;
+    /* Fast path: fixed-width 29-byte IMF-fixdate ("Sun, 06 Nov 1994 08:49:37 GMT"). */
+    if (strnlen(str, 30) == 29 &&
+        str[3] == ',' && str[4] == ' ' && str[7] == ' ' && str[11] == ' ' &&
+        str[16] == ' ' && str[19] == ':' && str[22] == ':' && str[25] == ' ' &&
+        str[26] == 'G' && str[27] == 'M' && str[28] == 'T' &&
+        http_date_weekday3_exact(str) &&
+        http_parse_2digits(str + 5, &day) &&
+        http_parse_4digits(str + 12, &year) &&
+        http_parse_2digits(str + 17, &hh) &&
+        http_parse_2digits(str + 20, &mm) &&
+        http_parse_2digits(str + 23, &ss)) {
+        month = http_date_month3_exact(str + 8);
+        if (month >= 0) parsed = true;
     }
-    int month = http_date_month(mon);
+    if (!parsed) {
+        char wday[12], mon[4], zone[4];
+        int used = -1;
+        if (sscanf(str, "%11[A-Za-z], %2d %3[A-Za-z] %4d %2d:%2d:%2d %3[A-Z]%n", wday, &day, mon,
+                   &year, &hh, &mm, &ss, zone, &used) == 8 &&
+            str[used] == '\0' && strcmp(zone, "GMT") == 0 && http_date_weekday(wday, false)) {
+            /* IMF-fixdate */
+        } else if (used = -1, sscanf(str, "%11[A-Za-z], %2d-%3[A-Za-z]-%2d %2d:%2d:%2d %3[A-Z]%n",
+                                     wday, &day, mon, &year, &hh, &mm, &ss, zone, &used) == 8 &&
+                                  str[used] == '\0' && strcmp(zone, "GMT") == 0 &&
+                                  http_date_weekday(wday, true)) {
+            /* RFC 850: two-digit year; RFC 9110 reads years more than 50 years
+             * ahead as the past, which with a 1970 epoch means < 70 is 20xx. */
+            year += year < 70 ? 2000 : 1900;
+        } else if (used = -1, sscanf(str, "%3[A-Za-z] %3[A-Za-z] %2d %2d:%2d:%2d %4d%n", wday, mon,
+                                     &day, &hh, &mm, &ss, &year, &used) == 7 &&
+                                  str[used] == '\0' && http_date_weekday(wday, false)) {
+            /* asctime */
+        } else {
+            return (time_t)-1;
+        }
+        month = http_date_month(mon);
+    }
     if (month < 0 || day < 1 || day > 31 || year < 1970 || hh > 23 || mm > 59 || ss > 60 ||
         hh < 0 || mm < 0 || ss < 0)
         return (time_t)-1;
@@ -3521,7 +3679,7 @@ static size_t serialize_headers(cwist_http_response *res, char *buf, size_t buf_
         size_t prefix_len = sizeof(status_prefix) - 1;
         if (res->headers && !res->headers->next && res->headers->key && res->headers->value &&
             res->headers->key->size == 12 &&
-            strcasecmp(res->headers->key->data, "content-type") == 0) {
+            http_ascii_ieq_len(res->headers->key->data, "content-type", 12)) {
             const cwist_sstring *value = res->headers->value;
             if (value->size == 10 && memcmp(value->data, "text/plain", 10) == 0) {
                 prefix = text_prefix;
@@ -3537,20 +3695,13 @@ static size_t serialize_headers(cwist_http_response *res, char *buf, size_t buf_
 
         /* Fast integer to ascii without snprintf overhead */
         char num_buf[20];
-        char *p = num_buf + sizeof(num_buf);
-        size_t tmp_len = body_len;
-        do {
-            *--p = '0' + (tmp_len % 10);
-            tmp_len /= 10;
-        } while (tmp_len > 0);
-        size_t num_len = (num_buf + sizeof(num_buf)) - p;
+        size_t num_len = 0;
+        char *p = http_format_u64_dec((uint64_t)body_len, num_buf, &num_len);
         memcpy(buf + offset, p, num_len);
         offset += num_len;
 
-        char date_str[36];
-        if (cwist_get_cached_date_header(date_str)) {
+        if (cwist_copy_cached_date_header(buf + offset + 8)) {
             memcpy(buf + offset, "\r\nDate: ", 8);
-            memcpy(buf + offset + 8, date_str, 29);
             offset += 37;
         }
 
@@ -3587,14 +3738,10 @@ general_headers:
             (res->version && res->version->data && !http10) ? res->version->data : "HTTP/1.1";
         const size_t vlen = strlen(version);
         const size_t rlen = strlen(status_txt);
-        unsigned int code = (unsigned int)res->status_code;
-        char code_buf[10];
-        char *cp = code_buf + sizeof(code_buf);
-        do {
-            *--cp = (char)('0' + (code % 10));
-            code /= 10;
-        } while (code > 0);
-        const size_t code_len = (size_t)(code_buf + sizeof(code_buf) - cp);
+        char code_buf[20];
+        size_t code_len = 0;
+        char *cp = http_format_u64_dec((uint64_t)(unsigned int)res->status_code, code_buf,
+                                       &code_len);
         if (offset + vlen + 1 + code_len + 1 + rlen + 2 > buf_size) return 0;
         memcpy(buf + offset, version, vlen);
         offset += vlen;
@@ -3619,9 +3766,9 @@ general_headers:
     if (!bodyless && !http10 && !res->stream_mode) {
         for (cwist_http_header_node *h = res->headers; h; h = h->next) {
             if (h->key && h->key->data && h->value && h->value->data && h->key->size == 17 &&
-                cwist_http_header_name_is_safe_len(h->key->data, h->key->size) &&
-                cwist_http_header_value_is_safe_len(h->value->data, h->value->size) &&
-                strcasecmp(h->key->data, "transfer-encoding") == 0) {
+                (h->key->data[0] == 'T' || h->key->data[0] == 't') &&
+                http_ascii_ieq_len(h->key->data, "transfer-encoding", 17) &&
+                cwist_http_header_value_is_safe_len(h->value->data, h->value->size)) {
                 list_has_te = true;
                 break;
             }
@@ -3640,9 +3787,9 @@ general_headers:
             }
             char k0 = curr->key->data[0];
             bool is_cl = klen == 14 && (k0 == 'C' || k0 == 'c') &&
-                         strcasecmp(curr->key->data, "content-length") == 0;
+                         http_ascii_ieq_len(curr->key->data, "content-length", 14);
             bool is_te = klen == 17 && (k0 == 'T' || k0 == 't') &&
-                         strcasecmp(curr->key->data, "transfer-encoding") == 0;
+                         http_ascii_ieq_len(curr->key->data, "transfer-encoding", 17);
             bool suppress_cl = is_cl && ((bodyless && res->status_code != 304) ||
                                          (!bodyless && (res->stream_mode || list_has_te)));
             bool suppress_te = is_te && (bodyless || http10);
@@ -3659,11 +3806,11 @@ general_headers:
             buf[offset + klen + 2 + vlen + 1] = '\n';
             offset += klen + vlen + 4;
             if (klen == 4 && (k0 == 'D' || k0 == 'd')) {
-                if (strcasecmp(curr->key->data, "date") == 0) have_date = true;
+                if (http_ascii_ieq_len(curr->key->data, "date", 4)) have_date = true;
             } else if (is_cl) {
                 have_clen = true;
             } else if (klen == 10 && (k0 == 'C' || k0 == 'c')) {
-                if (strcasecmp(curr->key->data, "connection") == 0) have_conn = true;
+                if (http_ascii_ieq_len(curr->key->data, "connection", 10)) have_conn = true;
             } else if (is_te) {
                 have_te = true;
             }
@@ -3671,14 +3818,18 @@ general_headers:
         curr = curr->next;
     }
 
-    char date_str[36];
-    if (!have_date && cwist_get_cached_date_header(date_str)) {
-        if (offset + 37 > buf_size) return 0;
-        memcpy(buf + offset, "Date: ", 6);
-        memcpy(buf + offset + 6, date_str, 29);
-        buf[offset + 35] = '\r';
-        buf[offset + 36] = '\n';
-        offset += 37;
+    if (!have_date) {
+        if (offset + 37 <= buf_size) {
+            if (cwist_copy_cached_date_header(buf + offset + 6)) {
+                memcpy(buf + offset, "Date: ", 6);
+                buf[offset + 35] = '\r';
+                buf[offset + 36] = '\n';
+                offset += 37;
+            }
+        } else {
+            char date_str[36];
+            if (cwist_get_cached_date_header(date_str)) return 0;
+        }
     }
 
     if (!bodyless && res->stream_mode && !http10 && !have_te) {
@@ -3702,13 +3853,8 @@ general_headers:
     if (!bodyless && !have_clen && !have_te && !res->stream_mode) {
         /* Fast integer to ascii without snprintf overhead */
         char num_buf[20];
-        char *p = num_buf + sizeof(num_buf);
-        size_t tmp_len = body_len;
-        do {
-            *--p = '0' + (tmp_len % 10);
-            tmp_len /= 10;
-        } while (tmp_len > 0);
-        size_t num_len = (size_t)((num_buf + sizeof(num_buf)) - p);
+        size_t num_len = 0;
+        char *p = http_format_u64_dec((uint64_t)body_len, num_buf, &num_len);
         if (offset + 16 + num_len + 2 > buf_size) return 0;
         memcpy(buf + offset, "Content-Length: ", 16);
         memcpy(buf + offset + 16, p, num_len);
@@ -4093,6 +4239,36 @@ static bool cwist_http_stream_file_fast(int client_fd, cwist_http_response *res)
     return remaining == 0;
 }
 
+static int cwist_http_send_all(int fd, const void *buf, size_t len, int flags) {
+#if !defined(CWIST_PLATFORM_NO_SOCKETS)
+    const char *p = (const char *)buf;
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, p + sent, len - sent, flags);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+                int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
+                if (ret <= 0) return -1;
+                if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+                continue;
+            }
+            return -1;
+        }
+        if (n == 0) return -1;
+        sent += (size_t)n;
+    }
+    return 0;
+#else
+    (void)fd;
+    (void)buf;
+    (void)len;
+    (void)flags;
+    return -1;
+#endif
+}
+
 /**
  * @brief Serialize and send an HTTP response to a connected client socket.
  * @param client_fd Connected client socket descriptor.
@@ -4128,19 +4304,6 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
         cwist_http_response_body_view(res, &body_ptr, &body_len);
     }
 
-    // 3. sendmsg (Scatter/Gather + Flags) - Zero Copy Send
-    struct iovec iov[2];
-    int iov_cnt = 1;
-
-    iov[0].iov_base = header_heap ? header_heap : header_buf;
-    iov[0].iov_len = header_len;
-
-    if (!bodyless && !res->use_file_stream && body_len > 0 && body_ptr) {
-        iov[1].iov_base = (void *)body_ptr;
-        iov[1].iov_len = body_len;
-        iov_cnt = 2;
-    }
-
     int flags = 0;
 #if defined(MSG_NOSIGNAL)
     flags |= MSG_NOSIGNAL;
@@ -4160,13 +4323,34 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     }
 #endif
 
-    if (cwist_http_sendmsg_all(client_fd, iov, iov_cnt, flags) != 0) {
-        err.error.err_i16 = -1;
+    if (!header_heap && !bodyless && !res->use_file_stream && body_len > 0 && body_ptr &&
+        body_len <= sizeof(header_buf) - header_len) {
+        memcpy(header_buf + header_len, body_ptr, body_len);
+        err.error.err_i16 =
+            (cwist_http_send_all(client_fd, header_buf, header_len + body_len, flags) == 0) ? 0
+                                                                                             : -1;
     } else {
-        err.error.err_i16 = 0;
-        if (!bodyless && res->use_file_stream) {
-            if (!cwist_http_stream_file_fast(client_fd, res)) {
-                err.error.err_i16 = -1;
+        // 3. sendmsg (Scatter/Gather + Flags) - Zero Copy Send
+        struct iovec iov[2];
+        int iov_cnt = 1;
+
+        iov[0].iov_base = header_heap ? header_heap : header_buf;
+        iov[0].iov_len = header_len;
+
+        if (!bodyless && !res->use_file_stream && body_len > 0 && body_ptr) {
+            iov[1].iov_base = (void *)body_ptr;
+            iov[1].iov_len = body_len;
+            iov_cnt = 2;
+        }
+
+        if (cwist_http_sendmsg_all(client_fd, iov, iov_cnt, flags) != 0) {
+            err.error.err_i16 = -1;
+        } else {
+            err.error.err_i16 = 0;
+            if (!bodyless && res->use_file_stream) {
+                if (!cwist_http_stream_file_fast(client_fd, res)) {
+                    err.error.err_i16 = -1;
+                }
             }
         }
     }
@@ -4243,10 +4427,9 @@ int cwist_http_write_chunk(int client_fd, const void *buf, size_t len) {
     if (len == 0) return 0;
     if (!buf) return -1;
     char hdr[24];
-    int hlen = snprintf(hdr, sizeof(hdr), "%zx\r\n", len);
-    if (hlen <= 0 || (size_t)hlen >= sizeof(hdr)) return -1;
+    size_t hlen = http_format_chunk_hdr(len, hdr);
     struct iovec iov[3] = {
-        {.iov_base = hdr, .iov_len = (size_t)hlen},
+        {.iov_base = hdr, .iov_len = hlen},
         {.iov_base = (void *)buf, .iov_len = len},
         {.iov_base = (void *)"\r\n", .iov_len = 2},
     };
@@ -5103,20 +5286,11 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
     const char *hdr_ptr = header_heap ? header_heap : header_buf;
     keep_alive = keep_alive && res->keep_alive;
 
+    const bool bodyless = head_only || CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
     const void *body_ptr = NULL;
     size_t body_len = 0;
-    if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
+    if (!bodyless) {
         cwist_http_response_body_view(res, &body_ptr, &body_len);
-    }
-
-    struct iovec iov[2];
-    int iov_cnt = 1;
-    iov[0].iov_base = (void *)hdr_ptr;
-    iov[0].iov_len = header_len;
-    if (body_len > 0 && body_ptr) {
-        iov[1].iov_base = (void *)body_ptr;
-        iov[1].iov_len = body_len;
-        iov_cnt = 2;
     }
 
     int flags = 0;
@@ -5128,7 +5302,24 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
 #endif
 
     size_t sent = 0;
-    cwist_write_status_t st = http_async_write_speculative(conn, iov, iov_cnt, flags, &sent);
+    cwist_write_status_t st;
+    if (!conn->https_conn && !header_heap && !bodyless && !res->use_file_stream &&
+        !res->is_ptr_body && body_len > 0 && body_ptr &&
+        body_len <= sizeof(header_buf) - header_len) {
+        memcpy(header_buf + header_len, body_ptr, body_len);
+        st = cwist_http_send_speculative(client_fd, header_buf, header_len + body_len, &sent);
+    } else {
+        struct iovec iov[2];
+        int iov_cnt = 1;
+        iov[0].iov_base = (void *)hdr_ptr;
+        iov[0].iov_len = header_len;
+        if (body_len > 0 && body_ptr) {
+            iov[1].iov_base = (void *)body_ptr;
+            iov[1].iov_len = body_len;
+            iov_cnt = 2;
+        }
+        st = http_async_write_speculative(conn, iov, iov_cnt, flags, &sent);
+    }
 
     if (st == CWIST_WRITE_PENDING) {
         /* Pointer bodies park by reference (ownership moves to the park
@@ -6108,7 +6299,7 @@ bool cwist_http_expect_continue_due(const cwist_http_request *req, size_t body_r
 }
 
 static bool http_is_token_char(unsigned char c) {
-    return c != 0 && (isalnum(c) || strchr("!#$%&'*+-.^_`|~", c) != NULL);
+    return cwist_http_tchar_lut[c] != 0;
 }
 
 /* Longest method CWIST implements: "OPTIONS" and "CONNECT". Every other
@@ -6740,8 +6931,7 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
             size_t key_len = colon - line_start;
             bool valid_name = key_len > 0;
             for (size_t i = 0; i < key_len; i++) {
-                unsigned char c = (unsigned char)line_start[i];
-                if (c == 0 || !(isalnum(c) || strchr("!#$%&'*+-.^_`|~", c))) {
+                if (!cwist_http_tchar_lut[(unsigned char)line_start[i]]) {
                     valid_name = false;
                     break;
                 }
@@ -6754,8 +6944,7 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
             while (val_len > 0 && (val_start[val_len - 1] == ' ' || val_start[val_len - 1] == '\t'))
                 val_len--;
             for (size_t i = 0; i < val_len; i++) {
-                unsigned char c = (unsigned char)val_start[i];
-                if ((c < 0x20 && c != '\t') || c == 0x7f) goto malformed_request;
+                if (!cwist_http_field_val_lut[(unsigned char)val_start[i]]) goto malformed_request;
             }
 
             cwist_error_t herr =
@@ -7185,12 +7374,8 @@ int cwist_http_response_stream_write(cwist_http_response *res, const char *data,
         append_err = cwist_sstring_append_len(res->stream_buf, data, len);
     } else {
         char frame_hdr[24];
-        int frame_hdr_len = snprintf(frame_hdr, sizeof(frame_hdr), "%zx\r\n", len);
-        if (frame_hdr_len <= 0) {
-            res->stream_failed = true;
-            return -1;
-        }
-        append_err = cwist_sstring_append_len(res->stream_buf, frame_hdr, (size_t)frame_hdr_len);
+        size_t frame_hdr_len = http_format_chunk_hdr(len, frame_hdr);
+        append_err = cwist_sstring_append_len(res->stream_buf, frame_hdr, frame_hdr_len);
         if (cwist_error_is_ok(&append_err)) {
             cwist_error_dispose(&append_err);
             append_err = cwist_sstring_append_len(res->stream_buf, data, len);

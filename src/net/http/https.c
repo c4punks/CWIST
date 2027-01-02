@@ -3685,7 +3685,7 @@ static bool cwist_https_write_cancelled(const cwist_ssl_write_budget *budget) {
 static int cwist_ssl_write_all(cwist_https_connection *conn, const char *buf, size_t len,
                                cwist_ssl_write_budget *budget) {
     int fl = fcntl(conn->fd, F_GETFL, 0);
-    if (fl >= 0) fcntl(conn->fd, F_SETFL, fl | O_NONBLOCK);
+    if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(conn->fd, F_SETFL, fl | O_NONBLOCK);
 
     size_t off = 0;
     while (off < len) {
@@ -3817,17 +3817,32 @@ cwist_error_t cwist_https_send_response(cwist_https_connection *conn, cwist_http
     size_t body_len = 0;
     if (!bodyless) cwist_http_response_body_view(res, &body_ptr, &body_len);
 
-    cwist_buffer output;
-    cwist_buffer_init(&output);
-    bool appended = cwist_buffer_append(&output, header_heap ? header_heap : header_buf, header_len) &&
-                    (!body_len || cwist_buffer_append(&output, body_ptr, body_len));
-    cwist_free(header_heap);
-    if (!appended) {
-        cwist_buffer_destroy(&output);
-        return make_ssl_error("HTTP response buffer allocation failed");
+    const char *hdr_ptr = header_heap ? header_heap : header_buf;
+    int write_rc = 0;
+    if (header_len <= 16384) {
+        char coalesce[16384];
+        size_t copy_len = 0;
+        memcpy(coalesce, hdr_ptr, header_len);
+        if (body_len > 0 && body_ptr) {
+            size_t avail = sizeof(coalesce) - header_len;
+            copy_len = body_len < avail ? body_len : avail;
+            if (copy_len > 0) memcpy(coalesce + header_len, body_ptr, copy_len);
+        }
+        cwist_free(header_heap);
+        header_heap = NULL;
+        write_rc = cwist_ssl_write_all(conn, coalesce, header_len + copy_len, &write_budget);
+        if (write_rc == 0 && body_len > copy_len && body_ptr) {
+            write_rc = cwist_ssl_write_all(conn, (const char *)body_ptr + copy_len,
+                                           body_len - copy_len, &write_budget);
+        }
+    } else {
+        write_rc = cwist_ssl_write_all(conn, hdr_ptr, header_len, &write_budget);
+        cwist_free(header_heap);
+        header_heap = NULL;
+        if (write_rc == 0 && body_len > 0 && body_ptr) {
+            write_rc = cwist_ssl_write_all(conn, (const char *)body_ptr, body_len, &write_budget);
+        }
     }
-    int write_rc = cwist_ssl_write_all(conn, output.data, output.len, &write_budget);
-    cwist_buffer_destroy(&output);
     if (write_rc != 0) return make_ssl_error("SSL response write failed");
 
     // 3. File streams cannot use sendfile() through userland TLS; chunk them

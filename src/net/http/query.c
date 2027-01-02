@@ -115,6 +115,10 @@ void cwist_query_map_clear(cwist_query_map *map) {
  * Nodes are relinked, not copied; on allocation failure the map keeps its
  * current size and stays correct, only slower.
  */
+static inline size_t query_bucket_index(uint64_t hash, size_t size) {
+    return ((size & (size - 1)) == 0) ? (size_t)(hash & (size - 1)) : (size_t)(hash % size);
+}
+
 static void query_map_grow(cwist_query_map *map) {
     if (map->size && map->count + 1 <= map->size - map->size / 4) return;
     size_t new_size = map->size ? map->size * 2 : CWIST_QUERY_MAP_DEFAULT_SIZE;
@@ -127,7 +131,8 @@ static void query_map_grow(cwist_query_map *map) {
         cwist_query_bucket *curr = map->buckets[i];
         while (curr) {
             cwist_query_bucket *next = curr->next;
-            size_t index = siphash24(curr->key, strlen(curr->key), map->seed) % new_size;
+            size_t index =
+                query_bucket_index(siphash24(curr->key, strlen(curr->key), map->seed), new_size);
             curr->next = buckets[index];
             buckets[index] = curr;
             curr = next;
@@ -166,7 +171,7 @@ static int query_map_append_checked(cwist_query_map *map, const char *key, const
     }
 
     uint64_t hash = siphash24(key, strlen(key), map->seed);
-    size_t index = hash % map->size;
+    size_t index = query_bucket_index(hash, map->size);
 
     /* Because duplicates are prepended at the bucket head, a repeated key hits
      * on the first node in O(1) instead of scanning an entire duplicate chain. */
@@ -180,7 +185,7 @@ static int query_map_append_checked(cwist_query_map *map, const char *key, const
 
     if (!seen_key && map->count + 1 > map->size - map->size / 4) {
         query_map_grow(map);
-        index = hash % map->size;
+        index = query_bucket_index(hash, map->size);
     }
 
     cwist_query_bucket *node =
@@ -214,7 +219,7 @@ static int query_map_set_checked(cwist_query_map *map, const char *key, const ch
     }
 
     uint64_t hash = siphash24(key, strlen(key), map->seed);
-    size_t index = hash % map->size;
+    size_t index = query_bucket_index(hash, map->size);
 
     cwist_query_bucket *curr = map->buckets[index];
     while (curr) {
@@ -245,7 +250,7 @@ static int query_map_set_checked(cwist_query_map *map, const char *key, const ch
 
     if (map->count + 1 > map->size - map->size / 4) {
         query_map_grow(map);
-        index = hash % map->size;
+        index = query_bucket_index(hash, map->size);
     }
     cwist_query_bucket *node =
         (cwist_query_bucket *)query_alloc(map->arena, sizeof(cwist_query_bucket));
@@ -278,7 +283,7 @@ const char *cwist_query_map_get(cwist_query_map *map, const char *key) {
     if (!map || !key || !map->size) return NULL;
 
     uint64_t hash = siphash24(key, strlen(key), map->seed);
-    size_t index = hash % map->size;
+    size_t index = query_bucket_index(hash, map->size);
 
     cwist_query_bucket *curr = map->buckets[index];
     while (curr) {
@@ -303,7 +308,7 @@ size_t cwist_query_map_get_all(cwist_query_map *map, const char *key, const char
     if (!map || !key || !map->size) return 0;
 
     uint64_t hash = siphash24(key, strlen(key), map->seed);
-    size_t index = hash % map->size;
+    size_t index = query_bucket_index(hash, map->size);
 
     size_t total = 0;
     for (cwist_query_bucket *curr = map->buckets[index]; curr; curr = curr->next) {
@@ -337,7 +342,7 @@ size_t cwist_query_map_get_all(cwist_query_map *map, const char *key, const char
 void cwist_query_map_delete(cwist_query_map *map, const char *key) {
     if (!map || !key || !map->size) return;
     uint64_t hash = siphash24(key, strlen(key), map->seed);
-    size_t index = hash % map->size;
+    size_t index = query_bucket_index(hash, map->size);
 
     cwist_query_bucket *curr = map->buckets[index];
     cwist_query_bucket *prev = NULL;
@@ -381,15 +386,49 @@ void cwist_query_map_foreach(cwist_query_map *map, cwist_query_map_iter_func cb,
     }
 }
 
-/* Hex nibble values for URL percent-decoding. Only consulted after
- * isxdigit validation, so non-hex entries are never read. */
-static const uint8_t url_decode_hex[256] = {
-    ['0'] = 0, 1,  2,  3,  4,  5,          6,  7,  ['8'] = 8, 9,  ['A'] = 10,
-    11,        12, 13, 14, 15, ['a'] = 10, 11, 12, 13,        14, 15,
+/* Dual hex nibble LUTs for URL percent-decoding. Invalid bytes map to -1,
+ * so (hi | lo) < 0 whenever either nibble is non-hex (keeping invalid %XY
+ * literal), (hi | lo) == 0 for encoded NUL (%00), and > 0 for decoded bytes. */
+static const short url_decode_hi[256] = {
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+      0,  16,  32,  48,  64,  80,  96, 112, 128, 144,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1, 160, 176, 192, 208, 224, 240,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1, 160, 176, 192, 208, 224, 240,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+     -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+};
+
+static const short url_decode_lo[256] = {
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, -1, -1, -1, -1, -1, -1,
+    -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 };
 
 /**
- * @brief Decode a URL-encoded component in place with '+' → space semantics.
+ * @brief Decode a URL-encoded component in place with '+' -> space semantics.
  *        Invalid percent escapes remain literal; an encoded NUL is rejected.
  */
 static char *url_decode_in_place(char *src) {
@@ -399,13 +438,16 @@ static char *url_decode_in_place(char *src) {
         if (*src == '+') {
             *out++ = ' ';
             src++;
-        } else if (*src == '%' && isxdigit((unsigned char)src[1]) &&
-                   isxdigit((unsigned char)src[2])) {
-            char dec = (char)((url_decode_hex[(unsigned char)src[1]] << 4) |
-                              url_decode_hex[(unsigned char)src[2]]);
-            if (dec == '\0') return NULL;
-            *out++ = dec;
-            src += 3;
+        } else if (*src == '%' && src[1] != '\0') {
+            int val = url_decode_hi[(unsigned char)src[1]] |
+                      url_decode_lo[(unsigned char)src[2]];
+            if (val == 0) return NULL;
+            if (val > 0) {
+                *out++ = (char)val;
+                src += 3;
+            } else {
+                *out++ = *src++;
+            }
         } else {
             *out++ = *src++;
         }
@@ -424,25 +466,31 @@ static char *url_decode_in_place(char *src) {
  * pair that carries it: the HTTP parser answers 400, so this server never
  * sees a different query than an upstream that receives the raw one.
  */
-static bool query_has_encoded_nul(const char *raw_query) {
-    for (const char *p = raw_query; *p; p++) {
-        if (p[0] == '%' && p[1] == '0' && p[2] == '0') return true;
+static bool query_has_encoded_nul_len(const char *raw_query, size_t len) {
+    const char *p = raw_query;
+    const char *end = raw_query + len;
+    while (p + 2 < end) {
+        const char *pct = memchr(p, '%', (size_t)(end - p - 2));
+        if (!pct) return false;
+        if (pct[1] == '0' && pct[2] == '0') return true;
+        p = pct + 1;
     }
     return false;
 }
 
 int cwist_query_map_parse_checked(cwist_query_map *map, const char *raw_query) {
     if (!map || !raw_query || raw_query[0] == '\0') return 0;
-    if (query_has_encoded_nul(raw_query)) {
+    size_t raw_len = strlen(raw_query);
+    if (query_has_encoded_nul_len(raw_query, raw_len)) {
         cwist_query_map_clear(map);
         return -1;
     }
 
-    char *buffer = query_strdup(map->arena, raw_query);
+    char *buffer = (char *)query_alloc(map->arena, raw_len + 1);
     if (!buffer) return -1;
+    memcpy(buffer, raw_query, raw_len + 1);
 
     int status = 0;
-    size_t raw_len = strlen(buffer);
     char *seg = buffer;
     char *end = buffer + raw_len;
     while (seg < end) {
