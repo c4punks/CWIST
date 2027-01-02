@@ -80,6 +80,7 @@ static bool h2_has_buffered_input_locked(h2_conn *hc) {
 
 /* Lightweight XOR checksum over a byte buffer. */
 uint8_t cwist_h2_priv_xor_bytes(const unsigned char *buf, size_t len) {
+    if (!buf) return 0;
     uint8_t x = 0;
     for (size_t i = 0; i < len; i++) x ^= buf[i];
     return x;
@@ -326,24 +327,29 @@ static int h2_out_flush_raw(h2_conn *hc) {
     return 0;
 }
 
+static int h2_out_reserve_raw(h2_conn *hc, size_t extra) {
+    if (extra == 0) return 0;
+    if (extra > SIZE_MAX - hc->out_len) return -1;
+    size_t need = hc->out_len + extra;
+    if (need <= hc->out_cap) return 0;
+    size_t cap = hc->out_cap ? hc->out_cap : 16384;
+    while (cap < need) {
+        if (cap > SIZE_MAX / 2) {
+            cap = need;
+            break;
+        }
+        cap *= 2;
+    }
+    unsigned char *nb = (unsigned char *)cwist_realloc(hc->out_buf, cap);
+    if (!nb) return -1;
+    hc->out_buf = nb;
+    hc->out_cap = cap;
+    return 0;
+}
+
 static int h2_out_append_noflush_raw(h2_conn *hc, const void *buf, size_t len) {
     if (len == 0) return 0;
-    if (len > SIZE_MAX - hc->out_len) return -1;
-    size_t need = hc->out_len + len;
-    if (need > hc->out_cap) {
-        size_t cap = hc->out_cap ? hc->out_cap : 16384;
-        while (cap < need) {
-            if (cap > SIZE_MAX / 2) {
-                cap = need;
-                break;
-            }
-            cap *= 2;
-        }
-        unsigned char *nb = (unsigned char *)cwist_realloc(hc->out_buf, cap);
-        if (!nb) return -1;
-        hc->out_buf = nb;
-        hc->out_cap = cap;
-    }
+    if (h2_out_reserve_raw(hc, len) != 0) return -1;
     memcpy(hc->out_buf + hc->out_len, buf, len);
     hc->out_len += len;
     return 0;
@@ -385,16 +391,35 @@ static bool h2_headers_need_size_update(const h2_conn *hc, uint8_t type) {
 static void h2_out_lock(h2_conn *hc);
 static void h2_out_unlock(h2_conn *hc);
 
+/* Reserve header, optional HPACK size-update prefix, and payload together so
+ * an OOM never leaves a dangling 9-byte frame header in hc->out_buf.
+ * Caller holds out_mu. */
+static int h2_write_frame_prefixed_locked(h2_conn *hc, uint8_t type, uint8_t flags,
+                                          uint32_t stream_id, const unsigned char *payload,
+                                          uint32_t len, bool prefix) {
+    if (len > 0 && !payload) return -1;
+    size_t prefix_len = prefix ? 1u : 0u;
+    if ((size_t)len + prefix_len > 0xFFFFFFu) return -1;
+    size_t total = CWIST_HTTP2_FRAME_HEADER_SIZE + prefix_len + (size_t)len;
+    if (h2_out_reserve_raw(hc, total) != 0) return -1;
+    unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
+    cwist_h2_priv_make_frame_header(frame, len + (uint32_t)prefix_len, type, flags, stream_id);
+    memcpy(hc->out_buf + hc->out_len, frame, sizeof(frame));
+    hc->out_len += sizeof(frame);
+    if (prefix) hc->out_buf[hc->out_len++] = h2_hpack_size_update_zero;
+    if (len > 0) {
+        memcpy(hc->out_buf + hc->out_len, payload, len);
+        hc->out_len += len;
+    }
+    if (hc->out_len >= h2_batch_threshold()) return h2_out_flush_raw(hc);
+    return 0;
+}
+
 int cwist_h2_priv_write_frame(h2_conn *hc, uint8_t type, uint8_t flags, uint32_t stream_id,
                           const unsigned char *payload, uint32_t len) {
-    unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
     h2_out_lock(hc);
     bool prefix = h2_headers_need_size_update(hc, type);
-    cwist_h2_priv_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
-    int rc = h2_out_append_noflush_raw(hc, frame, sizeof(frame));
-    if (rc == 0 && prefix) rc = h2_out_append_noflush_raw(hc, &h2_hpack_size_update_zero, 1);
-    if (rc == 0 && len > 0 && payload) rc = h2_out_append_noflush_raw(hc, payload, len);
-    if (rc == 0 && hc->out_len >= h2_batch_threshold()) rc = h2_out_flush_raw(hc);
+    int rc = h2_write_frame_prefixed_locked(hc, type, flags, stream_id, payload, len, prefix);
     h2_out_unlock(hc);
     return rc;
 }
@@ -707,14 +732,12 @@ static int64_t h2_stream_send_window(h2_conn *hc, h2_stream *s) {
 /* Park a hook-taken handler thread until send credit may be available again,
  * the stream is aborted/detached, or no frame has arrived for a full idle
  * deadline.  The dispatcher thread owns socket reads and applies WINDOW_UPDATE
- * credit, then signals fc_cond; the caller must NOT hold out_mu (the
- * dispatcher may need it to flush its own frames while we wait).
+ * credit, then signals fc_cond; the caller must hold fc_mu with s->fc_waiters
+ * already incremented, and must NOT hold out_mu (the dispatcher may need it to
+ * flush its own frames while we wait).
  * Returns 0 when credit may be available, -1 on abort, teardown, or stall
  * timeout. */
-static int h2_fc_wait_credit(h2_conn *hc, h2_stream *s) {
-    if (!hc->fc_mu_init) return -1;
-    pthread_mutex_lock(&hc->fc_mu);
-    s->fc_waiters++;
+static int h2_fc_wait_credit_locked(h2_conn *hc, h2_stream *s) {
     int rc = -1;
     for (;;) {
         if (s->send_aborted || s->fc_detached) break;
@@ -722,7 +745,10 @@ static int h2_fc_wait_credit(h2_conn *hc, h2_stream *s) {
             rc = 0;
             break;
         }
-        if (cwist_h2_priv_now_ms() - hc->last_activity >= (uint64_t)cwist_h2_priv_idle_timeout_ms()) break;
+        if (cwist_h2_priv_now_ms() -
+                atomic_load_explicit(&hc->last_activity, memory_order_relaxed) >=
+            (uint64_t)cwist_h2_priv_idle_timeout_ms())
+            break;
         struct timespec ts;
         clock_gettime(cwist_cond_clockid(), &ts);
         /* With window left only pacing holds us back, and its tokens refill
@@ -735,10 +761,6 @@ static int h2_fc_wait_credit(h2_conn *hc, h2_stream *s) {
         }
         pthread_cond_timedwait(&hc->fc_cond, &hc->fc_mu, &ts);
     }
-    s->fc_waiters--;
-    /* Wake h2_stream_drain_waiters if it is waiting for us to leave. */
-    pthread_cond_broadcast(&hc->fc_cond);
-    pthread_mutex_unlock(&hc->fc_mu);
     return rc;
 }
 
@@ -1105,15 +1127,7 @@ static void h2_out_unlock(h2_conn *hc) {
 static int h2_stream_write_frame_prefixed_locked(h2_conn *hc, uint8_t type, uint8_t flags,
                                                  uint32_t stream_id, const unsigned char *payload,
                                                  uint32_t len, bool prefix) {
-    unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
-    cwist_h2_priv_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
-    if (h2_out_append_noflush_raw(hc, frame, sizeof(frame)) != 0) return -1;
-    if (prefix && h2_out_append_noflush_raw(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
-    if (len > 0 && payload) {
-        if (h2_out_append_noflush_raw(hc, payload, len) != 0) return -1;
-    }
-    if (hc->out_len >= h2_batch_threshold()) return h2_out_flush_raw(hc);
-    return 0;
+    return h2_write_frame_prefixed_locked(hc, type, flags, stream_id, payload, len, prefix);
 }
 
 static int h2_stream_write_frame_locked(h2_conn *hc, uint8_t type, uint8_t flags,
@@ -1186,8 +1200,9 @@ int cwist_http2_stream_send_headers(cwist_h2_stream *stream, int status,
         return -1;
     }
     uint8_t flags = end_stream ? CWIST_HTTP2_FLAG_END_STREAM : 0;
+    uint32_t max_frame = atomic_load_explicit(&hc->peer_max_frame_size, memory_order_acquire);
     int rc = h2_send_header_block_locked(hc, hc->conn, stream->stream_id, block, block_len,
-                                         hc->peer_max_frame_size, flags);
+                                         max_frame, flags);
     cwist_free(block);
     if (rc == 0) rc = h2_out_flush_raw(hc);
     h2_out_unlock(hc);
@@ -1222,15 +1237,49 @@ void cwist_http2_stream_abort_send(cwist_h2_stream *stream) {
 
 int cwist_http2_stream_send_data(cwist_h2_stream *stream, const unsigned char *data, size_t len) {
     if (!stream || !stream->hc) return -1;
+    if (len == 0) return 0;
     h2_conn *hc = stream->hc;
-    uint32_t max_frame = hc->peer_max_frame_size;
+    uint32_t max_frame = atomic_load_explicit(&hc->peer_max_frame_size, memory_order_acquire);
     if (max_frame == 0) max_frame = CWIST_HTTP2_MAX_FRAME_SIZE;
+
+    /* Keep fc_waiters > 0 for the full send loop, including across the
+     * unlock/relock between h2_fc_wait_credit_locked() and out_mu -> fc_mu,
+     * so cwist_h2_priv_stream_remove() cannot free or recycle @p stream into
+     * the stream pool while this thread still references it. */
+    bool waiter_held = false;
+    uint32_t stream_id = 0;
+    if (hc->fc_mu_init) {
+        pthread_mutex_lock(&hc->fc_mu);
+        if (stream->send_aborted || stream->fc_detached) {
+            pthread_mutex_unlock(&hc->fc_mu);
+            return -1;
+        }
+        stream_id = stream->stream_id;
+        stream->fc_waiters++;
+        waiter_held = true;
+        pthread_mutex_unlock(&hc->fc_mu);
+    } else {
+        stream_id = stream->stream_id;
+    }
 
     size_t sent = 0;
     int rc = 0;
     while (sent < len) {
         uint32_t chunk = (uint32_t)((len - sent) > max_frame ? max_frame : (len - sent));
-        if (h2_send_allowance(hc, stream, chunk) == 0) {
+        bool need_wait = false;
+        if (hc->fc_mu_init) {
+            pthread_mutex_lock(&hc->fc_mu);
+            if (stream->send_aborted || stream->fc_detached) {
+                pthread_mutex_unlock(&hc->fc_mu);
+                rc = -1;
+                break;
+            }
+            need_wait = (cwist_h2_priv_send_allowance_raw(hc, stream, chunk) == 0);
+            pthread_mutex_unlock(&hc->fc_mu);
+        } else {
+            need_wait = (cwist_h2_priv_send_allowance_raw(hc, stream, chunk) == 0);
+        }
+        if (need_wait) {
             /* No peer credit: the handler thread must not read the socket
              * (the dispatcher owns reads), so flush whatever is batched and
              * wait for the dispatcher to apply WINDOW_UPDATE credit. */
@@ -1238,7 +1287,14 @@ int cwist_http2_stream_send_data(cwist_h2_stream *stream, const unsigned char *d
                 rc = -1;
                 break;
             }
-            if (h2_fc_wait_credit(hc, stream) != 0) {
+            if (!hc->fc_mu_init) {
+                rc = -1;
+                break;
+            }
+            pthread_mutex_lock(&hc->fc_mu);
+            int wait_rc = h2_fc_wait_credit_locked(hc, stream);
+            pthread_mutex_unlock(&hc->fc_mu);
+            if (wait_rc != 0) {
                 rc = -1;
                 break;
             }
@@ -1261,7 +1317,7 @@ int cwist_http2_stream_send_data(cwist_h2_stream *stream, const unsigned char *d
         }
         cwist_h2_priv_commit_send_raw(hc, stream, allowed);
         cwist_h2_priv_fc_unlock(hc);
-        if (h2_stream_write_frame_locked(hc, CWIST_HTTP2_FRAME_DATA, 0, stream->stream_id,
+        if (h2_stream_write_frame_locked(hc, CWIST_HTTP2_FRAME_DATA, 0, stream_id,
                                          data + sent, allowed) != 0) {
             h2_out_unlock(hc);
             rc = -1;
@@ -1271,6 +1327,14 @@ int cwist_http2_stream_send_data(cwist_h2_stream *stream, const unsigned char *d
         if (sent >= len) rc = h2_out_flush_raw(hc);
         h2_out_unlock(hc);
         if (rc != 0) break;
+    }
+
+    if (waiter_held) {
+        pthread_mutex_lock(&hc->fc_mu);
+        stream->fc_waiters--;
+        /* Wake h2_stream_drain_waiters if it is waiting for us to leave. */
+        pthread_cond_broadcast(&hc->fc_cond);
+        pthread_mutex_unlock(&hc->fc_mu);
     }
     return rc;
 }
@@ -1311,8 +1375,9 @@ int cwist_http2_stream_send_trailers(cwist_h2_stream *stream, const cwist_http2_
         }
     }
     h2_out_lock(hc);
+    uint32_t max_frame = atomic_load_explicit(&hc->peer_max_frame_size, memory_order_acquire);
     int rc = h2_send_header_block_locked(hc, hc->conn, stream->stream_id, block, block_len,
-                                         hc->peer_max_frame_size, CWIST_HTTP2_FLAG_END_STREAM);
+                                         max_frame, CWIST_HTTP2_FLAG_END_STREAM);
     if (rc == 0) rc = h2_out_flush_raw(hc);
     h2_out_unlock(hc);
     if (block != stack_block) cwist_free(block);
@@ -1525,7 +1590,24 @@ int cwist_h2_priv_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_r
 
     bool head = s->is_head_request || (s->req && s->req->method == CWIST_HTTP_HEAD);
     bool no_content = cwist_h2_priv_status_forbids_body(res->status_code) || head;
-    uint32_t max_frame = hc->peer_max_frame_size;
+    if (!no_content && body_len > 0) {
+        if (!grpc_mode && res->use_file_stream) {
+            if (res->file_stream_fd < 0) {
+                CWIST_LOG_WARN("[HTTP/2] stream %u invalid file_stream_fd %d; resetting stream",
+                               stream_id, res->file_stream_fd);
+                return s->response_headers_sent
+                           ? -1
+                           : cwist_h2_priv_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+            }
+        } else if (!body_data) {
+            CWIST_LOG_WARN("[HTTP/2] stream %u NULL body buffer for %zu-byte response; resetting stream",
+                           stream_id, body_len);
+            return s->response_headers_sent
+                       ? -1
+                       : cwist_h2_priv_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+        }
+    }
+    uint32_t max_frame = atomic_load_explicit(&hc->peer_max_frame_size, memory_order_acquire);
     if (max_frame == 0) max_frame = CWIST_HTTP2_MAX_FRAME_SIZE;
 
     if (!s->response_headers_sent) {
@@ -1615,9 +1697,12 @@ int cwist_h2_priv_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_r
     }
 
     if (hc->sequenced_data && !standard_data) {
-        if (res->use_file_stream && res->file_stream_fd >= 0)
+        if (res->use_file_stream) {
+            if (res->file_stream_fd < 0) return -1;
             return h2_send_seq_file_body(hc, s, stream_id, res->file_stream_fd,
                                          res->file_stream_offset, body_len, max_frame);
+        }
+        if (!body_data) return -1;
         return h2_send_seq_memory_body(hc, s, stream_id, body_data, body_len, max_frame);
     }
 
@@ -1651,7 +1736,12 @@ int cwist_h2_priv_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_r
 
         const unsigned char *data = body_data ? body_data + sent : NULL;
         cwist_scratch_t file_buf_s CWIST_SCRATCH_DEFER = {0};
-        if (res->use_file_stream && res->file_stream_fd >= 0) {
+        if (res->use_file_stream) {
+            if (res->file_stream_fd < 0) {
+                cwist_h2_priv_fc_unlock(hc);
+                h2_out_unlock(hc);
+                return -1;
+            }
             data = (const unsigned char *)cwist_scratch_alloc(&file_buf_s, allowed);
             if (!data) {
                 cwist_h2_priv_fc_unlock(hc);
@@ -1669,6 +1759,10 @@ int cwist_h2_priv_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_r
                 return -1;
             }
             allowed = (uint32_t)r;
+        } else if (!data) {
+            cwist_h2_priv_fc_unlock(hc);
+            h2_out_unlock(hc);
+            return -1;
         }
         uint8_t flags = (sent + allowed == body_len) ? CWIST_HTTP2_FLAG_END_STREAM : 0;
         s->send_xor ^= cwist_h2_priv_xor_bytes(data, allowed);
@@ -2232,7 +2326,7 @@ int cwist_h2_priv_handle_settings(h2_conn *hc, const unsigned char *payload, siz
                 break;
             case 0x5: /* SETTINGS_MAX_FRAME_SIZE */
                 if (value < 16384 || value > 16777215) return H2_ERR_PROTOCOL_ERROR;
-                hc->peer_max_frame_size = value;
+                atomic_store_explicit(&hc->peer_max_frame_size, value, memory_order_release);
                 break;
             case 0x6: /* SETTINGS_MAX_HEADER_LIST_SIZE */
                 atomic_store_explicit(&hc->peer_max_header_list_size, (uint64_t)value,

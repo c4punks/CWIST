@@ -368,7 +368,7 @@ typedef struct h2_conn {
     cwist_https_connection *conn;
     h2_stream *streams;
     h2_stream *stream_buckets[H2_STREAM_BUCKETS];
-    uint32_t peer_max_frame_size;
+    _Atomic uint32_t peer_max_frame_size;
     uint32_t peer_initial_window_size;
     uint32_t peer_max_concurrent_streams;
     bool peer_max_concurrent_streams_set;

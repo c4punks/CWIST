@@ -246,7 +246,7 @@ size_t cwist_h2_priv_handler_threads_max(void) {
 static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     memset(hc, 0, sizeof(*hc));
     hc->conn = conn;
-    hc->peer_max_frame_size = CWIST_HTTP2_MAX_FRAME_SIZE;
+    atomic_init(&hc->peer_max_frame_size, CWIST_HTTP2_MAX_FRAME_SIZE);
     hc->peer_initial_window_size = 65535;
     atomic_init(&hc->peer_max_header_list_size, UINT64_MAX);
     hc->peer_enable_push = true;
