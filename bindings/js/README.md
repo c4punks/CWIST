@@ -79,8 +79,10 @@ rather than exposed directly to JavaScript.
 - A handler that never answers leaves its request open. When the garbage
   collector frees the `Response`, CWIST answers 500.
 - `res.cookie` percent-encodes the value and `req.cookies` decodes it. CWIST
-  checks the options, so a `__Host-` name or `sameSite: 'None'` without `secure`
-  throws.
+  checks the options: `sameSite: 'None'`, `partitioned` and a `__Host-` name need
+  `secure`, and a `__Host-` name also needs the path `/` and no `domain`.
+- `res.clearCookie` needs the `path`, `domain` and `partitioned` the cookie was
+  set with.
 - CWIST writes `Content-Length`, `Transfer-Encoding` and `Connection` itself,
   so `set` refuses them.
 

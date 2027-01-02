@@ -43,7 +43,8 @@ static napi_value parse_cookies(napi_env env, napi_callback_info info) {
 
 /* formatCookie(name, value, path, domain, sameSite, expires, maxAge, httpOnly,
  * secure, partitioned) -> Set-Cookie value, or null when CWIST refuses it. An
- * empty string leaves an attribute out; a null value deletes the cookie. */
+ * empty string leaves an attribute out; a null value deletes the cookie, and
+ * then expires and maxAge are not used. */
 static napi_value format_cookie(napi_env env, napi_callback_info info) {
     enum { NAME, VALUE, PATH, DOMAIN, SAME_SITE, EXPIRES, TEXTS };
     napi_value argv[10], out = NULL;
@@ -74,7 +75,13 @@ static napi_value format_cookie(napi_env env, napi_callback_info info) {
         goto done;
     }
     bool ok;
-    if (deletes) {
+    if (deletes && partitioned) {
+        /* cwist_cookie_delete_ex() cannot write Partitioned, without which the
+         * browser keeps the cookie. A date in the past deletes it as well. */
+        opts.max_age_seconds = 0;
+        ok = !take_error(
+            cwist_cookie_set_ex(res, text[NAME], "", &opts, "Thu, 01 Jan 1970 00:00:00 GMT", true));
+    } else if (deletes) {
         ok = cwist_cookie_delete_ex(res, text[NAME], &opts) == 0;
     } else {
         ok = !take_error(cwist_cookie_set_ex(res, text[NAME], text[VALUE], &opts,
