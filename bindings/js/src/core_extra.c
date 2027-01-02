@@ -5,6 +5,21 @@
  *        and sequenced chunk utilities.
  */
 #include "util.h"
+#include <math.h>
+
+static const napi_type_tag TAG_SSTRING = {0xaf88bc8bf9c1c843ULL, 0xc80bdca9ad365ad8ULL};
+static const napi_type_tag TAG_JSON_BUILDER = {0x8b1716c621ea6cf8ULL, 0x6a8052c1b8576f30ULL};
+static const napi_type_tag TAG_HTML_ELEMENT = {0xb6ab5ea5adf3a7daULL, 0x9d2f2b9e3235be3cULL};
+static const napi_type_tag TAG_HTML_COMPONENT = {0x54e61a7d95ddc0eaULL, 0x9fb10228fbd56261ULL};
+static const napi_type_tag TAG_CSS_SCOPE = {0x8a88c16ecedcf0feULL, 0x8bd56d0f22d37b3eULL};
+static const napi_type_tag TAG_QUERY_MAP = {0xcd955691e783bc28ULL, 0xf96e22ed7a7b9fc0ULL};
+static const napi_type_tag TAG_SCHEDULER = {0x82ed8d36e48a55e5ULL, 0x59505b469d43368aULL};
+static const napi_type_tag TAG_TEST_CLIENT = {0x577e6fa74694b125ULL, 0x89d6b6b10444dbe7ULL};
+static const napi_type_tag TAG_BDR = {0xae6d61974866dc07ULL, 0x787fa989c440ea9dULL};
+static const napi_type_tag TAG_ARENA = {0x1e9fc59b7415de8fULL, 0xf1099c31ff2836d7ULL};
+static const napi_type_tag TAG_ORM = {0xb8c386e9e9319d08ULL, 0xea4e429cb9abd4e4ULL};
+static const napi_type_tag TAG_FLASH_STORE = {0x4e90d4cfa7d7a2f7ULL, 0x77e625348682d0dfULL};
+static const napi_type_tag TAG_SEQ_ASSEMBLER = {0x298764cbf6b7132eULL, 0xf82233a1f2c6f7fbULL};
 
 #include <limits.h>
 #include <stdint.h>
@@ -402,7 +417,7 @@ static void sstring_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_sstring *require_sstring(napi_env env, napi_value value) {
-    js_sstring *s = get_external(env, value);
+    js_sstring *s = get_handle(env, value, &TAG_SSTRING);
     if (!s) return NULL;
     if (!s->str) {
         throw_error(env, "cwist: sstring is destroyed");
@@ -424,7 +439,7 @@ static napi_value wrap_sstring(napi_env env, cwist_sstring *raw, bool owns_struc
     s->str = raw;
     s->owns_struct = owns_struct;
     napi_value handle = NULL;
-    if (napi_create_external(env, s, sstring_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, sstring_finalize, &TAG_SSTRING, &handle) != napi_ok) {
         sstring_release(s);
         free(s);
         return throw_error(env, "cwist: cannot create sstring handle");
@@ -461,7 +476,7 @@ static napi_value sstring_init_escaped(napi_env env, napi_callback_info info) {
 static napi_value sstring_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_sstring *s = get_external(env, argv[0]);
+    js_sstring *s = get_handle(env, argv[0], &TAG_SSTRING);
     if (!s) return NULL;
     sstring_release(s);
     return NULL;
@@ -609,9 +624,10 @@ static napi_value sstring_adopt_region(napi_env env, napi_callback_info info) {
     char *tmp = NULL;
     size_t total = 0;
     if (!get_bytes_copy(env, argv[1], &tmp, &total)) return NULL;
-    if (offset_d < 0.0 || len_d < 0.0) {
+    if (!isfinite(offset_d) || !isfinite(len_d) || offset_d < 0.0 || len_d < 0.0 ||
+        offset_d > (double)SIZE_MAX || len_d > (double)SIZE_MAX) {
         free(tmp);
-        napi_throw_range_error(env, NULL, "offset and length must be non-negative");
+        napi_throw_range_error(env, NULL, "offset and length must be finite non-negative sizes");
         return NULL;
     }
     size_t offset = (size_t)offset_d;
@@ -813,7 +829,7 @@ static void json_builder_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_json_builder *require_json_builder(napi_env env, napi_value value) {
-    js_json_builder *jb = get_external(env, value);
+    js_json_builder *jb = get_handle(env, value, &TAG_JSON_BUILDER);
     if (!jb) return NULL;
     if (!jb->b) {
         throw_error(env, "cwist: JSON builder is destroyed");
@@ -832,7 +848,7 @@ static napi_value json_builder_create(napi_env env, napi_callback_info info) {
     }
     jb->b = raw;
     napi_value handle = NULL;
-    if (napi_create_external(env, jb, json_builder_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, jb, json_builder_finalize, &TAG_JSON_BUILDER, &handle) != napi_ok) {
         cwist_json_builder_destroy(raw);
         free(jb);
         return throw_error(env, "cwist: cannot create JSON builder handle");
@@ -843,7 +859,7 @@ static napi_value json_builder_create(napi_env env, napi_callback_info info) {
 static napi_value json_builder_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_json_builder *jb = get_external(env, argv[0]);
+    js_json_builder *jb = get_handle(env, argv[0], &TAG_JSON_BUILDER);
     if (!jb) return NULL;
     if (jb->b) {
         cwist_json_builder_destroy(jb->b);
@@ -1083,7 +1099,7 @@ static void html_element_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_html_element *require_html_element_box(napi_env env, napi_value value) {
-    js_html_element *e = get_external(env, value);
+    js_html_element *e = get_handle(env, value, &TAG_HTML_ELEMENT);
     if (!e) return NULL;
     if (!e->el) {
         throw_error(env, "cwist: HTML element is destroyed or owned by a parent");
@@ -1101,7 +1117,7 @@ static napi_value wrap_html_element(napi_env env, cwist_html_element_t *raw) {
     }
     e->el = raw;
     napi_value handle = NULL;
-    if (napi_create_external(env, e, html_element_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, e, html_element_finalize, &TAG_HTML_ELEMENT, &handle) != napi_ok) {
         cwist_html_element_destroy(raw);
         free(e);
         return throw_error(env, "cwist: cannot wrap HTML element handle");
@@ -1123,7 +1139,7 @@ static napi_value html_element_create(napi_env env, napi_callback_info info) {
 static napi_value html_element_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_html_element *e = get_external(env, argv[0]);
+    js_html_element *e = get_handle(env, argv[0], &TAG_HTML_ELEMENT);
     if (!e) return NULL;
     if (e->el) {
         cwist_html_element_destroy(e->el);
@@ -1261,7 +1277,7 @@ static void html_component_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_html_component_t *require_html_component(napi_env env, napi_value value) {
-    js_html_component *c = get_external(env, value);
+    js_html_component *c = get_handle(env, value, &TAG_HTML_COMPONENT);
     if (!c) return NULL;
     if (!c->comp) {
         throw_error(env, "cwist: HTML component is destroyed");
@@ -1284,7 +1300,7 @@ static napi_value html_component_create(napi_env env, napi_callback_info info) {
     }
     c->comp = raw;
     napi_value handle = NULL;
-    if (napi_create_external(env, c, html_component_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, c, html_component_finalize, &TAG_HTML_COMPONENT, &handle) != napi_ok) {
         cwist_html_component_destroy(raw);
         free(c);
         return throw_error(env, "cwist: cannot create HTML component handle");
@@ -1295,7 +1311,7 @@ static napi_value html_component_create(napi_env env, napi_callback_info info) {
 static napi_value html_component_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_html_component *c = get_external(env, argv[0]);
+    js_html_component *c = get_handle(env, argv[0], &TAG_HTML_COMPONENT);
     if (!c) return NULL;
     if (c->comp) {
         cwist_html_component_destroy(c->comp);
@@ -1556,7 +1572,7 @@ static void css_scope_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_css_scope *require_css_scope(napi_env env, napi_value value) {
-    js_css_scope *s = get_external(env, value);
+    js_css_scope *s = get_handle(env, value, &TAG_CSS_SCOPE);
     if (!s) return NULL;
     if (!s->active) {
         throw_error(env, "cwist: CSS scope is destroyed");
@@ -1578,7 +1594,7 @@ static napi_value css_scope_init(napi_env env, napi_callback_info info) {
     cwist_css_scope_init(&s->scope, name);
     s->active = true;
     free(name);
-    if (napi_create_external(env, s, css_scope_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, css_scope_finalize, &TAG_CSS_SCOPE, &handle) != napi_ok) {
         cwist_css_scope_destroy(&s->scope);
         free(s);
         return throw_error(env, "cwist: cannot create CSS scope handle");
@@ -1589,7 +1605,7 @@ static napi_value css_scope_init(napi_env env, napi_callback_info info) {
 static napi_value css_scope_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_css_scope *s = get_external(env, argv[0]);
+    js_css_scope *s = get_handle(env, argv[0], &TAG_CSS_SCOPE);
     if (!s) return NULL;
     if (s->active) {
         cwist_css_scope_destroy(&s->scope);
@@ -1807,7 +1823,7 @@ static void query_map_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_query_map *require_query_map(napi_env env, napi_value value) {
-    js_query_map *qm = get_external(env, value);
+    js_query_map *qm = get_handle(env, value, &TAG_QUERY_MAP);
     if (!qm) return NULL;
     if (!qm->map) {
         throw_error(env, "cwist: query map is destroyed");
@@ -1835,7 +1851,7 @@ static napi_value query_map_create_common(napi_env env, bool in_arena, size_t ge
         return throw_error(env, "cwist_query_map_create failed");
     }
     napi_value handle = NULL;
-    if (napi_create_external(env, qm, query_map_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, qm, query_map_finalize, &TAG_QUERY_MAP, &handle) != napi_ok) {
         query_map_release(qm);
         free(qm);
         return throw_error(env, "cwist: cannot create query map handle");
@@ -1863,7 +1879,7 @@ static napi_value query_map_create_in_arena(napi_env env, napi_callback_info inf
 static napi_value query_map_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_query_map *qm = get_external(env, argv[0]);
+    js_query_map *qm = get_handle(env, argv[0], &TAG_QUERY_MAP);
     if (!qm) return NULL;
     query_map_release(qm);
     return NULL;
@@ -1993,7 +2009,7 @@ static void scheduler_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_scheduler *require_scheduler(napi_env env, napi_value value) {
-    js_scheduler *js_s = get_external(env, value);
+    js_scheduler *js_s = get_handle(env, value, &TAG_SCHEDULER);
     if (!js_s) return NULL;
     if (!js_s->sched) {
         throw_error(env, "cwist: scheduler is destroyed");
@@ -2017,7 +2033,7 @@ static napi_value scheduler_create(napi_env env, napi_callback_info info) {
         free(js_s);
         return throw_error(env, "cwist_scheduler_create failed");
     }
-    if (napi_create_external(env, js_s, scheduler_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, js_s, scheduler_finalize, &TAG_SCHEDULER, &handle) != napi_ok) {
         cwist_scheduler_destroy(js_s->sched);
         free(js_s);
         return throw_error(env, "cwist: cannot create scheduler handle");
@@ -2028,7 +2044,7 @@ static napi_value scheduler_create(napi_env env, napi_callback_info info) {
 static napi_value scheduler_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_scheduler *js_s = get_external(env, argv[0]);
+    js_scheduler *js_s = get_handle(env, argv[0], &TAG_SCHEDULER);
     if (!js_s) return NULL;
     if (js_s->sched) {
         cwist_scheduler_destroy(js_s->sched);
@@ -2080,7 +2096,7 @@ static napi_value scheduler_cancel_pending(napi_env env, napi_callback_info info
 static napi_value scheduler_stats(napi_env env, napi_callback_info info) {
     napi_value argv[1], obj, ve, vc;
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_scheduler *js_s = get_external(env, argv[0]);
+    js_scheduler *js_s = get_handle(env, argv[0], &TAG_SCHEDULER);
     if (!js_s) return NULL;
     uint64_t exec_cnt = atomic_load(&js_s->executed);
     uint64_t cancel_cnt = atomic_load(&js_s->cancelled);
@@ -2177,7 +2193,7 @@ static void test_client_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_test_client *require_test_client(napi_env env, napi_value value) {
-    js_test_client *tc = get_external(env, value);
+    js_test_client *tc = get_handle(env, value, &TAG_TEST_CLIENT);
     if (!tc) return NULL;
     if (!tc->client || !tc->app) {
         throw_error(env, "cwist: test client is destroyed");
@@ -2220,7 +2236,7 @@ static napi_value test_client_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist_test_client_create failed");
     }
     napi_value handle = NULL;
-    if (napi_create_external(env, tc, test_client_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, tc, test_client_finalize, &TAG_TEST_CLIENT, &handle) != napi_ok) {
         test_client_release(tc);
         free(tc);
         return throw_error(env, "cwist: cannot create test client handle");
@@ -2231,7 +2247,7 @@ static napi_value test_client_create(napi_env env, napi_callback_info info) {
 static napi_value test_client_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_test_client *tc = get_external(env, argv[0]);
+    js_test_client *tc = get_handle(env, argv[0], &TAG_TEST_CLIENT);
     if (!tc) return NULL;
     test_client_release(tc);
     return NULL;
@@ -2593,7 +2609,7 @@ static void bdr_finalize(napi_env env, void *data, void *hint) {
 }
 
 static js_bdr *require_bdr(napi_env env, napi_value value) {
-    js_bdr *b = get_external(env, value);
+    js_bdr *b = get_handle(env, value, &TAG_BDR);
     if (!b) return NULL;
     if (!b->bdr) {
         throw_error(env, "cwist: BDR cache is destroyed");
@@ -2611,7 +2627,7 @@ static napi_value bdr_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist_bdr_create failed");
     }
     napi_value handle = NULL;
-    if (napi_create_external(env, b, bdr_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, b, bdr_finalize, &TAG_BDR, &handle) != napi_ok) {
         cwist_bdr_destroy(b->bdr);
         free(b);
         return throw_error(env, "cwist: cannot create BDR handle");
@@ -2622,7 +2638,7 @@ static napi_value bdr_create(napi_env env, napi_callback_info info) {
 static napi_value bdr_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_bdr *b = get_external(env, argv[0]);
+    js_bdr *b = get_handle(env, argv[0], &TAG_BDR);
     if (!b) return NULL;
     if (b->bdr) {
         cwist_bdr_destroy(b->bdr);
@@ -2857,7 +2873,7 @@ static void arena_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_arena_t *require_arena(napi_env env, napi_value value) {
-    js_arena *a = get_external(env, value);
+    js_arena *a = get_handle(env, value, &TAG_ARENA);
     if (!a) return NULL;
     if (!a->arena) {
         throw_error(env, "cwist: arena is destroyed");
@@ -2882,7 +2898,7 @@ static napi_value arena_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist_arena_create failed");
     }
     a->arena = raw;
-    if (napi_create_external(env, a, arena_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, a, arena_finalize, &TAG_ARENA, &handle) != napi_ok) {
         cwist_arena_destroy(raw);
         free(a);
         return throw_error(env, "cwist: cannot create arena handle");
@@ -2893,7 +2909,7 @@ static napi_value arena_create(napi_env env, napi_callback_info info) {
 static napi_value arena_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_arena *a = get_external(env, argv[0]);
+    js_arena *a = get_handle(env, argv[0], &TAG_ARENA);
     if (!a) return NULL;
     if (a->arena) {
         cwist_arena_destroy(a->arena);
@@ -2951,7 +2967,7 @@ static void orm_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_orm_t *require_orm(napi_env env, napi_value value) {
-    js_orm *o = get_external(env, value);
+    js_orm *o = get_handle(env, value, &TAG_ORM);
     if (!o) return NULL;
     if (!o->orm) {
         throw_error(env, "cwist: ORM session is closed");
@@ -2969,7 +2985,7 @@ static napi_value wrap_orm(napi_env env, cwist_orm_t *raw) {
     }
     o->orm = raw;
     napi_value handle = NULL;
-    if (napi_create_external(env, o, orm_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, o, orm_finalize, &TAG_ORM, &handle) != napi_ok) {
         cwist_orm_close_socket(raw);
         free(o);
         return throw_error(env, "cwist: cannot wrap ORM handle");
@@ -3029,7 +3045,7 @@ static napi_value orm_open_sqlite(napi_env env, napi_callback_info info) {
 static napi_value orm_close(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_orm *o = get_external(env, argv[0]);
+    js_orm *o = get_handle(env, argv[0], &TAG_ORM);
     if (!o) return NULL;
     if (o->orm) {
         cwist_orm_close_socket(o->orm);
@@ -4087,7 +4103,7 @@ static void flash_store_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_http_request *require_flash_req(napi_env env, napi_value value) {
-    js_flash_store *fs = get_external(env, value);
+    js_flash_store *fs = get_handle(env, value, &TAG_FLASH_STORE);
     if (!fs) return NULL;
     if (!fs->req) {
         throw_error(env, "cwist: flash store is destroyed");
@@ -4106,7 +4122,7 @@ static napi_value flash_store_create(napi_env env, napi_callback_info info) {
     }
     fs->req = req;
     napi_value handle = NULL;
-    if (napi_create_external(env, fs, flash_store_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, fs, flash_store_finalize, &TAG_FLASH_STORE, &handle) != napi_ok) {
         cwist_http_request_destroy(req);
         free(fs);
         return throw_error(env, "cwist: cannot create flash store handle");
@@ -4117,7 +4133,7 @@ static napi_value flash_store_create(napi_env env, napi_callback_info info) {
 static napi_value flash_store_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_flash_store *fs = get_external(env, argv[0]);
+    js_flash_store *fs = get_handle(env, argv[0], &TAG_FLASH_STORE);
     if (!fs) return NULL;
     if (fs->req) {
         cwist_http_request_destroy(fs->req);
@@ -4208,7 +4224,7 @@ static void seq_assembler_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_seq_assembler_t *require_seq_assembler(napi_env env, napi_value value) {
-    js_seq_assembler *sa = get_external(env, value);
+    js_seq_assembler *sa = get_handle(env, value, &TAG_SEQ_ASSEMBLER);
     if (!sa) return NULL;
     if (!sa->a) {
         throw_error(env, "cwist: seq assembler is destroyed");
@@ -4275,7 +4291,7 @@ static napi_value seq_assembler_wrap(napi_env env, cwist_seq_assembler_t *raw) {
     }
     sa->a = raw;
     napi_value handle = NULL;
-    if (napi_create_external(env, sa, seq_assembler_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, sa, seq_assembler_finalize, &TAG_SEQ_ASSEMBLER, &handle) != napi_ok) {
         cwist_seq_assembler_destroy(raw);
         free(sa);
         return throw_error(env, "cwist: cannot wrap seq assembler handle");
@@ -4303,7 +4319,7 @@ static napi_value seq_assembler_create_limited(napi_env env, napi_callback_info 
 static napi_value seq_assembler_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_seq_assembler *sa = get_external(env, argv[0]);
+    js_seq_assembler *sa = get_handle(env, argv[0], &TAG_SEQ_ASSEMBLER);
     if (!sa) return NULL;
     if (sa->a) {
         cwist_seq_assembler_destroy(sa->a);

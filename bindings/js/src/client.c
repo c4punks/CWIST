@@ -4,6 +4,8 @@
  */
 #include "util.h"
 
+static const napi_type_tag TAG_HTTP_CLIENT = {0x2e90adeaa90ce40eULL, 0xa018dbcbfabb9347ULL};
+
 static bool get_buffer(napi_env env, napi_value value, const uint8_t **data, size_t *len) {
     bool is_buf = false;
     if (napi_is_buffer(env, value, &is_buf) != napi_ok || !is_buf) {
@@ -38,7 +40,7 @@ static void client_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_http_client *require_client(napi_env env, napi_value value) {
-    js_http_client *c = get_external(env, value);
+    js_http_client *c = get_handle(env, value, &TAG_HTTP_CLIENT);
     if (!c) return NULL;
     if (!c->client) {
         throw_error(env, "cwist: HttpClient is closed");
@@ -64,7 +66,7 @@ static napi_value http_client_create(napi_env env, napi_callback_info info) {
     }
     c->client = raw;
     napi_value handle;
-    if (napi_create_external(env, c, client_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, c, client_finalize, &TAG_HTTP_CLIENT, &handle) != napi_ok) {
         cwist_http_client_destroy(raw);
         free(c);
         return throw_error(env, "cwist: cannot create HttpClient handle");
@@ -76,7 +78,7 @@ static napi_value http_client_create(napi_env env, napi_callback_info info) {
 static napi_value http_client_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_http_client *c = get_external(env, argv[0]);
+    js_http_client *c = get_handle(env, argv[0], &TAG_HTTP_CLIENT);
     if (!c) return NULL;
     if (c->client) {
         cwist_http_client_destroy(c->client);

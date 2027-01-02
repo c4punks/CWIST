@@ -5,6 +5,10 @@
  */
 #include "util.h"
 
+static const napi_type_tag TAG_CONFIG = {0x86b91885cb96cdb9ULL, 0xd90f5053d630fb66ULL};
+static const napi_type_tag TAG_LOGGER = {0xd42eff96ed061ca0ULL, 0x141e348262409e1aULL};
+static const napi_type_tag TAG_GQL_SCHEMA = {0xdfa07c730a6410b9ULL, 0x51edf4e3081448a9ULL};
+
 /* --- Metrics -------------------------------------------------------------- */
 
 static bool check_metric_id(napi_env env, int32_t id) {
@@ -122,7 +126,7 @@ static void config_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_config *require_config(napi_env env, napi_value value) {
-    js_config *c = get_external(env, value);
+    js_config *c = get_handle(env, value, &TAG_CONFIG);
     if (!c) return NULL;
     if (!c->cfg) {
         throw_error(env, "cwist: config is destroyed");
@@ -142,7 +146,7 @@ static napi_value config_create(napi_env env, napi_callback_info info) {
     }
     c->cfg = raw;
     napi_value handle;
-    if (napi_create_external(env, c, config_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, c, config_finalize, &TAG_CONFIG, &handle) != napi_ok) {
         cwist_config_destroy(raw);
         free(c);
         return throw_error(env, "cwist: cannot create config handle");
@@ -154,7 +158,7 @@ static napi_value config_create(napi_env env, napi_callback_info info) {
 static napi_value config_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_config *c = get_external(env, argv[0]);
+    js_config *c = get_handle(env, argv[0], &TAG_CONFIG);
     if (!c) return NULL;
     if (c->cfg) {
         cwist_config_destroy(c->cfg);
@@ -275,7 +279,7 @@ static void logger_finalize(napi_env env, void *data, void *hint) {
 }
 
 static cwist_logger *require_logger(napi_env env, napi_value value) {
-    js_logger *l = get_external(env, value);
+    js_logger *l = get_handle(env, value, &TAG_LOGGER);
     if (!l) return NULL;
     if (!l->log) {
         throw_error(env, "cwist: logger is destroyed");
@@ -298,7 +302,7 @@ static napi_value logger_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist_logger_create failed");
     }
     l->log = raw;
-    if (napi_create_external(env, l, logger_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, l, logger_finalize, &TAG_LOGGER, &handle) != napi_ok) {
         cwist_logger_destroy(raw);
         free(l);
         return throw_error(env, "cwist: cannot create logger handle");
@@ -310,7 +314,7 @@ static napi_value logger_create(napi_env env, napi_callback_info info) {
 static napi_value logger_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_logger *l = get_external(env, argv[0]);
+    js_logger *l = get_handle(env, argv[0], &TAG_LOGGER);
     if (!l) return NULL;
     if (l->log) {
         cwist_logger_destroy(l->log);
@@ -585,7 +589,7 @@ static napi_value graphql_schema_create(napi_env env, napi_callback_info info) {
         return throw_error(env, "cwist_graphql_schema_create failed");
     }
     napi_value handle;
-    if (napi_create_external(env, s, gql_schema_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, gql_schema_finalize, &TAG_GQL_SCHEMA, &handle) != napi_ok) {
         gql_schema_release(s);
         free(s);
         return throw_error(env, "cwist: cannot create GraphQL schema handle");
@@ -597,7 +601,7 @@ static napi_value graphql_schema_create(napi_env env, napi_callback_info info) {
 static napi_value graphql_schema_destroy(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     if (!get_args(env, info, 1, argv)) return NULL;
-    js_gql_schema *s = get_external(env, argv[0]);
+    js_gql_schema *s = get_handle(env, argv[0], &TAG_GQL_SCHEMA);
     if (!s) return NULL;
     gql_schema_release(s);
     return NULL;
@@ -606,7 +610,7 @@ static napi_value graphql_schema_destroy(napi_env env, napi_callback_info info) 
 static napi_value graphql_add_field(napi_env env, napi_callback_info info, bool is_mutation) {
     napi_value argv[3], out;
     if (!get_args(env, info, 3, argv)) return NULL;
-    js_gql_schema *s = get_external(env, argv[0]);
+    js_gql_schema *s = get_handle(env, argv[0], &TAG_GQL_SCHEMA);
     if (!s) return NULL;
     if (!s->schema) return throw_error(env, "cwist: GraphQL schema is destroyed");
     char *field = get_text(env, argv[1]);
@@ -651,7 +655,7 @@ static napi_value graphql_add_mutation(napi_env env, napi_callback_info info) {
 static napi_value graphql_execute(napi_env env, napi_callback_info info) {
     napi_value argv[2], out = NULL;
     if (!get_args(env, info, 2, argv)) return NULL;
-    js_gql_schema *s = get_external(env, argv[0]);
+    js_gql_schema *s = get_handle(env, argv[0], &TAG_GQL_SCHEMA);
     if (!s) return NULL;
     if (!s->schema) return throw_error(env, "cwist: GraphQL schema is destroyed");
     char *request_json = get_text(env, argv[1]);

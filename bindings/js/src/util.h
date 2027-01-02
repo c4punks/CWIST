@@ -10,6 +10,7 @@
 #include "cwist.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,7 @@ cwist_app *unwrap_app(napi_env env, napi_value value);
 cwist_http_client *unwrap_http_client(napi_env env, napi_value value);
 cwist_db_pool_t *unwrap_db_pool(napi_env env, napi_value value);
 cwist_graphql_ws_t *unwrap_graphql_ws(napi_env env, napi_value value);
+bool in_memory_dispatch(void);
 
 static inline napi_value throw_error(napi_env env, const char *message) {
     bool pending = false;
@@ -64,13 +66,42 @@ static inline bool get_args(napi_env env, napi_callback_info info, size_t want, 
     return true;
 }
 
-static inline void *get_external(napi_env env, napi_value value) {
+/* Wrap a native pointer in a JS object carrying a unique 128-bit type tag. */
+static inline napi_status make_handle(napi_env env, void *data, napi_finalize finalize_cb,
+                                      const napi_type_tag *tag, napi_value *out) {
+    if (!data || !tag || !out) return napi_invalid_arg;
+    napi_value obj = NULL;
+    napi_status st = napi_create_object(env, &obj);
+    if (st != napi_ok) return st;
+    st = napi_type_tag_object(env, obj, tag);
+    if (st != napi_ok) return st;
+    st = napi_wrap(env, obj, data, finalize_cb, NULL, NULL);
+    if (st != napi_ok) return st;
+    *out = obj;
+    return napi_ok;
+}
+
+static inline void *get_handle_ex(napi_env env, napi_value value, const napi_type_tag *tag,
+                                  const char *msg, bool type_error) {
+    napi_valuetype type = napi_undefined;
+    bool matches = false;
     void *data = NULL;
-    if (napi_get_value_external(env, value, &data) != napi_ok || !data) {
-        throw_error(env, "cwist: not a native handle");
-        return NULL;
+    if (napi_typeof(env, value, &type) == napi_ok && type == napi_object &&
+        napi_check_object_type_tag(env, value, tag, &matches) == napi_ok && matches &&
+        napi_unwrap(env, value, &data) == napi_ok && data) {
+        return data;
     }
-    return data;
+    bool pending = false;
+    napi_is_exception_pending(env, &pending);
+    if (!pending) {
+        if (type_error) napi_throw_type_error(env, NULL, msg);
+        else napi_throw_error(env, NULL, msg);
+    }
+    return NULL;
+}
+
+static inline void *get_handle(napi_env env, napi_value value, const napi_type_tag *tag) {
+    return get_handle_ex(env, value, tag, "cwist: not a native handle", false);
 }
 
 /* Copy a string argument; the caller frees it. */
@@ -97,6 +128,22 @@ static inline char *get_text(napi_env env, napi_value value) {
     char *out = NULL;
     if (napi_get_value_string_utf8(env, value, NULL, 0, &len) == napi_ok) {
         out = get_string(env, value, false);
+        if (out && strlen(out) != len) {
+            free(out);
+            napi_throw_type_error(env, NULL, "the text must not contain a NUL character");
+            return NULL;
+        }
+        return out;
+    }
+    throw_error(env, "cwist: cannot read a string argument");
+    return NULL;
+}
+
+/* Like get_string() in Latin-1, and refuses text that C would cut at a NUL. */
+static inline char *get_latin1_text(napi_env env, napi_value value) {
+    size_t len = 0;
+    if (napi_get_value_string_latin1(env, value, NULL, 0, &len) == napi_ok) {
+        char *out = get_string(env, value, true);
         if (out && strlen(out) != len) {
             free(out);
             napi_throw_type_error(env, NULL, "the text must not contain a NUL character");

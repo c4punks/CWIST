@@ -10,6 +10,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -57,18 +58,55 @@
 
 /* --- Generic helpers ------------------------------------------------------ */
 
+static const napi_type_tag TAG_EXTRA_APP = {0x9f3a074721c677f8ULL, 0x6d41009d11eaa73bULL};
+static const napi_type_tag TAG_HTTP_REQ = {0xf89861f63ae264f1ULL, 0xc2c3d66477982585ULL};
+static const napi_type_tag TAG_HTTP_RES = {0x8d1503a9cce35290ULL, 0x6ab75f1b9bcb6269ULL};
+static const napi_type_tag TAG_HTTPS_CTX = {0xe7c35e3af576896aULL, 0xe288fd0d4aef7d2fULL};
+static const napi_type_tag TAG_HTTP2_FC = {0xbb3a6a53b794bc19ULL, 0x44f40f96d965467bULL};
+static const napi_type_tag TAG_HTTP2_SFC = {0x131be98a77b9b049ULL, 0xc9941869cb202a42ULL};
+static const napi_type_tag TAG_HTTP3_CTX = {0xa15228f4fad71654ULL, 0xa63da43b7ed45619ULL};
+static const napi_type_tag TAG_MUX_ROUTER = {0x99e6d017a30d5131ULL, 0x855bb270c103f934ULL};
+static const napi_type_tag TAG_MUX_GROUP = {0x7c6bbcf9288f00f5ULL, 0x389765eed71193feULL};
+static const napi_type_tag TAG_MUX_ROUTE = {0x5416c6f9d78080a2ULL, 0x42be7d7d2b07717fULL};
+static const napi_type_tag TAG_MIDDLEWARE = {0xf29d27513a2e5389ULL, 0x29afbbeaaa017df3ULL};
+static const napi_type_tag TAG_REACTOR = {0x42ea34bb137924c7ULL, 0xde5e65912a36d41bULL};
+static const napi_type_tag TAG_REACTOR_TMR = {0xe6e7f725821060b7ULL, 0xc47fb50b81b1cbacULL};
+static const napi_type_tag TAG_IO_QUEUE = {0xd08f7e2eefa29e92ULL, 0xfb0044880d6f68e2ULL};
+static const napi_type_tag TAG_CONN_TOKEN = {0x1e7929f7bf72d21eULL, 0xd7be0f5830607918ULL};
+static const napi_type_tag TAG_STREAM_REQ = {0xdf239df9586f45e1ULL, 0x97ec4391133f51f7ULL};
+static const napi_type_tag TAG_OPAQUE_PTR = {0xe2587908856c5907ULL, 0xe1e34a55529b548dULL};
+
+static const napi_type_tag *tag_for_magic(uint32_t magic) {
+    switch (magic) {
+        case MAGIC_EXTRA_APP: return &TAG_EXTRA_APP;
+        case MAGIC_HTTP_REQ: return &TAG_HTTP_REQ;
+        case MAGIC_HTTP_RES: return &TAG_HTTP_RES;
+        case MAGIC_HTTPS_CTX: return &TAG_HTTPS_CTX;
+        case MAGIC_HTTP2_FC: return &TAG_HTTP2_FC;
+        case MAGIC_HTTP2_SFC: return &TAG_HTTP2_SFC;
+        case MAGIC_HTTP3_CTX: return &TAG_HTTP3_CTX;
+        case MAGIC_MUX_ROUTER: return &TAG_MUX_ROUTER;
+        case MAGIC_MUX_GROUP: return &TAG_MUX_GROUP;
+        case MAGIC_MUX_ROUTE: return &TAG_MUX_ROUTE;
+        case MAGIC_MIDDLEWARE: return &TAG_MIDDLEWARE;
+        case MAGIC_REACTOR: return &TAG_REACTOR;
+        case MAGIC_REACTOR_TMR: return &TAG_REACTOR_TMR;
+        case MAGIC_IO_QUEUE: return &TAG_IO_QUEUE;
+        case MAGIC_CONN_TOKEN: return &TAG_CONN_TOKEN;
+        case MAGIC_STREAM_REQ: return &TAG_STREAM_REQ;
+        case MAGIC_OPAQUE_PTR: return &TAG_OPAQUE_PTR;
+        default: return NULL;
+    }
+}
+
 static void *get_tagged_external(napi_env env, napi_value value, uint32_t expected_magic,
                                  const char *label) {
-    void *data = NULL;
-    if (napi_get_value_external(env, value, &data) != napi_ok || !data) {
+    const napi_type_tag *tag = tag_for_magic(expected_magic);
+    if (!tag) {
         napi_throw_type_error(env, NULL, label);
         return NULL;
     }
-    if (*(const uint32_t *)data != expected_magic) {
-        napi_throw_type_error(env, NULL, label);
-        return NULL;
-    }
-    return data;
+    return get_handle_ex(env, value, tag, label, true);
 }
 
 static bool get_buffer_arg(napi_env env, napi_value value, const uint8_t **data, size_t *len) {
@@ -303,6 +341,8 @@ typedef struct js_middleware {
     bool consumed;
 } js_middleware;
 
+typedef struct js_reactor_timer js_reactor_timer;
+
 typedef struct js_reactor {
     uint32_t magic;
     cwist_reactor_t *reactor;
@@ -314,15 +354,20 @@ typedef struct js_reactor {
     atomic_uint_least64_t event_count;
     atomic_uint_least64_t post_count;
     atomic_int last_fd;
+    js_reactor_timer *armed_timers;
     pthread_mutex_t lock;
 } js_reactor;
 
-typedef struct js_reactor_timer {
+struct js_reactor_timer {
     uint32_t magic;
     cwist_reactor_timer_t timer;
     atomic_size_t refs;
     atomic_uint_least64_t fired_count;
-} js_reactor_timer;
+    _Atomic(js_reactor *) owner;
+    bool armed_in_list;
+    js_reactor_timer *prev;
+    js_reactor_timer *next;
+};
 
 typedef struct js_io_queue {
     uint32_t magic;
@@ -364,7 +409,7 @@ static napi_value wrap_opaque_ptr(napi_env env, uint32_t kind, void *ptr) {
     p->magic = MAGIC_OPAQUE_PTR;
     p->kind = kind;
     p->ptr = ptr;
-    if (napi_create_external(env, p, opaque_ptr_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, p, opaque_ptr_finalize, &TAG_OPAQUE_PTR, &out) != napi_ok) {
         free(p);
         return throw_error(env, "cwist: cannot create opaque handle");
     }
@@ -393,7 +438,7 @@ static napi_value wrap_extra_app(napi_env env, cwist_app *app, bool owned) {
     a->magic = MAGIC_EXTRA_APP;
     a->app = app;
     a->owned = owned;
-    if (napi_create_external(env, a, extra_app_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, a, extra_app_finalize, &TAG_EXTRA_APP, &out) != napi_ok) {
         if (owned) cwist_app_destroy(app);
         free(a);
         return throw_error(env, "cwist: cannot create app handle");
@@ -419,7 +464,7 @@ static napi_value wrap_http_req(napi_env env, cwist_http_request *req, bool owne
     r->magic = MAGIC_HTTP_REQ;
     r->req = req;
     r->owned = owned;
-    if (napi_create_external(env, r, http_req_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, r, http_req_finalize, &TAG_HTTP_REQ, &out) != napi_ok) {
         if (owned && req) cwist_http_request_destroy(req);
         free(r);
         return throw_error(env, "cwist: cannot create request handle");
@@ -464,7 +509,7 @@ static napi_value wrap_http_res(napi_env env, cwist_http_response *res, cwist_ar
     r->res = res;
     r->arena = arena;
     r->owned = owned;
-    if (napi_create_external(env, r, http_res_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, r, http_res_finalize, &TAG_HTTP_RES, &out) != napi_ok) {
         http_res_release(r);
         free(r);
         return throw_error(env, "cwist: cannot create response handle");
@@ -561,6 +606,39 @@ static void reactor_stop_internal(js_reactor *r) {
     atomic_store(&r->running, false);
 }
 
+static void reactor_timer_ref(js_reactor_timer *t) {
+    atomic_fetch_add(&t->refs, 1);
+}
+
+static void reactor_timer_unref(js_reactor_timer *t) {
+    if (atomic_fetch_sub(&t->refs, 1) != 1) return;
+    free(t);
+}
+
+static void reactor_timer_unlink_locked(js_reactor *r, js_reactor_timer *t) {
+    if (!t->armed_in_list) return;
+    if (t->prev) t->prev->next = t->next;
+    else if (r->armed_timers == t) r->armed_timers = t->next;
+    if (t->next) t->next->prev = t->prev;
+    t->prev = NULL;
+    t->next = NULL;
+    t->armed_in_list = false;
+}
+
+static void reactor_release_armed_timers(js_reactor *r) {
+    for (;;) {
+        pthread_mutex_lock(&r->lock);
+        js_reactor_timer *t = r->armed_timers;
+        if (t) {
+            reactor_timer_unlink_locked(r, t);
+            atomic_store(&t->owner, NULL);
+        }
+        pthread_mutex_unlock(&r->lock);
+        if (!t) break;
+        reactor_timer_unref(t);
+    }
+}
+
 static void reactor_unref(js_reactor *r) {
     if (atomic_fetch_sub(&r->refs, 1) != 1) return;
     reactor_stop_internal(r);
@@ -568,6 +646,7 @@ static void reactor_unref(js_reactor *r) {
         cwist_reactor_destroy(r->reactor);
         r->reactor = NULL;
     }
+    reactor_release_armed_timers(r);
     pthread_mutex_destroy(&r->lock);
     free(r);
 }
@@ -576,15 +655,6 @@ static void reactor_finalize(napi_env env, void *data, void *hint) {
     (void)env;
     (void)hint;
     reactor_unref((js_reactor *)data);
-}
-
-static void reactor_timer_ref(js_reactor_timer *t) {
-    atomic_fetch_add(&t->refs, 1);
-}
-
-static void reactor_timer_unref(js_reactor_timer *t) {
-    if (atomic_fetch_sub(&t->refs, 1) != 1) return;
-    free(t);
 }
 
 static void reactor_timer_finalize(napi_env env, void *data, void *hint) {
@@ -1461,7 +1531,7 @@ static napi_value https_init_context_js(napi_env env, napi_callback_info info) {
     }
     c->magic = MAGIC_HTTPS_CTX;
     c->ctx = ctx;
-    if (napi_create_external(env, c, https_ctx_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, c, https_ctx_finalize, &TAG_HTTPS_CTX, &handle) != napi_ok) {
         cwist_https_destroy_context(ctx);
         free(c);
         return throw_error(env, "cwist: cannot create HTTPS context handle");
@@ -1514,7 +1584,7 @@ static napi_value https_init_context_with_options_js(napi_env env, napi_callback
     }
     c->magic = MAGIC_HTTPS_CTX;
     c->ctx = ctx;
-    if (napi_create_external(env, c, https_ctx_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, c, https_ctx_finalize, &TAG_HTTPS_CTX, &handle) != napi_ok) {
         cwist_https_destroy_context(ctx);
         free(c);
         return throw_error(env, "cwist: cannot create HTTPS context handle");
@@ -1691,7 +1761,7 @@ static napi_value h2_fc_create(napi_env env, napi_callback_info info) {
     if (!fc) return throw_error(env, "cwist: out of memory");
     fc->magic = MAGIC_HTTP2_FC;
     cwist_http2_flow_control_init(&fc->fc, initial, max_win);
-    if (napi_create_external(env, fc, simple_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, fc, simple_finalize, &TAG_HTTP2_FC, &handle) != napi_ok) {
         free(fc);
         return throw_error(env, "cwist: cannot create HTTP/2 flow control handle");
     }
@@ -1801,7 +1871,7 @@ static napi_value h2_sfc_create(napi_env env, napi_callback_info info) {
     if (!sfc) return throw_error(env, "cwist: out of memory");
     sfc->magic = MAGIC_HTTP2_SFC;
     cwist_http2_stream_flow_control_init(&sfc->sfc, stream_id, initial, max_win);
-    if (napi_create_external(env, sfc, simple_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, sfc, simple_finalize, &TAG_HTTP2_SFC, &handle) != napi_ok) {
         free(sfc);
         return throw_error(env, "cwist: cannot create HTTP/2 stream flow control handle");
     }
@@ -1962,7 +2032,7 @@ static napi_value wrap_http3_ctx(napi_env env, cwist_http3_context *ctx, bool ow
     c->magic = MAGIC_HTTP3_CTX;
     c->ctx = ctx;
     c->owned = owned;
-    if (napi_create_external(env, c, http3_ctx_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, c, http3_ctx_finalize, &TAG_HTTP3_CTX, &out) != napi_ok) {
         if (owned) cwist_http3_destroy_context(ctx);
         free(c);
         return throw_error(env, "cwist: cannot create HTTP/3 context handle");
@@ -2460,7 +2530,7 @@ static napi_value mux_router_create_js(napi_env env, napi_callback_info info) {
     r->magic = MAGIC_MUX_ROUTER;
     r->router = router;
     atomic_init(&r->refs, 1);
-    if (napi_create_external(env, r, mux_router_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, r, mux_router_finalize, &TAG_MUX_ROUTER, &handle) != napi_ok) {
         cwist_mux_router_destroy(router);
         free(r);
         return throw_error(env, "cwist: cannot create router handle");
@@ -2550,7 +2620,7 @@ static napi_value mux_find_route_js(napi_env env, napi_callback_info info) {
     rt->owner = r;
     rt->route = route;
     mux_router_ref(r);
-    if (napi_create_external(env, rt, mux_route_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, rt, mux_route_finalize, &TAG_MUX_ROUTE, &out) != napi_ok) {
         mux_router_unref(r);
         free(rt);
         return throw_error(env, "cwist: cannot create route handle");
@@ -2613,7 +2683,7 @@ static napi_value mux_group_create_js(napi_env env, napi_callback_info info) {
     g->owner = r;
     g->group = group;
     mux_router_ref(r);
-    if (napi_create_external(env, g, mux_group_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, g, mux_group_finalize, &TAG_MUX_GROUP, &out) != napi_ok) {
         cwist_mux_group_destroy(group);
         mux_router_unref(r);
         free(g);
@@ -2714,7 +2784,7 @@ static napi_value wrap_middleware(napi_env env, cwist_middleware_func fn) {
     if (!m) return throw_error(env, "cwist: out of memory");
     m->magic = MAGIC_MIDDLEWARE;
     m->fn = fn;
-    if (napi_create_external(env, m, middleware_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, m, middleware_finalize, &TAG_MIDDLEWARE, &out) != napi_ok) {
         free(m);
         return throw_error(env, "cwist: cannot create middleware handle");
     }
@@ -2762,7 +2832,7 @@ static napi_value mw_compress_ex_js(napi_env env, napi_callback_info info) {
     m->user_ctx = user_ctx;
     m->destroy = destroy;
     m->is_ex = true;
-    if (napi_create_external(env, m, middleware_finalize, NULL, &out) != napi_ok) {
+    if (make_handle(env, m, middleware_finalize, &TAG_MIDDLEWARE, &out) != napi_ok) {
         if (destroy && user_ctx) destroy(user_ctx);
         free(m);
         return throw_error(env, "cwist: cannot create middleware handle");
@@ -2992,9 +3062,54 @@ static void reactor_post_cb(void *ctx) {
     free(n);
 }
 
+static bool reactor_timer_do_arm(js_reactor *r, js_reactor_timer *t, uint64_t delay_us) {
+    js_reactor *cur = atomic_load(&t->owner);
+    if (cur && cur != r) return false;
+    bool ok = cwist_reactor_timer_arm(r->reactor, &t->timer, delay_us);
+    if (!ok) return false;
+    pthread_mutex_lock(&r->lock);
+    if (!t->armed_in_list) {
+        t->prev = NULL;
+        t->next = r->armed_timers;
+        if (r->armed_timers) r->armed_timers->prev = t;
+        r->armed_timers = t;
+        t->armed_in_list = true;
+        atomic_store(&t->owner, r);
+        reactor_timer_ref(t);
+    }
+    pthread_mutex_unlock(&r->lock);
+    return true;
+}
+
+static void reactor_timer_do_cancel(js_reactor *r, js_reactor_timer *t) {
+    if (atomic_load(&t->owner) != r) return;
+    cwist_reactor_timer_cancel(r->reactor, &t->timer);
+    bool release = false;
+    pthread_mutex_lock(&r->lock);
+    if (t->armed_in_list) {
+        reactor_timer_unlink_locked(r, t);
+        atomic_store(&t->owner, NULL);
+        release = true;
+    }
+    pthread_mutex_unlock(&r->lock);
+    if (release) reactor_timer_unref(t);
+}
+
 static void reactor_timer_cb(void *ctx) {
     js_reactor_timer *t = (js_reactor_timer *)ctx;
     atomic_fetch_add(&t->fired_count, 1);
+    js_reactor *owner = atomic_load(&t->owner);
+    if (owner) {
+        bool release = false;
+        pthread_mutex_lock(&owner->lock);
+        if (t->armed_in_list) {
+            reactor_timer_unlink_locked(owner, t);
+            atomic_store(&t->owner, NULL);
+            release = true;
+        }
+        pthread_mutex_unlock(&owner->lock);
+        if (release) reactor_timer_unref(t);
+    }
 }
 
 typedef struct reactor_timer_op_node {
@@ -3009,9 +3124,9 @@ static void reactor_timer_op_cb(void *ctx) {
     reactor_timer_op_node *op = (reactor_timer_op_node *)ctx;
     if (op->reactor->reactor) {
         if (op->is_arm) {
-            (void)cwist_reactor_timer_arm(op->reactor->reactor, &op->timer->timer, op->delay_us);
+            (void)reactor_timer_do_arm(op->reactor, op->timer, op->delay_us);
         } else {
-            cwist_reactor_timer_cancel(op->reactor->reactor, &op->timer->timer);
+            reactor_timer_do_cancel(op->reactor, op->timer);
         }
     }
     reactor_timer_unref(op->timer);
@@ -3044,7 +3159,7 @@ static napi_value reactor_create_js(napi_env env, napi_callback_info info) {
     atomic_init(&r->post_count, 0);
     atomic_init(&r->last_fd, -1);
     pthread_mutex_init(&r->lock, NULL);
-    if (napi_create_external(env, r, reactor_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, r, reactor_finalize, &TAG_REACTOR, &handle) != napi_ok) {
         pthread_mutex_destroy(&r->lock);
         cwist_reactor_destroy(reactor);
         free(r);
@@ -3064,6 +3179,7 @@ static napi_value reactor_destroy_js(napi_env env, napi_callback_info info) {
         r->reactor = NULL;
         r->destroyed = true;
     }
+    reactor_release_armed_timers(r);
     return NULL;
 }
 
@@ -3202,7 +3318,7 @@ static napi_value reactor_timer_create_js(napi_env env, napi_callback_info info)
     atomic_init(&t->refs, 1);
     atomic_init(&t->fired_count, 0);
     cwist_reactor_timer_init(&t->timer, reactor_timer_cb, t);
-    if (napi_create_external(env, t, reactor_timer_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, t, reactor_timer_finalize, &TAG_REACTOR_TMR, &handle) != napi_ok) {
         free(t);
         return throw_error(env, "cwist: cannot create reactor timer handle");
     }
@@ -3218,6 +3334,10 @@ static napi_value reactor_timer_arm_js(napi_env env, napi_callback_info info) {
         r ? get_tagged_external(env, argv[1], MAGIC_REACTOR_TMR, "expected ReactorTimer") : NULL;
     if (!r || !t || !get_u64_arg(env, argv[2], &delay_us)) return NULL;
     if (r->destroyed || !r->reactor) return throw_error(env, "cwist: reactor is destroyed");
+    js_reactor *cur_owner = atomic_load(&t->owner);
+    if (cur_owner && cur_owner != r) {
+        return throw_error(env, "cwist: timer is already armed on another reactor");
+    }
 
     bool ok = false;
     if (atomic_load(&r->running)) {
@@ -3238,7 +3358,7 @@ static napi_value reactor_timer_arm_js(napi_env env, napi_callback_info info) {
             free(op);
         }
     } else {
-        ok = cwist_reactor_timer_arm(r->reactor, &t->timer, delay_us);
+        ok = reactor_timer_do_arm(r, t, delay_us);
     }
     NAPI_OK(env, napi_get_boolean(env, ok, &out));
     return out;
@@ -3252,6 +3372,7 @@ static napi_value reactor_timer_cancel_js(napi_env env, napi_callback_info info)
         r ? get_tagged_external(env, argv[1], MAGIC_REACTOR_TMR, "expected ReactorTimer") : NULL;
     if (!r || !t) return NULL;
     if (r->destroyed || !r->reactor) return throw_error(env, "cwist: reactor is destroyed");
+    if (atomic_load(&t->owner) != r) return NULL;
     if (atomic_load(&r->running)) {
         reactor_timer_op_node *op = calloc(1, sizeof(*op));
         if (!op) return throw_error(env, "cwist: out of memory");
@@ -3268,7 +3389,7 @@ static napi_value reactor_timer_cancel_js(napi_env env, napi_callback_info info)
             free(op);
         }
     } else {
-        cwist_reactor_timer_cancel(r->reactor, &t->timer);
+        reactor_timer_do_cancel(r, t);
     }
     return NULL;
 }
@@ -3323,7 +3444,7 @@ static napi_value io_queue_create_js(napi_env env, napi_callback_info info) {
     atomic_init(&q->running, false);
     atomic_init(&q->completed_count, 0);
     pthread_mutex_init(&q->lock, NULL);
-    if (napi_create_external(env, q, io_queue_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, q, io_queue_finalize, &TAG_IO_QUEUE, &handle) != napi_ok) {
         pthread_mutex_destroy(&q->lock);
         cwist_io_queue_destroy(queue);
         free(q);
@@ -3406,7 +3527,7 @@ static napi_value conn_registry_track_js(napi_env env, napi_callback_info info) 
     atomic_init(&t->closed, false);
     atomic_init(&t->tracked, true);
     cwist_conn_registry_track(t, conn_token_close);
-    if (napi_create_external(env, t, conn_token_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, t, conn_token_finalize, &TAG_CONN_TOKEN, &handle) != napi_ok) {
         (void)cwist_conn_registry_untrack(t);
         free(t);
         return throw_error(env, "cwist: cannot create conn token handle");
@@ -3521,7 +3642,7 @@ static napi_value stream_req_begin_js(napi_env env, napi_callback_info info) {
     }
     s->magic = MAGIC_STREAM_REQ;
     s->req = req;
-    if (napi_create_external(env, s, stream_req_finalize, NULL, &handle) != napi_ok) {
+    if (make_handle(env, s, stream_req_finalize, &TAG_STREAM_REQ, &handle) != napi_ok) {
         cwist_stream_req_destroy(req);
         free(s);
         return throw_error(env, "cwist: cannot create stream request handle");
@@ -4341,13 +4462,23 @@ static bool build_bind_plan(napi_env env, napi_value schema_arr, bind_plan *p) {
         }
         if (napi_get_named_property(env, fd_obj, "minLen", &v_prop) == napi_ok &&
             !is_null_or_undef(env, v_prop) && napi_get_value_double(env, v_prop, &dval) == napi_ok &&
-            dval >= 0.0 && ridx < MAX_BIND_RULES) {
+            ridx < MAX_BIND_RULES) {
+            if (!isfinite(dval) || dval < 0.0 || dval > (double)SIZE_MAX) {
+                bind_plan_free(p);
+                napi_throw_range_error(env, NULL, "minLen must be a finite non-negative size");
+                return false;
+            }
             p->rules[i][ridx].type = CWIST_BIND_RULE_MIN_LEN;
             p->rules[i][ridx++].u.min_len = (size_t)dval;
         }
         if (napi_get_named_property(env, fd_obj, "maxLen", &v_prop) == napi_ok &&
             !is_null_or_undef(env, v_prop) && napi_get_value_double(env, v_prop, &dval) == napi_ok &&
-            dval >= 0.0 && ridx < MAX_BIND_RULES) {
+            ridx < MAX_BIND_RULES) {
+            if (!isfinite(dval) || dval < 0.0 || dval > (double)SIZE_MAX) {
+                bind_plan_free(p);
+                napi_throw_range_error(env, NULL, "maxLen must be a finite non-negative size");
+                return false;
+            }
             p->rules[i][ridx].type = CWIST_BIND_RULE_MAX_LEN;
             p->rules[i][ridx++].u.max_len = (size_t)dval;
         }

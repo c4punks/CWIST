@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { test } = require('node:test');
 const {
   httpExtra,
@@ -186,7 +187,10 @@ test('reactor, ioQueue, connRegistry, streamReq, appExtra, and multiport', async
   assert.equal(timer.isArmed(), true);
   assert.equal(r.start(), true);
   assert.equal(r.post(), true);
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline && (r.stats().postCount < 1 || timer.firedCount() < 1)) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
   r.stop();
   assert.ok(r.stats().postCount >= 1);
   assert.ok(timer.firedCount() >= 1);
@@ -248,7 +252,11 @@ test('reactor, ioQueue, connRegistry, streamReq, appExtra, and multiport', async
   assert.deepEqual(mp.ports, [8081, 8082]);
 
   const sock = sockets.makeIpv4('127.0.0.1', 0, 8);
-  assert.ok(sock.fd >= 0);
-  assert.ok(sock.port > 0);
+  try {
+    assert.ok(sock.fd >= 0);
+    assert.ok(sock.port > 0);
+  } finally {
+    if (sock.fd >= 0) fs.closeSync(sock.fd);
+  }
   app.destroy();
 });

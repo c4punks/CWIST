@@ -89,8 +89,8 @@ function checkU64(what, value) {
     }
     return value;
   }
-  if (!Number.isInteger(value) || value < 0) {
-    throw new RangeError(`${what} must be a non-negative integer or BigInt`);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${what} must be a non-negative safe integer or BigInt`);
   }
   return value;
 }
@@ -369,12 +369,19 @@ function graphqlWsUpgrade(rawRequest, clientFd, allowedOrigins = null) {
   );
 }
 
+const GRAPHQL_WS_HANDLE = Symbol('cwist.realtime.graphqlWsHandle');
+
 class GraphqlWsEndpoint {
   #handle;
   #destroyed = false;
 
   constructor(spec = null) {
     this.#handle = native.graphqlWsCreate(normalizeSchemaSpec(spec));
+  }
+
+  get [GRAPHQL_WS_HANDLE]() {
+    if (this.#destroyed) throw new Error('the GraphQL WS endpoint is destroyed');
+    return this.#handle;
   }
 
   get destroyed() {
@@ -1040,3 +1047,11 @@ module.exports = {
   WebRtcContext,
   LiveMsg,
 };
+
+Object.defineProperty(module.exports, 'unwrapGraphqlWsHandle', {
+  value(endpoint) {
+    if (endpoint instanceof GraphqlWsEndpoint) return endpoint[GRAPHQL_WS_HANDLE];
+    return endpoint;
+  },
+  enumerable: false,
+});
