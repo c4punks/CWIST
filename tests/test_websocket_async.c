@@ -1675,7 +1675,10 @@ static void park_sync_wait(park_sync_t *s) {
     struct timespec deadline;
     wait_deadline(&deadline);
     pthread_mutex_lock(&s->mu);
-    while (!s->ready) assert(pthread_cond_timedwait(&s->cv, &s->mu, &deadline) == 0);
+    while (!s->ready) {
+        int rc = pthread_cond_timedwait(&s->cv, &s->mu, &deadline);
+        if (rc != 0) abort();
+    }
     pthread_mutex_unlock(&s->mu);
 }
 
