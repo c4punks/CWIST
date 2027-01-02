@@ -7,6 +7,7 @@ const { isMainThread } = require('node:worker_threads');
 const { formatCookie, parseCookies } = require('./lib/cookie');
 const jwt = require('./lib/jwt');
 const native = require('./lib/native');
+const { Schema, SchemaError } = require('./lib/schema');
 const template = require('./lib/template');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
@@ -468,4 +469,6 @@ function createApp() {
   return new App();
 }
 
-module.exports = { App, Request, Response, createApp, jwt, template };
+module.exports = {
+  App, Request, Response, Schema, SchemaError, createApp, jwt, template,
+};
