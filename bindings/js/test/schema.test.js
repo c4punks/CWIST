@@ -21,6 +21,10 @@ test('a value that fits', () => {
   assert.deepEqual(user.parse(Buffer.from('{"name":"a","age":1}')), { name: 'a', age: 1 });
 });
 
+test('half of a surrogate pair fits a string', () => {
+  assert.deepEqual(user.check({ name: '\u{1f36a}'.slice(0, 1), age: 1 }), []);
+});
+
 test('missing fields and wrong types are listed', () => {
   assert.deepEqual(user.check({ age: 1.5, score: '1', admin: 1, tags: {}, extra: [] }), [
     { field: 'name', message: "required field 'name' is missing" },
@@ -42,7 +46,8 @@ test('parse throws a SchemaError with the same list', () => {
     return true;
   });
   for (const text of ['', '{', '{"name":"a","age":1}x', '{"name":"a","age":1,"age":2}',
-    '{"name":"a\\u0000","age":1}', 'null']) {
+    '{"name":"a\\u0000","age":1}', 'null',
+    '{"name":"a","age":1}\0', '{"name":"a\0","age":1}']) {
     assert.throws(() => user.parse(text), SchemaError, text);
   }
 });

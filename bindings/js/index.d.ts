@@ -32,14 +32,14 @@ export interface CookieOptions {
   secure?: boolean;
   /** "None" needs `secure`. */
   sameSite?: 'Strict' | 'Lax' | 'None';
+  /** Needs `secure`. */
+  partitioned?: boolean;
 }
 
 export interface SetCookieOptions extends CookieOptions {
   /** Lifetime in seconds, more than 0. Without it and `expires` the cookie ends with the session. */
   maxAge?: number;
   expires?: Date;
-  /** Needs `secure`. */
-  partitioned?: boolean;
 }
 
 /** The answer to one request. It may be sent after the handler returned. */
@@ -56,7 +56,7 @@ export class Response {
   append(name: string, value: string | number): this;
   /** Adds a cookie. The value is percent-encoded. Throws TypeError for options CWIST refuses. */
   cookie(name: string, value: string | number | boolean, options?: SetCookieOptions): this;
-  /** Deletes a cookie. `path` and `domain` must be those it was set with. */
+  /** Deletes a cookie. `path`, `domain` and `partitioned` must be those it was set with. */
   clearCookie(name: string, options?: CookieOptions): this;
   /** First value of a header set on this response. */
   get(name: string): string | undefined;
@@ -195,7 +195,7 @@ export type JwtAlgorithm = 'HS256' | 'ES256' | 'RS256' | 'EdDSA';
 /** JSON Web Tokens. The key is the secret for HS256 and a PEM key for the others. */
 export const jwt: {
   /**
-   * Signs `payload` with a secret or a PEM private key. One of `expiresIn` and
+   * Signs `payload` with a secret or a PEM private key. Either `expiresIn` or
    * an `exp` claim in the payload is required, so a token cannot lose its
    * expiry by accident.
    */

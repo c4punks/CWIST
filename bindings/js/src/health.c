@@ -24,16 +24,18 @@ static cwist_health_probe_t run_probe(void *ctx) {
     return (cwist_health_probe_t){p->name, (cwist_health_status_t)atomic_load(&p->status), NULL};
 }
 
-static js_probe *find_probe(const char *name, bool create) {
+/* With @p created, adds the probe when there is none and tells whether it did. */
+static js_probe *find_probe(const char *name, bool *created) {
     js_probe *p = g_probes;
     while (p && strcmp(p->name, name) != 0) p = p->next;
-    if (!p && create) {
+    if (!p && created) {
         size_t size = strlen(name) + 1;
         p = calloc(1, sizeof(*p) + size);
         if (!p) return NULL;
         memcpy(p->name, name, size);
         p->next = g_probes;
         g_probes = p;
+        *created = true;
     }
     return p;
 }
@@ -47,12 +49,18 @@ static napi_value set_health(napi_env env, napi_callback_info info) {
     char *name = get_text(env, argv[0]);
     if (!name) return NULL;
     pthread_mutex_lock(&g_probes_lock);
-    js_probe *p = find_probe(name, true);
+    bool created = false;
+    js_probe *p = find_probe(name, &created);
     if (p) {
         atomic_store(&p->status, status);
         if (!p->registered) p->registered = cwist_healthz_register(p->name, run_probe, p);
     }
     bool ok = p && p->registered;
+    if (p && !ok && created) {
+        /* CWIST never got to know this one. */
+        g_probes = p->next;
+        free(p);
+    }
     pthread_mutex_unlock(&g_probes_lock);
     free(name);
     NAPI_OK(env, napi_get_boolean(env, ok, &out));
@@ -66,7 +74,7 @@ static napi_value delete_health(napi_env env, napi_callback_info info) {
     char *name = get_text(env, argv[0]);
     if (!name) return NULL;
     pthread_mutex_lock(&g_probes_lock);
-    js_probe *p = find_probe(name, false);
+    js_probe *p = find_probe(name, NULL);
     bool found = p && p->registered;
     if (found) {
         cwist_healthz_unregister(p->name);

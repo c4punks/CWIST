@@ -36,6 +36,16 @@ function sign(payload, key, { algorithm = 'HS256', expiresIn, keyId } = {}) {
   if (keyId !== undefined && algorithm !== 'ES256' && algorithm !== 'EdDSA') {
     throw new TypeError(`keyId is not supported for ${algorithm}`);
   }
+  // CWIST would sign these, but then every verify of the token fails.
+  for (const claim of ['exp', 'nbf']) {
+    if (payload[claim] !== undefined && !Number.isFinite(payload[claim])) {
+      throw new TypeError(`${claim} in the payload must be a number of seconds`);
+    }
+  }
+  // CWIST would keep exp and ignore expiresIn.
+  if (expiresIn !== undefined && payload.exp !== undefined) {
+    throw new TypeError('set either expiresIn or exp in the payload, not both');
+  }
   let seconds = 0;
   if (expiresIn === null) {
     seconds = NO_EXPIRY;
