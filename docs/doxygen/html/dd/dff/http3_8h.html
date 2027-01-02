@@ -724,7 +724,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l05940">5940</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d34/h3__hdr__out_8h_source.html#l00019">h3_hdr_out::arr</a>, <a class="el" href="../../dd/d34/h3__hdr__out_8h_source.html#l00020">h3_hdr_out::count</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02771">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../d3/db2/otel_8c_source.html#l00069">headers</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d34/h3__hdr__out_8h_source.html#l00019">h3_hdr_out::arr</a>, <a class="el" href="../../dd/d34/h3__hdr__out_8h_source.html#l00020">h3_hdr_out::count</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02845">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../d3/db2/otel_8c_source.html#l00069">headers</a>.</p>
 
 </div>
 </div>
@@ -811,7 +811,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The connection handle, or NULL when <code>req</code> is NULL, did not arrive over HTTP/3, or is not the request whose handler is running on the calling thread (for example in the completion of a deferred response). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06422">6422</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06432">6432</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
 </div>
 </div>
@@ -877,7 +877,7 @@ Functions</h2></td></tr>
 </dl>
 <p>Thread-safe. On the connection's engine thread the payload is checked against the peer's limit and lsquic is armed directly. From any other thread the payload is queued and the engine thread is woken to arm lsquic; a payload over the peer's limit is then dropped there instead of being refused here. A connection that has closed is refused, not touched. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06400">6400</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06428">6428</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
 </div>
 </div>
@@ -935,7 +935,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l05369">5369</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/dff/http3_8h_source.html#l00081">cwist_http3_context::async_queue</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00885">cwist_h3_async_queue_release()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l05274">cwist_http3_internal_engine_settings()</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00038">cwist_http3_context::engine</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../de/daf/http3_8c.html#ad4130837d96191ea18f03c6d62b52e94">H3_RECV_MAX_PACKETS_PER_TICK</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00039">cwist_http3_context::handler</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00095">MSG_DONTWAIT</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00041">cwist_http3_context::running</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00037">cwist_http3_context::udp_fd</a>, and <a class="el" href="../../dd/dff/http3_8h_source.html#l00040">cwist_http3_context::user_ctx</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/dff/http3_8h_source.html#l00081">cwist_http3_context::async_queue</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00884">cwist_h3_async_queue_release()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l05274">cwist_http3_internal_engine_settings()</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00038">cwist_http3_context::engine</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../de/daf/http3_8c.html#ad4130837d96191ea18f03c6d62b52e94">H3_RECV_MAX_PACKETS_PER_TICK</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00039">cwist_http3_context::handler</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00095">MSG_DONTWAIT</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00041">cwist_http3_context::running</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00037">cwist_http3_context::udp_fd</a>, and <a class="el" href="../../dd/dff/http3_8h_source.html#l00040">cwist_http3_context::user_ctx</a>.</p>
 
 </div>
 </div>
@@ -1501,7 +1501,7 @@ Functions</h2></td></tr>
 <p>Close a WebTransport session with an application error code. </p>
 <p>Close a WebTransport session with an application error code. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06565">6565</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06576">6576</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
 </div>
 </div>
@@ -1584,7 +1584,7 @@ Functions</h2></td></tr>
 <p>Return the current maximum WebTransport datagram payload size. </p>
 <p>Return the current maximum WebTransport datagram payload size. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06557">6557</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06568">6568</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
 </div>
 </div>
@@ -1743,7 +1743,7 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>Number of bytes queued, or -1 on error.</dd></dl>
 <p>Send an unreliable WebTransport datagram in session context. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06547">6547</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l06558">6558</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
 </div>
 </div>

@@ -9,6 +9,7 @@ var ice_8c =
     [ "ATTR_USE_CANDIDATE", "db/dba/ice_8c.html#ad9230f633bcac0276fdb07895e2e2866", null ],
     [ "ATTR_USERNAME", "db/dba/ice_8c.html#a76628121536312fe441d793f8a7d8569", null ],
     [ "ATTR_XOR_MAPPED_ADDRESS", "db/dba/ice_8c.html#ab336863cd3024c9c93a04040a701d5d6", null ],
+    [ "CWIST_ICE_LE", "db/dba/ice_8c.html#abc81d13d48d74766f05f7a90a02cedd0", null ],
     [ "STUN_HDR_LEN", "db/dba/ice_8c.html#a3f426aba9c985461e01e275cb65c834e", null ],
     [ "STUN_MAGIC", "db/dba/ice_8c.html#a8d5101d40ab628ee2b0ebd511a98dd51", null ],
     [ "attr_cb", "db/dba/ice_8c.html#a9e0c1e8d9c91c43dfc728649e388f776", null ],
@@ -19,8 +20,12 @@ var ice_8c =
     [ "cwist_ice_stun_has_use_candidate", "db/dba/ice_8c.html#a28fdf0cfb711b86171f039c2303a5be0", null ],
     [ "cwist_ice_stun_is_binding_request", "db/dba/ice_8c.html#a793c2e65aaa8975adca503a382342504", null ],
     [ "cwist_ice_stun_is_message", "db/dba/ice_8c.html#a062005bb8fd002225068a8a51f812fbc", null ],
+    [ "cwist_ice_stun_parse_attrs", "db/dba/ice_8c.html#aa69ece306286d434eb16b04f2ea7edf8", null ],
     [ "cwist_ice_stun_parse_response", "db/dba/ice_8c.html#a01fe6099e457d46c78118f60a5d96677", null ],
     [ "cwist_ice_stun_sign_request", "db/dba/ice_8c.html#a2b60049bf63f5994251831ac1477fab5", null ],
     [ "cwist_ice_stun_validate_request", "db/dba/ice_8c.html#a36afd9ae78c7af3aec4ecdcd1dedc80c", null ],
-    [ "cwist_ice_stun_validate_username", "db/dba/ice_8c.html#a64afc53eef00a95254297096d8e4b6a1", null ]
+    [ "cwist_ice_stun_validate_request_parsed", "db/dba/ice_8c.html#aadff20c5489cf80833ea8b98d5f10349", null ],
+    [ "cwist_ice_stun_validate_username", "db/dba/ice_8c.html#a64afc53eef00a95254297096d8e4b6a1", null ],
+    [ "cwist_ice_stun_validate_username_parsed", "db/dba/ice_8c.html#a215c59ce7ae75d8e058f1442a7c14eb1", null ],
+    [ "cwist_ice_stun_verify_fingerprint", "db/dba/ice_8c.html#a31544577015ed70298f70a32dffc9c7d", null ]
 ];

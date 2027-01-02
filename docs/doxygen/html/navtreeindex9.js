@@ -1,5 +1,6 @@
 var NAVTREEINDEX9 =
 {
+"d4/de6/websocket_8c.html#a3cd1b84a20d829e6dd805854c79d1540":[128,0,2,2,9,0,4],
 "d4/de6/websocket_8c.html#a42c9ac1a7d2fc7553f3a309eabddc379":[128,0,2,2,9,0,26],
 "d4/de6/websocket_8c.html#a436dd9b239600af8feec2b24044e2b53":[128,0,2,2,9,0,31],
 "d4/de6/websocket_8c.html#a4d6e2a770ce633eff74dafbf509fb4d6":[128,0,2,2,9,0,18],
@@ -248,6 +249,5 @@ var NAVTREEINDEX9 =
 "d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md966":[63,0,7],
 "d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md967":[63,0,8],
 "d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md968":[63,0,9],
-"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md969":[63,0,10],
-"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md970":[63,0,11]
+"d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md969":[63,0,10]
 };

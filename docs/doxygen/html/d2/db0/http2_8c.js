@@ -71,6 +71,7 @@ var http2_8c =
     [ "H2_RTT_PING_INTERVAL_MS", "d2/db0/http2_8c.html#ae8b200e3c1787017010aabe6106299b9", null ],
     [ "H2_RX_LINGER_MS", "d2/db0/http2_8c.html#a9b881d6515497b328f1d8902ce0e098b", null ],
     [ "H2_RX_MIN_PROGRESS", "d2/db0/http2_8c.html#ab47e259a4de17573f8f077e5e05bb182", null ],
+    [ "H2_STREAM_BUCKETS", "d2/db0/http2_8c.html#af7c022ad29bebe100e8ec13af256a60d", null ],
     [ "H2_YIELD_CHECK_MAX_MS", "d2/db0/http2_8c.html#a986a35546be23b952cf16d5eda7c6582", null ],
     [ "H2_YIELD_CHECK_MS", "d2/db0/http2_8c.html#ab9cbc3f9c297f3b709068c6797cf8d5f", null ],
     [ "h2_async_node", "d2/db0/http2_8c.html#aab4845b636c5ff9c90a4e91f2cd3b31d", null ],

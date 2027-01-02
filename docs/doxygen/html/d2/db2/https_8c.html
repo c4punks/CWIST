@@ -868,7 +868,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Fill <code>out</code> for <code>req</code> when it arrived over TLS: TCP TLS (HTTP/1.1 and h2) from the connection's SSL, HTTP/3 from the engine's handshake record while its handler runs. Returns false for cleartext requests or outside a handler. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04102">4102</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04117">4117</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d2f/tls__info_8h_source.html#l00017">cwist_tls_info::group</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00196">cwist_http_request::https_conn</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00192">SSL_version</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00049">TLS1_3_VERSION</a>, and <a class="el" href="../../df/d2f/tls__info_8h_source.html#l00016">cwist_tls_info::version</a>.</p>
 
@@ -1017,7 +1017,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00042">cwist_https_connection::buf_len</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00185">SSL_pending</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l06186">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l06283">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -1150,7 +1150,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d2/db2/https_8c_source.html#l00416">https_pool_submit()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l04003">cwist_https_server_loop()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l04018">cwist_https_server_loop()</a>.</p>
 
 </div>
 </div>
@@ -1360,7 +1360,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00060">CWIST_HTTPS_PARK_HTTP2</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l06186">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l06283">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -1636,7 +1636,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l03777">3777</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02681">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02771">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l07069">cwist_http_response_body_view()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l07097">cwist_http_response_stream_finalize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03779">cwist_http_serialize_headers_alloc()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00148">CWIST_HTTP_STATUS_FORBIDS_BODY</a>, <a class="el" href="../../d5/d08/buffer_8h_source.html#l00011">cwist_buffer::data</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00224">cwist_http_response::file_stream_fd</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00225">cwist_http_response::file_stream_len</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00226">cwist_http_response::file_stream_offset</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00045">cwist_https_connection::http3_enabled</a>, <a class="el" href="../../d5/d08/buffer_8h_source.html#l00012">cwist_buffer::len</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00223">cwist_http_response::use_file_stream</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02755">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02845">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l07258">cwist_http_response_body_view()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l07286">cwist_http_response_stream_finalize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03925">cwist_http_serialize_headers_alloc()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00148">CWIST_HTTP_STATUS_FORBIDS_BODY</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00224">cwist_http_response::file_stream_fd</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00225">cwist_http_response::file_stream_len</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00226">cwist_http_response::file_stream_offset</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00045">cwist_https_connection::http3_enabled</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00223">cwist_http_response::use_file_stream</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00074">cwist_ws_internal_upgrade_tls()</a>.</p>
 
@@ -1668,9 +1668,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l03863">3863</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l03878">3878</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02681">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02771">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03779">cwist_http_serialize_headers_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00045">cwist_https_connection::http3_enabled</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02755">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02845">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03925">cwist_http_serialize_headers_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00045">cwist_https_connection::http3_enabled</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00702">cwist_async_stream_start()</a>.</p>
 
@@ -1776,9 +1776,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error describing success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04003">4003</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04018">4018</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01668">cwist_https_dispatch()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01656">EINVAL</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00576">https_pool_destroy()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00367">https_pool_init()</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01668">cwist_https_dispatch()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01653">EINVAL</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00576">https_pool_destroy()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00367">https_pool_init()</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -2153,7 +2153,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l03906">3906</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l03921">3921</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>.</p>
 
@@ -2181,7 +2181,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l01067">cwist_conn_registry_disown()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00052">cwist_https_connection::pool_ctx</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00053">cwist_https_connection::pool_handler</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00054">cwist_https_connection::pool_user_ctx</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l06186">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l06283">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -2295,7 +2295,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>True for hybrid post-quantum key-exchange groups (e.g. X25519MLKEM768). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04085">4085</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04100">4100</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -2315,7 +2315,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04080">4080</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04095">4095</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -2352,7 +2352,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>HTTP/2 handler thread: publish the parameters of <code>req's</code> connection, read on the connection thread, during its handler. The handler thread must not touch the connection's SSL object itself. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04074">4074</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04089">4089</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d2f/tls__info_8h_source.html#l00017">cwist_tls_info::group</a>, and <a class="el" href="../../df/d2f/tls__info_8h_source.html#l00016">cwist_tls_info::version</a>.</p>
 
@@ -2374,7 +2374,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04066">4066</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04081">4081</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -2405,7 +2405,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>HTTP/3 engine thread: publish the group of <code>req's</code> connection during its handler. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04061">4061</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l04076">4076</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -2471,9 +2471,9 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00576">576</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l05860">cwist_http2_session_stop()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01661">https_hs_shepherd_stop()</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00050">cwist_https_connection::proto_state</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l05957">cwist_http2_session_stop()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01661">https_hs_shepherd_stop()</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00050">cwist_https_connection::proto_state</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00295">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l04003">cwist_https_server_loop()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00295">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l04018">cwist_https_server_loop()</a>.</p>
 
 </div>
 </div>
@@ -2496,9 +2496,9 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00367">367</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l00173">get_optimal_thread_count()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00860">nthreads</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l00173">get_optimal_thread_count()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00861">nthreads</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00295">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l04003">cwist_https_server_loop()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00295">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l04018">cwist_https_server_loop()</a>.</p>
 
 </div>
 </div>
