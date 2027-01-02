@@ -1658,21 +1658,31 @@ static void h3_reject_header_too_large(lsquic_stream_t *stream, h3_stream_ctx_t 
 static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3_hset_t *hs) {
     /* lsxpack exposes counted slices, not C strings, so each header needs a
      * NUL-terminated scratch copy to hand to strcmp()/h3_apply_header().
-     * These used to be a malloc(name_len+1)/malloc(value_len+1) pair freed
-     * at the bottom of every loop iteration - up to two heap round trips
-     * per header, tens of them on a real request. The bounds below
-     * (name_len <= 1024, value_len <= H3_DECODE_BUF_SIZE - 1) are already
-     * enforced before anything touches these buffers, so a single
-     * reusable pair sized to those same bounds, declared once outside the
-     * loop, replaces all of that: h3_apply_header() copies out of them
-     * before the next iteration overwrites them (see below), so reuse is
-     * safe. */
+     * Keep a small stack buffer for normal header values and fall back to a
+     * single heap allocation only when a header block carries a large value,
+     * avoiding a 128 KiB stack frame on constrained worker stacks (#2157). */
     if (hs->overflow) {
         h3_reject_header_too_large(stream, st);
         return false;
     }
     char name_scratch[H3_MAX_HEADER_NAME_LEN + 1];
-    char value_scratch[H3_DECODE_BUF_SIZE];
+    char value_stack[4096];
+    char *value_heap = NULL;
+    char *value_scratch = value_stack;
+    size_t max_val_len = 0;
+    for (size_t i = 0; i < hs->count; ++i) {
+        size_t vlen = hs->headers[i].val_len;
+        if (vlen > max_val_len && vlen <= H3_DECODE_BUF_SIZE - 1) max_val_len = vlen;
+    }
+    if (max_val_len >= sizeof(value_stack)) {
+        value_heap = (char *)cwist_alloc(max_val_len + 1);
+        if (!value_heap) {
+            h3_reject_internal_error(stream, st);
+            return false;
+        }
+        value_scratch = value_heap;
+    }
+    bool ok = false;
     bool seen_host = false;
     for (size_t i = 0; i < hs->count; ++i) {
         const struct lsxpack_header *xhdr = &hs->headers[i];
@@ -1682,11 +1692,11 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
         size_t value_len = xhdr->val_len;
         if (name_len > H3_MAX_HEADER_NAME_LEN) {
             h3_reject_header_too_large(stream, st);
-            return false;
+            goto done;
         }
         if (!raw_name || !raw_value || name_len == 0 || value_len > H3_DECODE_BUF_SIZE - 1) {
             h3_reject_malformed_request(stream, st);
-            return false;
+            goto done;
         }
         char *name = name_scratch;
         char *value = value_scratch;
@@ -1708,7 +1718,7 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
                 bit = H3_PSEUDO_PROTOCOL;
             if (bit == 0 || st->seen_regular_header || (st->pseudo_seen & bit)) {
                 h3_reject_malformed_request(stream, st);
-                return false;
+                goto done;
             }
             st->pseudo_seen |= bit;
             if (bit == H3_PSEUDO_METHOD && strcmp(value, "CONNECT") == 0) st->is_connect = 1;
@@ -1718,7 +1728,7 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
             if (strcmp(name, "host") == 0) {
                 if (seen_host) {
                     h3_reject_malformed_request(stream, st);
-                    return false;
+                    goto done;
                 }
                 seen_host = true;
             }
@@ -1726,11 +1736,11 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
         int applied = h3_apply_header(st, name, name_len, value, value_len);
         if (applied == H3_APPLY_INTERNAL) {
             h3_reject_internal_error(stream, st);
-            return false;
+            goto done;
         }
         if (applied != 0) {
             h3_reject_malformed_request(stream, st);
-            return false;
+            goto done;
         }
 #ifdef CWIST_WEBTRANSPORT_SERVER
         if (strcmp(name, ":protocol") == 0 && strcmp(value, "webtransport") == 0)
@@ -1749,7 +1759,7 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
         if ((st->pseudo_seen & (H3_PSEUDO_SCHEME | H3_PSEUDO_PATH)) ||
             !(st->pseudo_seen & H3_PSEUDO_AUTHORITY)) {
             h3_reject_malformed_request(stream, st);
-            return false;
+            goto done;
         }
     } else if (st->is_connect) {
         /* Extended CONNECT (RFC 9220, e.g. WebTransport): :scheme, :path and
@@ -1757,7 +1767,7 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
         if (!(st->pseudo_seen & H3_PSEUDO_SCHEME) || !(st->pseudo_seen & H3_PSEUDO_PATH) ||
             !(st->pseudo_seen & H3_PSEUDO_AUTHORITY)) {
             h3_reject_malformed_request(stream, st);
-            return false;
+            goto done;
         }
     } else {
         /* Normal request: :method, :scheme and :path are mandatory,
@@ -1768,23 +1778,23 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
             (!(st->pseudo_seen & H3_PSEUDO_AUTHORITY) &&
              !cwist_http_header_get(st->req->headers, "host"))) {
             h3_reject_malformed_request(stream, st);
-            return false;
+            goto done;
         }
         /* An empty :path is only legal for OPTIONS (asterisk-form). */
         if (st->saw_empty_path && (!st->req || st->req->method != CWIST_HTTP_OPTIONS)) {
             h3_reject_malformed_request(stream, st);
-            return false;
+            goto done;
         }
     }
     bool bad_asterisk = st->req && st->req->path && st->req->path->size == 1 &&
                         st->req->path->data[0] == '*' && st->req->method != CWIST_HTTP_OPTIONS;
     if (st->invalid_path || bad_asterisk) {
         h3_reject_malformed_request(stream, st);
-        return false;
+        goto done;
     }
     if (st->expectation_failed) {
         h3_reject_expectation(stream, st);
-        return false;
+        goto done;
     }
 #ifdef CWIST_WEBTRANSPORT_SERVER
     if (!st->is_connect) st->is_webtransport = 0;
@@ -1796,7 +1806,10 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
     char *seq_header = cwist_http_header_get(st->req->headers, "x-cwist-sequenced-data");
     st->sequenced_data =
         seq_header && (strcmp(seq_header, "1") == 0 || strcasecmp(seq_header, "true") == 0);
-    return true;
+    ok = true;
+done:
+    if (value_heap) cwist_free(value_heap);
+    return ok;
 }
 
 /**
@@ -1850,7 +1863,24 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
         return false;
     }
     char name_scratch[H3_MAX_HEADER_NAME_LEN + 1];
-    char value_scratch[H3_DECODE_BUF_SIZE];
+    char value_stack[4096];
+    char *value_heap = NULL;
+    char *value_scratch = value_stack;
+    size_t max_val_len = 0;
+    for (size_t i = 0; i < hs->count; ++i) {
+        size_t vlen = hs->headers[i].val_len;
+        if (vlen > max_val_len && vlen <= H3_DECODE_BUF_SIZE - 1) max_val_len = vlen;
+    }
+    if (max_val_len >= sizeof(value_stack)) {
+        value_heap = (char *)cwist_alloc(max_val_len + 1);
+        if (!value_heap) {
+            cwist_h3_priv_body_release(st);
+            h3_reject_internal_error(stream, st);
+            return false;
+        }
+        value_scratch = value_heap;
+    }
+    bool ok = false;
     for (size_t i = 0; i < hs->count; ++i) {
         const struct lsxpack_header *xhdr = &hs->headers[i];
         const char *name = lsxpack_header_get_name(xhdr);
@@ -1860,7 +1890,7 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
         if (name_len > H3_MAX_HEADER_NAME_LEN) {
             cwist_h3_priv_body_release(st);
             h3_reject_header_too_large(stream, st);
-            return false;
+            goto done;
         }
         if (!name || !value || name_len == 0 || value_len > H3_DECODE_BUF_SIZE - 1 ||
             name[0] == ':' || !h3_field_name_is_valid(name, name_len) ||
@@ -1868,7 +1898,7 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
             h3_field_is_connection_specific(name, name_len, value, value_len)) {
             cwist_h3_priv_body_release(st);
             h3_reject_malformed_request(stream, st);
-            return false;
+            goto done;
         }
         memcpy(name_scratch, name, name_len);
         name_scratch[name_len] = '\0';
@@ -1884,11 +1914,14 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
                 cwist_error_dispose(&terr);
                 cwist_h3_priv_body_release(st);
                 h3_reject_internal_error(stream, st);
-                return false;
+                goto done;
             }
         }
     }
-    return true;
+    ok = true;
+done:
+    if (value_heap) cwist_free(value_heap);
+    return ok;
 }
 
 /* h3_read_body() result: a trailer section was refused, the stream is
