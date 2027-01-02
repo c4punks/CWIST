@@ -169,11 +169,12 @@ static void grpc_stream_adopt_fail_locked(cwist_grpc_session *session) {
 /** @brief Check whether a Content-Type header value selects gRPC.
  *
  * @param content_type Header value; may be NULL.
- * @retval 1 Value starts with "application/grpc".
+ * @retval 1 Value is "application/grpc" optionally followed by "+" or ";".
  * @retval 0 NULL value or a non-gRPC content type. */
 static int grpc_content_type_is_grpc(const char *content_type) {
     if (!content_type) return 0;
-    return strncmp(content_type, "application/grpc", 16) == 0;
+    return strncmp(content_type, "application/grpc", 16) == 0 &&
+           (content_type[16] == '\0' || content_type[16] == '+' || content_type[16] == ';');
 }
 
 /** @brief Look up a registered gRPC route by request path.
@@ -2543,11 +2544,51 @@ static int grpc_session_write_frame(void *ctx, const uint8_t *frame, size_t fram
     return rc;
 }
 
+/* Global cap on concurrent live streaming handler threads (#2094).
+ * Overridable via CWIST_GRPC_MAX_LIVE_STREAMS. */
+#define GRPC_MAX_LIVE_STREAMS_DEFAULT 256u
+#define GRPC_LIVE_STREAM_STACK_SIZE   ((size_t)512u * 1024u)
+
+static _Atomic size_t grpc_active_live_streams = 0;
+
+static size_t grpc_max_live_streams(void) {
+    static _Atomic long long cached = -1;
+    long long v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        v = (long long)GRPC_MAX_LIVE_STREAMS_DEFAULT;
+        const char *env = getenv("CWIST_GRPC_MAX_LIVE_STREAMS");
+        if (env && *env) {
+            char *end = NULL;
+            errno = 0;
+            long long parsed = strtoll(env, &end, 10);
+            if (errno == 0 && end != env && *end == '\0' && parsed > 0) v = parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return (size_t)v;
+}
+
+static int grpc_live_stream_slot_acquire(void) {
+    size_t max = grpc_max_live_streams();
+    size_t cur = atomic_load_explicit(&grpc_active_live_streams, memory_order_relaxed);
+    while (cur < max) {
+        if (atomic_compare_exchange_weak_explicit(&grpc_active_live_streams, &cur, cur + 1,
+                                                  memory_order_acq_rel, memory_order_relaxed)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void grpc_live_stream_slot_release(void) {
+    atomic_fetch_sub_explicit(&grpc_active_live_streams, 1, memory_order_release);
+}
+
 /** @brief Handler thread main: run the streaming handler, then finalize.
  *
  * Invokes the route's stream handler; if the handler returned without closing
  * the stream, closes it with the stream's current status.  Releases the
- * session reference on exit.
+ * session reference and active live-stream slot on exit.
  *
  * @param arg cwist_grpc_session.
  * @return Always NULL. */
@@ -2563,7 +2604,40 @@ static void *grpc_session_thread(void *arg) {
     }
     grpc_route_release(session->route);
     grpc_session_release(session);
+    grpc_live_stream_slot_release();
     return NULL;
+}
+
+static int grpc_spawn_session_thread(cwist_grpc_session *session) {
+    size_t stack_size = GRPC_LIVE_STREAM_STACK_SIZE;
+#ifdef PTHREAD_STACK_MIN
+    if (stack_size < (size_t)PTHREAD_STACK_MIN) stack_size = (size_t)PTHREAD_STACK_MIN;
+#endif
+    pthread_t tid;
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        int rc = pthread_create(&tid, NULL, grpc_session_thread, session);
+        if (rc == 0) pthread_detach(tid);
+        return rc;
+    }
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    int attr_has_stack = (pthread_attr_setstacksize(&attr, stack_size) == 0);
+    int rc = pthread_create(&tid, &attr, grpc_session_thread, session);
+    if (rc == EINVAL && attr_has_stack) {
+        /* Some glibc builds reject stack sizes below static TLS footprint. */
+        pthread_attr_destroy(&attr);
+        if (pthread_attr_init(&attr) == 0) {
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            rc = pthread_create(&tid, &attr, grpc_session_thread, session);
+            pthread_attr_destroy(&attr);
+            return rc;
+        }
+        rc = pthread_create(&tid, NULL, grpc_session_thread, session);
+        if (rc == 0) pthread_detach(tid);
+        return rc;
+    }
+    pthread_attr_destroy(&attr);
+    return rc;
 }
 
 /** @brief Receive the next inbound message on a stream.
@@ -2708,12 +2782,15 @@ static void grpc_h2_on_conn_close(void *conn_ctx) {
 
 /** @brief on_headers hook: start a streaming session for a gRPC call.
  *
- * Only applies to registered streaming routes with a live health-Watch-style
- * builtin filter (builtin routes other than health Watch, e.g. unary Check
- * and reflection, stay on the buffered dispatch path).  Validates the
- * content type and grpc-encoding, then allocates a session, wires the public
- * stream (write hook, deadline from grpc-timeout, response encoding), links
- * it into the connection context, and spawns the detached handler thread.
+ * Only applies to POST requests for registered streaming routes with a live
+ * health-Watch-style builtin filter (builtin routes other than health Watch,
+ * e.g. unary Check and reflection, stay on the buffered dispatch path).
+ * Requests on apps with registered middlewares stay on the buffered dispatch
+ * path so auth/rate-limit/WAF/CORS/audit middleware runs.  Validates the
+ * content type and grpc-encoding, enforces the global active live-stream cap,
+ * then allocates a session, wires the public stream (write hook, deadline from
+ * grpc-timeout, response encoding), links it into the connection context, and
+ * spawns the detached handler thread with a bounded stack size.
  *
  * @param conn_ctx cwist_grpc_h2_conn_ctx.
  * @param req Fully received request headers.
@@ -2723,6 +2800,9 @@ static void grpc_h2_on_conn_close(void *conn_ctx) {
 static void *grpc_h2_on_headers(void *conn_ctx, cwist_http_request *req, cwist_h2_stream *stream) {
     cwist_grpc_h2_conn_ctx *ctx = conn_ctx;
     if (!ctx || !ctx->app || !req || !req->path || !req->path->data) return NULL;
+    if (req->method != CWIST_HTTP_POST) return NULL;
+    /* Do not bypass registered middlewares on live HTTP/2 gRPC streams (#2077). */
+    if (ctx->app->middlewares != NULL) return NULL;
 
     grpc_route_view view;
     cwist_grpc_route *route = grpc_route_acquire(ctx->app, req->path->data, &view);
@@ -2737,8 +2817,13 @@ static void *grpc_h2_on_headers(void *conn_ctx, cwist_http_request *req, cwist_h
     int encoding = grpc_request_encoding(req);
     if (encoding < 0) goto not_live; /* buffered dispatch replies UNIMPLEMENTED */
 
+    if (!grpc_live_stream_slot_acquire()) goto not_live;
+
     cwist_grpc_session *session = (cwist_grpc_session *)cwist_alloc(sizeof(*session));
-    if (!session) goto not_live;
+    if (!session) {
+        grpc_live_stream_slot_release();
+        goto not_live;
+    }
     memset(session, 0, sizeof(*session));
     pthread_mutex_init(&session->mu, NULL);
     cwist_cond_init_clock(&session->cond);
@@ -2788,8 +2873,8 @@ static void *grpc_h2_on_headers(void *conn_ctx, cwist_http_request *req, cwist_h
     ctx->sessions = session;
     pthread_mutex_unlock(&ctx->mu);
 
-    pthread_t tid;
-    if (pthread_create(&tid, NULL, grpc_session_thread, session) != 0) {
+    if (grpc_spawn_session_thread(session) != 0) {
+        grpc_live_stream_slot_release();
         pthread_mutex_lock(&ctx->mu);
         ctx->refs--;
         cwist_grpc_session **pp = &ctx->sessions;
@@ -2803,7 +2888,6 @@ static void *grpc_h2_on_headers(void *conn_ctx, cwist_http_request *req, cwist_h
         cwist_free(session);
         goto not_live;
     }
-    pthread_detach(tid);
     return session;
 
 not_live:
