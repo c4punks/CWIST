@@ -41,6 +41,13 @@ test('conditions, loops, nested values and filters', () => {
   assert.equal(template.render(''), '');
 });
 
+test('half of a surrogate pair becomes U+FFFD', () => {
+  const half = '\u{1f36a}'.slice(0, 1);
+  assert.equal(template.render('{{ a }}', { a: 'x', unused: half }), 'x');
+  const data = { a: `1${half}${half}2\u{1f36a}`, b: '\\ud83d' };
+  assert.equal(template.render('{{ a }} {{ b }}', data), '1\ufffd\ufffd2\u{1f36a} \\ud83d');
+});
+
 test('files, with includes and inheritance', () => {
   const items = [{ name: 'a' }, { name: '<' }];
   assert.equal(template.renderFile(file('list.html'), { items }), '<li>a</li><li>&lt;</li>');
