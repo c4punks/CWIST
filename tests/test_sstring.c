@@ -392,9 +392,128 @@ static void test_adopt_clears_is_fixed(void) {
     printf("Passed adopt_len/adopt_region clear is_fixed.\n");
 }
 
+static void test_fixed_buffer(void) {
+    printf("Testing fixed buffer bounds and error handling...\n");
+    char buf[9];
+    memset(buf, 0, sizeof(buf));
+    cwist_sstring s;
+    assert(cwist_sstring_init(&s).error.err_i8 == ERR_SSTRING_OKAY);
+    s.data = buf;
+    s.size = 8;
+    s.is_fixed = true;
+
+    /* assign: exact fit succeeds without changing size */
+    cwist_error_t err = cwist_sstring_assign(&s, "12345678");
+    assert(cwist_error_is_ok(&err));
+    assert(s.data == buf && s.size == 8 && strcmp(buf, "12345678") == 0);
+
+    /* assign: overflow fails cleanly without resizing or modifying data */
+    err = cwist_sstring_assign(&s, "123456789");
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_JSON && err.error.err_json != NULL);
+    cwist_error_dispose(&err);
+    assert(s.data == buf && s.size == 8 && strcmp(buf, "12345678") == 0);
+
+    /* assign: NULL clears fixed buffer */
+    err = cwist_sstring_assign(&s, NULL);
+    assert(cwist_error_is_ok(&err));
+    assert(strcmp(buf, "") == 0 && s.size == 8);
+
+    /* assign_len: fit and overflow */
+    err = cwist_sstring_assign_len(&s, "abcd", 4);
+    assert(cwist_error_is_ok(&err));
+    assert(strcmp(buf, "abcd") == 0 && s.size == 8);
+    err = cwist_sstring_assign_len(&s, "123456789", 9);
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_CONSTANT);
+    assert(strcmp(buf, "abcd") == 0 && s.size == 8);
+
+    /* append: fit and overflow */
+    err = cwist_sstring_append(&s, "efgh");
+    assert(cwist_error_is_ok(&err));
+    assert(strcmp(buf, "abcdefgh") == 0 && s.size == 8);
+    err = cwist_sstring_append(&s, "!");
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_JSON && err.error.err_json != NULL);
+    cwist_error_dispose(&err);
+    assert(strcmp(buf, "abcdefgh") == 0 && s.size == 8);
+
+    /* append_len: overflow */
+    err = cwist_sstring_append_len(&s, "z", 1);
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_CONSTANT);
+    assert(strcmp(buf, "abcdefgh") == 0 && s.size == 8);
+
+    /* append_sstring and copy_sstring: overflow */
+    cwist_sstring *big = cwist_sstring_create();
+    assert(big != NULL);
+    err = cwist_sstring_assign(big, "123456789");
+    assert(cwist_error_is_ok(&err));
+    err = cwist_sstring_append_sstring(&s, big);
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_CONSTANT);
+    err = cwist_sstring_copy_sstring(&s, big);
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_CONSTANT);
+    assert(strcmp(buf, "abcdefgh") == 0 && s.size == 8);
+
+    /* self-aliasing append overflow on fixed buffer */
+    err = cwist_sstring_assign(&s, "12345678");
+    assert(cwist_error_is_ok(&err));
+    err = cwist_sstring_append_sstring(&s, &s);
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_CONSTANT);
+    assert(strcmp(buf, "12345678") == 0 && s.size == 8);
+    err = cwist_sstring_append(&s, s.data);
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_JSON && err.error.err_json != NULL);
+    cwist_error_dispose(&err);
+    assert(strcmp(buf, "12345678") == 0 && s.size == 8);
+
+    /* append_escaped and append_sstring_escaped: fit and overflow */
+    err = cwist_sstring_assign(&s, "");
+    assert(cwist_error_is_ok(&err));
+    err = cwist_sstring_append_escaped(&s, "<");
+    assert(cwist_error_is_ok(&err));
+    assert(strcmp(buf, "&lt;") == 0 && s.size == 8);
+    err = cwist_sstring_append_escaped(&s, "<");
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_JSON && err.error.err_json != NULL);
+    cwist_error_dispose(&err);
+    assert(strcmp(buf, "&lt;") == 0 && s.size == 8);
+    cwist_error_t esc_err = cwist_sstring_append_sstring_escaped(&s, big);
+    assert(!cwist_error_is_ok(&esc_err));
+    cwist_error_dispose(&esc_err);
+    assert(strcmp(buf, "&lt;") == 0 && s.size == 8);
+
+    /* change_size on fixed buffer */
+    err = cwist_sstring_change_size(&s, 16, false);
+    assert(!cwist_error_is_ok(&err));
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_CONSTANT);
+
+    /* NULL backing buffer with non-empty assign/append returns NULL_STRING */
+    cwist_sstring null_fixed;
+    assert(cwist_sstring_init(&null_fixed).error.err_i8 == ERR_SSTRING_OKAY);
+    null_fixed.data = NULL;
+    null_fixed.size = 8;
+    null_fixed.is_fixed = true;
+    err = cwist_sstring_assign(&null_fixed, "abc");
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_NULL_STRING);
+    err = cwist_sstring_append(&null_fixed, "abc");
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_NULL_STRING);
+    err = cwist_sstring_assign_len(&null_fixed, "abc", 3);
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_NULL_STRING);
+    err = cwist_sstring_append_len(&null_fixed, "abc", 3);
+    assert(err.errtype == CWIST_ERR_INT8 && err.error.err_i8 == ERR_SSTRING_NULL_STRING);
+
+    cwist_sstring_destroy(big);
+    printf("Passed fixed buffer bounds and error handling.\n");
+}
+
 int main() {
     test_length_overflow();
     test_adopt_clears_is_fixed();
+    test_fixed_buffer();
     test_trim();
     test_resize();
     test_seek();
