@@ -139,6 +139,11 @@ static void app_finalize(napi_env env, void *data, void *hint) {
     app_unref((js_app *)data);
 }
 
+cwist_app *unwrap_app(napi_env env, napi_value value) {
+    js_app *app = get_external(env, value);
+    return app ? app->app : NULL;
+}
+
 /* --- Exchange ------------------------------------------------------------- */
 
 typedef struct header_count {
@@ -1027,6 +1032,7 @@ static napi_value init(napi_env env, napi_value exports) {
         {"respond", NULL, respond, NULL, NULL, NULL, napi_enumerable, NULL},
     };
     if (!define_functions(env, exports, functions, sizeof(functions) / sizeof(functions[0])) ||
+        !register_app_realtime(env, exports) ||
         !register_client(env, exports) || !register_cookie(env, exports) ||
         !register_core_extra(env, exports) || !register_db(env, exports) ||
         !register_health(env, exports) || !register_http3(env, exports) ||

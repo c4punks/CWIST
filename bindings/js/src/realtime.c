@@ -1121,6 +1121,11 @@ static js_gql_ws *require_gql_ws(napi_env env, napi_value value) {
     return g;
 }
 
+cwist_graphql_ws_t *unwrap_graphql_ws(napi_env env, napi_value value) {
+    js_gql_ws *g = require_gql_ws(env, value);
+    return g ? g->gws : NULL;
+}
+
 /* graphqlWsCreate(specOrNull) -> handle */
 static napi_value graphql_ws_create(napi_env env, napi_callback_info info) {
     napi_value argv[1], handle;

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isMainThread } = require('node:worker_threads');
 
+const appRealtime = require('./lib/app_realtime');
 const { HttpClient, multipart, proxy, query } = require('./lib/client');
 const { formatCookie, parseCookies } = require('./lib/cookie');
 const {
@@ -415,6 +416,66 @@ class App {
     return this;
   }
 
+  /** Registers a synchronous server-side WebSocket route. */
+  ws(pathname, handler, opts = 0) {
+    checkPath(pathname);
+    appRealtime.addWsRoute(this.#native, pathname, handler, opts);
+    return this;
+  }
+
+  /** Registers a non-blocking reactor WebSocket route. */
+  wsAsync(pathname, handlers) {
+    checkPath(pathname);
+    appRealtime.addWsAsyncRoute(this.#native, pathname, handlers);
+    return this;
+  }
+
+  /** Registers a live Server-Sent Events streaming route. */
+  sse(pathname, handler) {
+    checkPath(pathname);
+    appRealtime.addSseRoute(this.#native, pathname, handler);
+    return this;
+  }
+
+  /** Mounts a GraphQL subscription WebSocket endpoint on `pathname`. */
+  graphqlWs(pathname, endpoint) {
+    checkPath(pathname);
+    appRealtime.mountGraphqlWs(this.#native, pathname, endpoint);
+    return this;
+  }
+
+  /** Registers a gRPC unary handler. */
+  grpcUnary(service, method, handler) {
+    return appRealtime.addGrpcUnary(this.#native, service, method, handler);
+  }
+
+  /** Registers a gRPC streaming handler. */
+  grpcStream(service, method, handler) {
+    return appRealtime.addGrpcStream(this.#native, service, method, handler);
+  }
+
+  /** Registers the process-wide WebTransport session handler. */
+  useWebTransport(handler) {
+    appRealtime.useWebTransport(this.#native, handler);
+    return this;
+  }
+
+  /** Sets the native CWIST error handler. */
+  setNativeErrorHandler(handler) {
+    appRealtime.setErrorHandler(this.#native, handler);
+    return this;
+  }
+
+  /** Mounts an auto-managed RDBMS runtime on this app. */
+  mountRdbms(provider, port) {
+    return appRealtime.rdbmsMountRuntime(this.#native, provider, port);
+  }
+
+  /** Dispatches a raw HTTP request buffer through this app in memory. */
+  dispatchMemory(rawRequest) {
+    return appRealtime.dispatchMemory(this.#native, rawRequest);
+  }
+
   #checkProtocol() {
     if (this.#protocol) throw new Error('useHttps() and useHttp2() exclude each other');
   }
@@ -535,7 +596,7 @@ module.exports = {
   RedisPubPool, RedisSubscriber, Request, Response, Schema, SchemaError,
   SseResponse, WEBRTC_DATA_TYPE, WS_OPCODE, WebRtcConnection, WebRtcContext,
   WebSocketConnection, WebTransportClientSession, WebTransportClientStream,
-  appExtra, arena, bdr, color, compress, config, connRegistry, cookieExtra,
+  appExtra, appRealtime, arena, bdr, color, compress, config, connRegistry, cookieExtra,
   createApp, cryptOpen, cryptOpenLegacy, cryptSeal, crypto, csrf, css, dbSync,
   flash, graphql, graphqlParseSubscription, graphqlPublish, graphqlServe,
   graphqlWsUpgrade, graphqlWsUpgradeResponse, grpcBuildError, grpcBuildResponse,

@@ -47,6 +47,10 @@ static cwist_http_client *require_client(napi_env env, napi_value value) {
     return c->client;
 }
 
+cwist_http_client *unwrap_http_client(napi_env env, napi_value value) {
+    return require_client(env, value);
+}
+
 /* --- HTTP Client ---------------------------------------------------------- */
 
 /* httpClientCreate() -> handle */
@@ -190,6 +194,38 @@ static napi_value http_client_set_ca_bundle(napi_env env, napi_callback_info inf
     cwist_http_client_set_ca_bundle(client, path[0] ? path : NULL);
     free(path);
     return NULL;
+}
+
+/* httpClientSetClientCert(handle, certPathOrNull, keyPathOrNull) -> boolean */
+static napi_value http_client_set_client_cert(napi_env env, napi_callback_info info) {
+    napi_value argv[3], out = NULL;
+    if (!get_args(env, info, 3, argv)) return NULL;
+    cwist_http_client *client = require_client(env, argv[0]);
+    if (!client) return NULL;
+    napi_valuetype ct = napi_undefined, kt = napi_undefined;
+    if (napi_typeof(env, argv[1], &ct) != napi_ok || napi_typeof(env, argv[2], &kt) != napi_ok) {
+        return throw_error(env, "cwist: cannot inspect client certificate arguments");
+    }
+    char *cert_path = NULL;
+    char *key_path = NULL;
+    if (ct != napi_null && ct != napi_undefined) {
+        cert_path = get_text(env, argv[1]);
+        if (!cert_path) return NULL;
+    }
+    if (kt != napi_null && kt != napi_undefined) {
+        key_path = get_text(env, argv[2]);
+        if (!key_path) {
+            free(cert_path);
+            return NULL;
+        }
+    }
+    bool failed = take_error(cwist_http_client_set_client_cert(
+        client, (cert_path && cert_path[0]) ? cert_path : NULL,
+        (key_path && key_path[0]) ? key_path : NULL));
+    free(key_path);
+    free(cert_path);
+    NAPI_OK(env, napi_get_boolean(env, !failed, &out));
+    return out;
 }
 
 /* httpClientSetFileRoot(handle, rootDirOrEmpty) -> boolean */
@@ -546,6 +582,8 @@ bool register_client(napi_env env, napi_value exports) {
         {"httpClientSetProxy", NULL, http_client_set_proxy, NULL, NULL, NULL, napi_enumerable,
          NULL},
         {"httpClientSetCaBundle", NULL, http_client_set_ca_bundle, NULL, NULL, NULL,
+         napi_enumerable, NULL},
+        {"httpClientSetClientCert", NULL, http_client_set_client_cert, NULL, NULL, NULL,
          napi_enumerable, NULL},
         {"httpClientSetFileRoot", NULL, http_client_set_file_root, NULL, NULL, NULL,
          napi_enumerable, NULL},
