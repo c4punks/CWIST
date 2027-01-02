@@ -9037,7 +9037,16 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
 
         while (atomic_load(&g_cwist_running)) {
             struct kevent events[16];
-            int count = kevent(kqueue_fd, NULL, 0, events, 16, NULL);
+            /* Bounded under TSan so a deferred SIGTERM gets to run; see
+             * http_accept_blocking(). */
+#ifdef HTTP_ACCEPT_TSAN
+            const struct timespec wait_ts = {HTTP_ACCEPT_WAIT_MS / 1000,
+                                             (HTTP_ACCEPT_WAIT_MS % 1000) * 1000000L};
+            const struct timespec *wait_ptr = &wait_ts;
+#else
+            const struct timespec *wait_ptr = NULL;
+#endif
+            int count = kevent(kqueue_fd, NULL, 0, events, 16, wait_ptr);
             if (count < 0) {
                 if (errno == EINTR) continue;
                 if (errno == EBADF) break;
