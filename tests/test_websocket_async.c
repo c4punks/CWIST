@@ -36,6 +36,17 @@
 
 #define TIMEOUT_MS 5000
 
+#ifdef CWIST_TEST_WRAP
+static atomic_bool g_fail_next_stash_alloc;
+void *__real_cwist_alloc(size_t size);
+void *__wrap_cwist_alloc(size_t size) {
+    if (size == 4096u && atomic_exchange(&g_fail_next_stash_alloc, false)) {
+        return NULL;
+    }
+    return __real_cwist_alloc(size);
+}
+#endif
+
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
 
@@ -1661,8 +1672,13 @@ static void park_sync_notify_cb(void *ctx) {
 }
 
 static void park_sync_wait(park_sync_t *s) {
+    struct timespec deadline;
+    wait_deadline(&deadline);
     pthread_mutex_lock(&s->mu);
-    while (!s->ready) pthread_cond_wait(&s->cv, &s->mu);
+    while (!s->ready) {
+        int rc = pthread_cond_timedwait(&s->cv, &s->mu, &deadline);
+        if (rc != 0) abort();
+    }
     pthread_mutex_unlock(&s->mu);
 }
 
@@ -1879,6 +1895,14 @@ static void test_server_close_first(void) {
     run_in_child(run_keepalive_child);
     printf("server-initiated close (#1586) test passed\n");
 }
+
+#ifdef CWIST_TEST_WRAP
+static void arm_stash_oom_on_open(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    atomic_store(&g_fail_next_stash_alloc, true);
+}
+#endif
 
 int main(void) {
     /* Forked before anything in this process caches the idle timeout. */
@@ -2196,6 +2220,43 @@ int main(void) {
     }
     close(conn_burst[1]);
     puts("read budget re-arm delivers full burst: ok");
+
+#ifdef CWIST_TEST_WRAP
+    /* Unexpected allocation failure when growing the read stash must close with
+     * 1011 (Internal Error), keeping 1009 strictly for oversized data. */
+    int conn_oom[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, conn_oom) == 0);
+    assert(cwist_websocket_async_attach(conn_oom[0], reactor, on_message, NULL, NULL, 0));
+    atomic_store(&g_fail_next_stash_alloc, true);
+    write_masked(conn_oom[1], 0x81, (const uint8_t *)"oom", 3);
+    read_server_frame(conn_oom[1], &opcode, payload, &len);
+    assert(opcode == CWIST_WS_FRAME_CLOSE && len == 2);
+    assert(payload[0] == 0x03 && payload[1] == 0xF3); /* 1011 */
+    pfd.fd = conn_oom[1];
+    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+    assert(read(conn_oom[1], payload, sizeof(payload)) == 0);
+    close(conn_oom[1]);
+    puts("stash allocation OOM closes with 1011: ok");
+
+    int conn_tls_oom[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, conn_tls_oom) == 0);
+    flip_tls_t *ft_oom = calloc(1, sizeof(*ft_oom));
+    assert(ft_oom);
+    ft_oom->fd = conn_tls_oom[0];
+    atomic_store(&ft_oom->phase, 2);
+    write_masked(conn_tls_oom[1], 0x81, (const uint8_t *)"oom", 3);
+    assert(cwist_websocket_async_attach_tls(conn_tls_oom[0], ft_oom, &g_flip_tls_ops, reactor,
+                                            on_message, arm_stash_oom_on_open, NULL, NULL, NULL, 0,
+                                            0, NULL) == NULL);
+    read_server_frame(conn_tls_oom[1], &opcode, payload, &len);
+    assert(opcode == CWIST_WS_FRAME_CLOSE && len == 2);
+    assert(payload[0] == 0x03 && payload[1] == 0xF3); /* 1011 */
+    pfd.fd = conn_tls_oom[1];
+    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+    assert(read(conn_tls_oom[1], payload, sizeof(payload)) == 0);
+    close(conn_tls_oom[1]);
+    puts("TLS attach stash allocation OOM closes with 1011: ok");
+#endif
 
     /* Stop the reactor thread via a posted callback (wakes the poller). */
     cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};

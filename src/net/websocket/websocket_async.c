@@ -1684,7 +1684,7 @@ static void ws_async_read_ready(int fd, void *ctx) {
             got_bytes = true;
             drained += (size_t)n;
             if (!ws_async_stash_append(ws, (const uint8_t *)buf, (size_t)n)) {
-                cwist_websocket_async_close_code(ws, 1009);
+                cwist_websocket_async_close_code(ws, 1011);
                 break;
             }
             if (ws_async_feed(ws) != 0) {
@@ -1900,7 +1900,7 @@ static cwist_websocket_async *ws_async_attach_common(
         if (n > 0) {
             tls_drained += (size_t)n;
             if (!ws_async_stash_append(ws, buf, (size_t)n)) {
-                cwist_websocket_async_close_code(ws, 1009);
+                cwist_websocket_async_close_code(ws, 1011);
                 break;
             }
             if (ws_async_feed(ws) != 0) {
