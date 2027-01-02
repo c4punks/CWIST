@@ -35,6 +35,7 @@ stress_test
 test_cors
 test_websocket
 test_jwt
+test_reactor_drain_chunk
 
 # SQLite amalgamation (downloaded automatically)
 lib/sqlite3/sqlite3.c
