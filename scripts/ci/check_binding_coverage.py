@@ -45,7 +45,7 @@ BINDINGS = {
 WRAPPERS = {
     "d": ("bindings/d/source/cwist", "*.d", (),
           re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b"), "bindings/d/api-unwrapped.txt"),
-    "js": ("bindings/js/src", "*.c", (),
+    "js": ("bindings/js/src", "*.[ch]", ("cwist.h",),
            re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\("), "bindings/js/api-unwrapped.txt"),
     "zig": ("bindings/zig/src", "*.zig", ("coverage.zig", "c_atomic.zig", "socket_test.zig"),
             re.compile(r"\bc(?:_atomic)?\.([A-Za-z_][A-Za-z0-9_]*)\b"),
