@@ -919,9 +919,13 @@ static void h2_job_run(h2_job *j) {
     t_h2_job_q = prev_q;
     if (req->upgraded) {
         /* Live SSE (or another stream-level handoff) took ownership of the
-         * HTTP/2 stream response; discard the unused req/res objects. */
+         * HTTP/2 stream response; discard the unused req/res objects unless
+         * a deferred async handle now owns them. */
         cwist_async *deferred = cwist_async_dispatch_take(res);
-        if (deferred) cwist_async_dispatch_ack(deferred);
+        if (deferred) {
+            cwist_async_dispatch_ack(deferred);
+            return;
+        }
         cwist_http_response_destroy(res);
         cwist_http_request_destroy(req);
         return;

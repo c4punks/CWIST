@@ -1373,7 +1373,7 @@ static SSL_CTX *cwist_h3_get_ssl_ctx(void *peer_ctx, const struct sockaddr *loca
     (void)local;
     cwist_http3_context *h3_ctx = (cwist_http3_context *)peer_ctx;
     if (!h3_ctx) return NULL;
-    pthread_rwlock_rdlock(&h3_ctx->ssl_ctx_lock);
+    pthread_rwlock_wrlock(&h3_ctx->ssl_ctx_lock);
     SSL_CTX *ssl_ctx = h3_ctx->ssl_ctx;
     if (ssl_ctx) SSL_CTX_up_ref(ssl_ctx);
     SSL_CTX *prev = h3_ctx->ssl_ctx_handout;
@@ -2841,10 +2841,48 @@ static ssize_t h3_read_body(lsquic_stream_t *stream, h3_stream_ctx_t *st, unsign
 static bool h3_stream_is_early_data(const cwist_http3_context *h3_ctx, const h3_conn_ctx_t *ecc,
                                     const h3_stream_ctx_t *st) {
     if (!h3_ctx || !st) return false;
-    return __atomic_load_n(&h3_ctx->early_data_enabled, __ATOMIC_ACQUIRE) &&
-           __atomic_load_n(&h3_ctx->early_data_guard, __ATOMIC_ACQUIRE) &&
+    return __atomic_load_n(&h3_ctx->early_data_guard, __ATOMIC_ACQUIRE) &&
            (st->early_seen || !ecc || ecc->tls_early);
 }
+
+#ifdef CWIST_WEBTRANSPORT_SERVER
+static size_t h3_wt_header_count(const cwist_http_header_node *head, const char *key) {
+    size_t n = 0;
+    for (const cwist_http_header_node *curr = head; curr; curr = curr->next) {
+        if (curr->key && curr->key->data && strcasecmp(curr->key->data, key) == 0) n++;
+    }
+    return n;
+}
+
+/* Default same-origin check for WebTransport extended CONNECT (over HTTPS).
+ * Rejects duplicate Origin/Host headers and any Origin whose scheme is not
+ * https or whose authority does not match Host (default port 443 omitted).
+ * Requests with no Origin header are allowed so non-browser clients (and
+ * existing WebTransport tests that omit Origin) continue to connect;
+ * browsers always send Origin on WebTransport handshakes. */
+static bool h3_wt_origin_allowed(cwist_http_header_node *headers) {
+    size_t origin_count = h3_wt_header_count(headers, "origin");
+    if (h3_wt_header_count(headers, "host") > 1 || origin_count > 1) return false;
+    if (origin_count == 0) return true;
+    const char *origin = cwist_http_header_get(headers, "origin");
+    const char *host = cwist_http_header_get(headers, "host");
+    if (!origin || !host) return false;
+    if (strncasecmp(origin, "https://", 8) != 0) return false;
+    const char *auth = origin + 8;
+    size_t alen = strlen(auth);
+    if (alen == 0 || memchr(auth, '/', alen) || memchr(auth, '@', alen) ||
+        memchr(auth, '?', alen) || memchr(auth, '#', alen))
+        return false;
+    size_t hlen = strlen(host);
+    while (hlen > 0 && (host[hlen - 1] == ' ' || host[hlen - 1] == '\t')) hlen--;
+    while (hlen > 0 && (*host == ' ' || *host == '\t')) {
+        host++;
+        hlen--;
+    }
+    if (hlen == 0) return false;
+    return h3_authority_matches(auth, alen, host, hlen, 443);
+}
+#endif
 
 #if defined(CWIST_WT_SESSION_API) || defined(CWIST_WT_STOCK_LSQUIC)
 static void h3_reject_too_early(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
@@ -2975,8 +3013,22 @@ static void h3_wt_open_session(lsquic_stream_t *stream, h3_stream_ctx_t *st,
     lsquic_conn_t *conn = lsquic_stream_conn(stream);
     h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
     if (!st->res) st->res = cwist_http_response_create();
+    if (!st->res) {
+        lsquic_stream_close(stream);
+        return;
+    }
+    if (!h3_wt_origin_allowed(st->req ? st->req->headers : NULL)) {
+        h3_json_error(st->res, CWIST_HTTP_FORBIDDEN,
+                      "{\"error\":\"webtransport origin forbidden\"}");
+        st->malformed = 1;
+        st->response_ready = 1;
+        lsquic_stream_wantread(stream, 0);
+        lsquic_stream_shutdown(stream, 0);
+        lsquic_stream_wantwrite(stream, 1);
+        return;
+    }
     cwist_wt_handle_t *session =
-        st->res && cc ? cwist_wt_handle_new(CWIST_WT_HANDLE_SESSION, stream) : NULL;
+        cc ? cwist_wt_handle_new(CWIST_WT_HANDLE_SESSION, stream) : NULL;
     if (!session) {
         lsquic_stream_close(stream);
         return;
@@ -3292,6 +3344,16 @@ static void h3_wt_session_accept(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
     if (!st->res) st->res = cwist_http_response_create();
     if (!st->res) {
         lsquic_stream_close(stream);
+        return;
+    }
+    if (!h3_wt_origin_allowed(st->req ? st->req->headers : NULL)) {
+        h3_json_error(st->res, CWIST_HTTP_FORBIDDEN,
+                      "{\"error\":\"webtransport origin forbidden\"}");
+        st->malformed = 1;
+        st->response_ready = 1;
+        lsquic_stream_wantread(stream, 0);
+        lsquic_stream_shutdown(stream, 0);
+        lsquic_stream_wantwrite(stream, 1);
         return;
     }
     char *host = cwist_http_header_get(st->req->headers, "host");
@@ -4428,6 +4490,11 @@ cwist_h3_wt_on_session_open(void *ctx, lsquic_wt_session_t *sess,
     (void)info;
     h3_stream_ctx_t *st = (h3_stream_ctx_t *)ctx;
     if (st && st->req && st->res) {
+        if (!h3_wt_origin_allowed(st->req->headers)) {
+            h3_json_error(st->res, CWIST_HTTP_FORBIDDEN,
+                          "{\"error\":\"webtransport origin forbidden\"}");
+            return NULL;
+        }
         lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
         cwist_http3_context *h3_ctx = h3_shared_ctx(conn);
         cwist_wt_handle_t *session_handle = cwist_wt_handle_new(CWIST_WT_HANDLE_SESSION, sess);
@@ -4505,16 +4572,18 @@ static lsquic_stream_ctx_t *cwist_h3_wt_on_stream(lsquic_wt_session_t *sess,
     if (!stream_handle) return NULL;
     bool is_peer = (lsquic_wt_stream_initiator(stream) == LSQWT_CLIENT);
     bool readable = (lsquic_wt_stream_dir(stream) == LSQWT_BIDI || is_peer);
+    if (readable && stream_handle->ptr) {
+        lsquic_stream_wantread(stream, 1);
+    }
     /* Notify peer-initiated streams immediately. Server-initiated streams
      * (opened via lsquic_wt_open_bidi/uni) are notified in
      * h3_wt_finish_opened_stream() once lsquic_stream_call_on_new() has
-     * installed stream->st_ctx. */
+     * installed stream->st_ctx. Arm wantread before invoking user code so
+     * stream_handle is never dereferenced after the handler may close or
+     * free it. */
     if (is_peer && ctx && ctx->wt_new_stream_handler) {
         stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
         ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
-    }
-    if (readable && stream_handle->ptr) {
-        lsquic_stream_wantread(stream, 1);
     }
     return (lsquic_stream_ctx_t *)stream_handle;
 }
