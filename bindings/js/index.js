@@ -7,6 +7,7 @@ const { isMainThread } = require('node:worker_threads');
 const { formatCookie, parseCookies } = require('./lib/cookie');
 const jwt = require('./lib/jwt');
 const native = require('./lib/native');
+const template = require('./lib/template');
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -467,4 +468,4 @@ function createApp() {
   return new App();
 }
 
-module.exports = { App, Request, Response, createApp, jwt };
+module.exports = { App, Request, Response, createApp, jwt, template };

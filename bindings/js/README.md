@@ -103,6 +103,24 @@ const claims = jwt.verify(token, secret); // null when the token is not valid
 - `sign` needs `expiresIn` or an `exp` claim. `expiresIn: null` makes a token that
   never expires.
 
+## Templates
+
+```js
+const { template } = require('cwist');
+
+app.get('/users/:id', async (req, res) => {
+  const html = template.renderFile('views/user.html', { user: await findUser(req.params.id) });
+  res.set('Content-Type', 'text/html; charset=utf-8').send(html);
+});
+```
+
+- The language is the one of `cwist/core/template/template.h`: `{{ user.name }}`,
+  filters such as `{{ name | upper }}`, `{% if %}`, `{% for %}`, `{% include %}`
+  and `{% extends %}`. Values are HTML-escaped unless they pass the `safe` filter.
+- With `includeRoot`, an include that leads outside that directory throws.
+- An error has the members `code` (such as `UNCLOSED_TAG`), `offset` and `file`.
+- Rendering runs on the JavaScript thread, and `renderFile` reads the files there.
+
 ## Server behaviour
 
 - One server per process: CWIST keeps the listening socket and the shutdown
