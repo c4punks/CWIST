@@ -519,8 +519,8 @@ static bool h2w_submit(h2_job *j) {
  * Returns 0 if drained & open, 1 if blocked on flow-control credit, 2 if
  * finished (END_STREAM sent; caller removes stream), or -1 on write error. */
 int cwist_h2_priv_sse_flush_stream(h2_conn *hc, h2_stream *s) {
-    uint32_t max_frame = hc->peer_max_frame_size ? hc->peer_max_frame_size
-                                                 : CWIST_HTTP2_MAX_FRAME_SIZE;
+    uint32_t peer_max = atomic_load_explicit(&hc->peer_max_frame_size, memory_order_acquire);
+    uint32_t max_frame = peer_max ? peer_max : CWIST_HTTP2_MAX_FRAME_SIZE;
     while (s->sse_buf_sent < s->sse_buf_len) {
         size_t rem = s->sse_buf_len - s->sse_buf_sent;
         uint32_t want = (uint32_t)(rem > max_frame ? max_frame : rem);
@@ -739,7 +739,7 @@ int cwist_h2_priv_async_drain(h2_conn *hc) {
             continue;
         }
         h2_stream *s = cwist_h2_priv_stream_find(hc, n->stream_id);
-        if (!s || s->response || s->rejected) {
+        if (!s || s->response || s->rejected || s->sse_handle) {
             cwist_h2_priv_async_node_discard(n);
             continue;
         }
