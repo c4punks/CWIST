@@ -795,11 +795,32 @@ static int cwist_mtls_cipher_id(const char *name, size_t len, int *is_tls13) {
 }
 
 /* Rebuild and install the unified ciphersuite list (TLS 1.3 first, then the
- * TLS 1.2 picks, matching the server-preference order https.c requests). */
+ * TLS 1.2 picks, matching the server-preference order https.c requests).
+ * When only one version's list has been configured, retain the default
+ * suites for the other version so neither call wipes it. */
 static int cwist_mtls_apply_ciphersuites(SSL_CTX *ctx) {
+    static const int default_cs13[] = {
+        MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
+        MBEDTLS_TLS1_3_AES_256_GCM_SHA384,
+        MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256,
+    };
+    static const int default_cs12[] = {
+        MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+    };
+    const int *cs13 = ctx->cs13_count > 0 ? ctx->cs13 : default_cs13;
+    size_t cs13_n = ctx->cs13_count > 0 ? ctx->cs13_count
+                                        : sizeof(default_cs13) / sizeof(default_cs13[0]);
+    const int *cs12 = ctx->cs12_count > 0 ? ctx->cs12 : default_cs12;
+    size_t cs12_n = ctx->cs12_count > 0 ? ctx->cs12_count
+                                        : sizeof(default_cs12) / sizeof(default_cs12[0]);
     size_t n = 0;
-    for (size_t i = 0; i < ctx->cs13_count && n < 30; i++) ctx->cs_applied[n++] = ctx->cs13[i];
-    for (size_t i = 0; i < ctx->cs12_count && n < 30; i++) ctx->cs_applied[n++] = ctx->cs12[i];
+    for (size_t i = 0; i < cs13_n && n < 30; i++) ctx->cs_applied[n++] = cs13[i];
+    for (size_t i = 0; i < cs12_n && n < 30; i++) ctx->cs_applied[n++] = cs12[i];
     if (n == 0) return 0;
     ctx->cs_applied[n] = 0;
     mbedtls_ssl_conf_ciphersuites(&ctx->conf, ctx->cs_applied);
@@ -1048,6 +1069,9 @@ int cwist_mtls_SSL_CTX_set_alpn_protos(SSL_CTX *ctx, const unsigned char *protos
     while (i < protos_len) {
         unsigned int len = protos[i++];
         if (len > protos_len - i || len == 0 || len >= sizeof(tmp_names[0]) || n >= 2) {
+            return -1;
+        }
+        if (memchr(protos + i, '\0', len) != NULL) {
             return -1;
         }
         memcpy(tmp_names[n], protos + i, len);
@@ -1779,6 +1803,9 @@ int cwist_mtls_SSL_set_alpn_protos(SSL *ssl, const unsigned char *protos, unsign
     while (i < protos_len) {
         unsigned int len = protos[i++];
         if (len > protos_len - i || len == 0 || len >= sizeof(tmp_names[0]) || n >= 2) {
+            return -1;
+        }
+        if (memchr(protos + i, '\0', len) != NULL) {
             return -1;
         }
         memcpy(tmp_names[n], protos + i, len);
