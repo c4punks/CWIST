@@ -16,15 +16,44 @@
 
 #include <cwist/app.h>
 #include <cwist/sys/app/app.h>
+#include <cwist/net/http/async.h>
 #include <cwist/net/http/http3.h>
 #include <cwist/net/websocket/websocket.h>
 #include <cwist/net/websocket/websocket_async.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 static void hello(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
     cwist_sstring_assign(res->body, "Hello, World!");
+}
+
+static void *slow_reply_thread(void *arg) {
+    cwist_async *a = (cwist_async *)arg;
+    struct timespec ts = {0, 400000000L}; /* 400 ms */
+    nanosleep(&ts, NULL);
+    cwist_async_respond(a, CWIST_HTTP_OK, "text/plain", "slow", 4);
+    return NULL;
+}
+
+/* GET /slow: closes the receive side at once (when client sends FIN) while
+ * keeping the stream open long enough for a late HTTP datagram (RFC 9297
+ * section 2.1, h3wt-02) to arrive before lsquic evicts the stream. */
+static void slow_hello(cwist_http_request *req, cwist_http_response *res) {
+    cwist_async *a = cwist_async_defer(req, res);
+    if (!a) {
+        res->status_code = 500;
+        cwist_sstring_assign(res->body, "defer failed");
+        return;
+    }
+    pthread_t tid;
+    if (pthread_create(&tid, NULL, slow_reply_thread, a) != 0) {
+        cwist_async_abort(a, CWIST_HTTP_INTERNAL_ERROR);
+        return;
+    }
+    pthread_detach(tid);
 }
 
 static void echo(cwist_http_request *req, cwist_http_response *res) {
@@ -112,6 +141,7 @@ int main(int argc, char **argv) {
     const char *static_dir = getenv("CONFORMANCE_STATIC_DIR");
     if (static_dir) cwist_app_static(app, "/static", static_dir);
     cwist_app_get(app, "/", hello);
+    cwist_app_get(app, "/slow", slow_hello);
     cwist_app_get(app, "/headers", echo_headers);
     cwist_app_post(app, "/", echo);
     cwist_app_ws(app, "/sync", sync_echo);
