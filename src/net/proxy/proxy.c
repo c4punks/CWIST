@@ -1508,7 +1508,10 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
         return;
     }
 
-    if (u.len > 0 && !job->head) {
+    /* Do not attach upstream body bytes for HEAD or bodyless statuses
+     * (1xx, 204, 205, 304). */
+    bool bodyless = job->head || CWIST_HTTP_STATUS_FORBIDS_BODY(u.status);
+    if (u.len > 0 && !bodyless) {
         cwist_gc_scope_disown(u.body);
         cwist_http_response_set_body_ptr_managed(res, u.body, u.len, proxy_body_free_cb, NULL);
     } else {
@@ -1747,6 +1750,26 @@ static bool proxy_handle_options_max_forwards(cwist_http_request *req, cwist_htt
 static bool proxy_header_has_token(const cwist_http_header_node *head, const char *key,
                                    const char *wanted);
 
+/* Return the sole Host header value in @p head. Sets *ok to false on
+ * duplicate Host headers or invalid header-value characters. */
+static const char *proxy_single_host_header(const cwist_http_header_node *head, bool *ok) {
+    const char *host = NULL;
+    *ok = true;
+    for (const cwist_http_header_node *h = head; h; h = h->next) {
+        if (!h->key || !h->key->data || strcasecmp(h->key->data, "host") != 0) continue;
+        if (host) {
+            *ok = false;
+            return NULL;
+        }
+        host = (h->value && h->value->data) ? h->value->data : "";
+    }
+    if (host && !cwist_proxy_header_value_ok(host)) {
+        *ok = false;
+        return NULL;
+    }
+    return host;
+}
+
 /* Build the upstream request from @p req. Returns 0 to forward, -1 when @p res
  * was already answered locally (e.g. OPTIONS Max-Forwards), or an HTTP error
  * status code. */
@@ -1771,8 +1794,9 @@ static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, pr
         return CWIST_HTTP_BAD_REQUEST;
     }
 
-    const char *host = cwist_http_header_get(req->headers, "host");
-    if (host && !cwist_proxy_header_value_ok(host)) return CWIST_HTTP_BAD_REQUEST;
+    bool host_ok = false;
+    const char *host = proxy_single_host_header(req->headers, &host_ok);
+    if (!host_ok) return CWIST_HTTP_BAD_REQUEST;
     char hk[256];
     unsigned short hport;
     if (!proxy_host_key(host, req->app->use_ssl || job->front_h3, hk, sizeof(hk), &hport)) {
@@ -3317,8 +3341,15 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
         proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
         return;
     }
-    const char *host = cwist_http_header_get(req->headers, "host");
-    if (host && !cwist_proxy_header_value_ok(host)) {
+    bool host_ok = false;
+    const char *host = proxy_single_host_header(req->headers, &host_ok);
+    if (!host_ok) {
+        proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
+        return;
+    }
+    char hk[256];
+    unsigned short hport = 0;
+    if (!proxy_host_key(host, req->app->use_ssl, hk, sizeof(hk), &hport)) {
         proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
         return;
     }
